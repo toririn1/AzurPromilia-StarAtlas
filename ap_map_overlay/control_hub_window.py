@@ -1760,9 +1760,9 @@ class ControlHubWindow(QWidget):
         col.addWidget(label("대상 창(로컬 클라이언트 / 클라우드 게임 / 원격 데스크톱)", "section"))
         modes = box(horizontal=True, spacing=6)
         self.capture_mode = combo("대상 창 선택 방식")
-        self.capture_mode.addItem("로컬 자동 인식", "auto")
+        self.capture_mode.addItem("로컬 게임 자동 인식", "auto")
         self.capture_mode.setItemData(0, "로컬 클라이언트 · 자동 인식", Qt.ItemDataRole.ToolTipRole)
-        self.capture_mode.addItem("원격 수동 선택", "manual")
+        self.capture_mode.addItem("클라우드·원격 수동 선택", "manual")
         self.capture_mode.setItemData(1, "클라우드 게임 / 원격 데스크톱 · 수동 선택", Qt.ItemDataRole.ToolTipRole)
         self.capture_mode.setToolTip("로컬 클라이언트 자동 인식 또는 클라우드 게임 / 원격 데스크톱 수동 선택")
         self.capture_mode.activated[int].connect(self.select_mode)
@@ -1776,7 +1776,7 @@ class ControlHubWindow(QWidget):
         modes.addWidget(self.pick_fg_btn)
         col.addLayout(modes)
 
-        self.window_select = combo("클라우드 게임 대상 창 선택")
+        self.window_select = combo("대상 창 수동 선택")
         self.window_select.activated[int].connect(self.bind_window)
         col.addWidget(self.window_select)
 
@@ -1789,8 +1789,8 @@ class ControlHubWindow(QWidget):
             col.addWidget(label("화면 공유 방식 (이 PC)", "section"))
             share_row = box(spacing=3)
             self.capture_visibility_select = combo("화면 공유 방식")
-            self.capture_visibility_select.addItem("일반 PC용 (DXGI)", "pc")
-            self.capture_visibility_select.addItem("원격 제어 · 오버레이가 안 보일 때 (WGC)", "moonlight")
+            self.capture_visibility_select.addItem("일반 PC용 (자동)", "pc")
+            self.capture_visibility_select.addItem("원격·화면 공유용 (WGC)", "moonlight")
             self.capture_visibility_select.setMinimumWidth(140)
             self.capture_visibility_select.setItemData(
                 0, "일반 PC에서 직접 플레이할 때 권장합니다. Windows 10은 DXGI, Windows 11은 WGC를 사용하며 오버레이는 화면 공유에서 제외됩니다.",
@@ -1828,7 +1828,7 @@ class ControlHubWindow(QWidget):
 
     def _refresh_capture_visibility_hint(self):
         pref = self.capture_preference
-        current = "원격 제어·화면 공유용 (WGC)" if pref.allow_capture else "일반 PC용 (DXGI)"
+        current = "원격·화면 공유용 (WGC)" if pref.allow_capture else "일반 PC용 (자동)"
         text = f"현재: {current}"
         if pref.restart_required:
             text += " · 변경 후 재시작 필요"
