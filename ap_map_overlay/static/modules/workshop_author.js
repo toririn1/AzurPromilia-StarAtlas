@@ -1,8 +1,8 @@
 /* Independent frontend module: workshop_author_manage (update/delete own routes). */
 (() => {
   window.XingtuWorkshopAuthorModule = {
-    mount({ boot, rules, state, onPreview, onToast, onBackToAll }) {
-      if (!boot?.feature_modules?.workshop_author_manage) return null;
+    mount({ boot, rules, state, errorDisplayText = value => value, onPreview, onToast, onBackToAll }) {
+      if (boot?.workshop_access !== "share" || !boot?.feature_modules?.workshop_author_manage) return null;
       const pane = document.getElementById("workshopPane");
       const searchRow = pane?.querySelector(".ws-search-row");
       const resultsBox = pane?.querySelector(".ws-results");
@@ -82,7 +82,9 @@
           title.textContent = row.title;
           const meta = document.createElement("span");
           meta.className = "ws-card-meta";
-          meta.textContent = `${row.area_name} · 경유 지점 ${row.stop_count}개 · 불러오기 ${row.downloads}회`;
+          const area = state.areaMap[row.area_id];
+          const areaName = area && area.name === row.area_name ? (area.name_ko || area.name) : row.area_name;
+          meta.textContent = `${areaName} · 경유 지점 ${row.stop_count}개 · 불러오기 ${row.downloads}회`;
           head.append(title, meta);
 
           const desc = document.createElement("p");
@@ -122,7 +124,7 @@
             try {
               const resp = await fetch(`/api/workshop/routes/${encodeURIComponent(row.id)}`, { method: "DELETE" });
               const data = await resp.json();
-              if (!resp.ok || !data.ok) throw new Error(data.error || "삭제 실패");
+              if (!resp.ok || !data.ok) throw new Error(errorDisplayText(data.error_ko || data.error) || "삭제 실패");
               items = items.filter((it) => it.id !== row.id);
               confirmDeleteId = null;
               if (editingId === row.id) editingId = null;
@@ -187,7 +189,7 @@
                   body: JSON.stringify(payload),
                 });
                 const data = await resp.json();
-                if (!resp.ok || !data.ok) throw new Error(data.error || "수정 실패");
+                if (!resp.ok || !data.ok) throw new Error(errorDisplayText(data.error_ko || data.error) || "수정 실패");
                 items = items.map((it) => (it.id === row.id ? { ...it, ...data.route } : it));
                 editingId = null;
                 onToast && onToast({ title: "창작마당 경로를 수정했습니다", detail: data.route.title });
@@ -210,7 +212,7 @@
         try {
           const resp = await fetch("/api/workshop/mine", { cache: "no-store" });
           const data = await resp.json();
-          if (!resp.ok || !data.ok) throw new Error(data.error || "불러오기 실패");
+          if (!resp.ok || !data.ok) throw new Error(errorDisplayText(data.error_ko || data.error) || "불러오기 실패");
           items = data.items || [];
         } catch (err) {
           items = [];

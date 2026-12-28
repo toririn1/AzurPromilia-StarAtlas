@@ -150,7 +150,7 @@
   const importedStrokes = new WeakMap();
   const byId = (id) => document.getElementById(id);
   const workshop = {
-    pane: "filters", area: "all", tag: "all", page: 1, rules: null,
+    pane: "filters", area: "all", tag: "all", page: 1, rules: null, access: "off",
     listRequest: 0, detailRequest: 0, searchTimer: 0, preview: null, previousView: null,
     cameraFrame: 0, loadingId: null, draft: null, quota: null, publishing: false,
   };
@@ -2960,7 +2960,7 @@
       setGpsDrawMode(false);
       closePresetSegments();
       closePoiCard();
-      readWorkshopList();
+      if (workshop.access !== "off") readWorkshopList();
     }
   }
 
@@ -3028,7 +3028,7 @@
   }
 
   async function readWorkshopList(append = false) {
-    if (workshop.pane !== "workshop") return;
+    if (workshop.pane !== "workshop" || workshop.access === "off") return;
     clearTimeout(workshop.searchTimer);
     const seq = ++workshop.listRequest;
     if (!append) {
@@ -3054,6 +3054,7 @@
   }
 
   async function previewWorkshopRoute(id) {
+    if (workshop.access === "off") return;
     const seq = ++workshop.detailRequest;
     listStatus("경로 상세 정보 불러오는 중…");
     try {
@@ -3077,7 +3078,7 @@
   }
 
   async function loadWorkshopRoute(id) {
-    if (workshop.loadingId !== null) return;
+    if (workshop.access === "off" || workshop.loadingId !== null) return;
     workshop.loadingId = id;
     const setBusy = busy => {
       byId("wsLoad").disabled = busy;
@@ -3138,13 +3139,13 @@
       if (message) break;
       const value = fields[name], length = Array.from(value).length;
       if (length < min || length > max) {
-        message = label + "은(는) " + min + "～" + max + "자여야 합니다";
+        message = errorDisplayText(label) + "은(는) " + min + "~" + max + "자여야 합니다";
         break;
       }
       const compact = value.normalize("NFKC").toLowerCase().replace(/。/g, ".").replace(/[\s\p{Cf}]/gu, "");
       const rule = workshop.rules.content.find(([pattern]) => pattern.test(compact));
-      if (rule) message = label + "：" + rule[1];
-      else if (/[\p{Cc}\p{Cf}\p{Cs}]/u.test(value.replace(/\n/g, ""))) message = label + "에 보이지 않는 문자가 포함되어 있습니다";
+      if (rule) message = errorDisplayText(label) + ": " + errorDisplayText(rule[1]);
+      else if (/[\p{Cc}\p{Cf}\p{Cs}]/u.test(value.replace(/\n/g, ""))) message = errorDisplayText(label) + "에 보이지 않는 문자가 포함되어 있습니다";
     }
     if (!message && workshop.quota?.remaining === 0) message = "오늘 업로드 가능 횟수를 모두 사용했습니다. 내일 다시 시도하세요";
     message = draft.error || message;
@@ -3155,6 +3156,7 @@
   }
 
   async function readQuota() {
+    if (workshop.access !== "share") return;
     const draft = workshop.draft;
     if (!draft) return;
     draft.error = "";
@@ -3183,6 +3185,7 @@
   }
 
   function openUpload() {
+    if (workshop.access !== "share") return;
     if (workshop.draft) { byId("wsTitle").focus(); return; }
     const gps = state.gps;
     if (!gps || gps.waypoints.length < 2 || gps.preset_origin || gps.route_name.startsWith("预设·") || gps.route_id.startsWith("workshop_")) {
@@ -3215,7 +3218,7 @@
 
   async function publishRoute(event) {
     event.preventDefault();
-    if (!validateUpload()) return;
+    if (workshop.access !== "share" || !validateUpload()) return;
     const draft = workshop.draft, fields = uploadFields();
     workshop.publishing = true;
     byId("wsPublish").textContent = "게시 중…";
@@ -3242,13 +3245,29 @@
   }
 
   function initWorkshop(rules, boot) {
+    workshop.access = ["off", "public", "share"].includes(boot.workshop_access) ? boot.workshop_access : "off";
     workshop.rules = { ...rules, content: rules.content.map(([p, reason]) => [new RegExp(p, "u"), reason]) };
-    buildWorkshopFilters();
-    if (window.XingtuWorkshopAuthorModule) {
+    const publicEnabled = workshop.access !== "off";
+    const shareEnabled = workshop.access === "share";
+    byId("openUpload").hidden = !shareEnabled;
+    byId("openUpload").disabled = !shareEnabled;
+    byId("uploadForm").hidden = true;
+    document.querySelector("#workshopPane .ws-search-row").hidden = !publicEnabled;
+    byId("wsAreas").hidden = !publicEnabled;
+    byId("wsTags").hidden = !publicEnabled;
+    byId("wsAccessNote").textContent = workshop.access === "off"
+      ? "창작마당이 꺼져 있습니다. PC 앱 설정에서 공개 경로 조회 또는 경로 공유를 허용한 뒤 페이지를 새로고침하세요. 오프라인 지도는 계속 이용할 수 있습니다."
+      : workshop.access === "public"
+        ? "공개 경로 조회만 허용됨. 서버에 검색어와 접속 IP가 전달됩니다. 내 경로 업로드와 작성자 관리는 꺼져 있습니다."
+        : "공개 조회 및 경로 공유 허용됨. 서버에 검색어와 접속 IP가 전달됩니다. 경로 공유 및 작성자 관리 시 설치 식별자와 직접 입력한 경로·작성자 정보가 전달될 수 있습니다.";
+    byId("wsAccessNote").hidden = false;
+    if (publicEnabled) buildWorkshopFilters();
+    if (shareEnabled && window.XingtuWorkshopAuthorModule) {
       workshop.authorCtrl = window.XingtuWorkshopAuthorModule.mount({
         boot,
         rules,
         state,
+        errorDisplayText,
         onPreview: (id) => previewWorkshopRoute(String(id)),
         onToast: showToast,
         onBackToAll: () => readWorkshopList(),
