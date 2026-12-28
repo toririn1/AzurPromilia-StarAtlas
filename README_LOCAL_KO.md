@@ -6,3 +6,10 @@ The launcher disables update checks and online workshop for this private build b
 Dependency lock: requirements-windows-py312.lock.txt, exact official PyPI wheel hashes. Install into isolated Python 3.12 x64 environment with pip --require-hashes --only-binary :all: --no-cache-dir -r requirements-windows-py312.lock.txt, use F-only TEMP/TMP.
 Localization: display aliases are additive, raw IDs, names, search/filter keys and route coordinates are preserved. Missing official aliases remain raw; source crosswalk/provenance and QA reports at F:\Temp\StarAtlas-review-20261228\ko-prep. Additional boss/subregion mapping under audit. No translation of unknown proper names without evidence.
 Baseline tests: 22/22 original GPS and release-progress tests, 8/8 localization tests, 14/14 dependency imports; all off-game. Further UI/vision checks tracked separately.
+ 
+## Moonlight / recording mode
+Start-Korean-Moonlight.cmd invokes the existing upstream --record-demo option.
+It uses target-window WGC (or window-only PrintWindow fallback) and an overlay-only
+transparent layer visible to recorders, never desktop duplication with feedback.
+Windows 10 may show the normal WGC capture border. The regular launcher retains
+the original DXGI and capture-excluded behavior. Do not run both simultaneously.
