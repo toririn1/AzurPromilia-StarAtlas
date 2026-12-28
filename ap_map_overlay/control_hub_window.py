@@ -1779,6 +1779,7 @@ class ControlHubWindow(QWidget):
             self.capture_visibility_select = combo("화면 공유 방식")
             self.capture_visibility_select.addItem("PC용 DXGI", "pc")
             self.capture_visibility_select.addItem("문라이트용 WGC", "moonlight")
+            self.capture_visibility_select.setMinimumWidth(140)
             self.capture_visibility_select.setItemData(
                 0, "기존 방식: Windows 10에서는 DXGI, 오버레이가 화면 공유에서 제외됩니다.",
                 Qt.ItemDataRole.ToolTipRole,
