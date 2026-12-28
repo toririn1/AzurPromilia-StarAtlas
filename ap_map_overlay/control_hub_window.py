@@ -328,10 +328,10 @@ QWidget {
 }
 QLabel { background: transparent; }
 QLabel#brand { font-size: 15px; font-weight: bold; color: #EAF2F4; }
-QLabel#title { font-size: 18px; font-weight: bold; color: #EAF2F4; }
-QLabel#section { font-size: 13px; font-weight: bold; color: #8FA3AD; }
+QLabel#title { font-family: "NanumSquareRound", "Pretendard Variable", "Pretendard", "Malgun Gothic", sans-serif; font-size: 21px; font-weight: 700; color: #EAF2F4; }
+QLabel#section { font-size: 15px; font-weight: 600; color: #A9BBC4; }
 QLabel#row_name { font-size: 14px; color: #EAF2F4; }
-QLabel#quiet { color: #8FA3AD; font-size: 13px; }
+QLabel#quiet { color: #A9BBC4; font-size: 13px; }
 QLabel#gold { color: #E5B85C; font-size: 12px; }
 QLabel#badge {
     background: transparent;
@@ -380,6 +380,8 @@ QPushButton#ver_pill {
     border-radius: 5px;
     color: #8FA3AD;
     font-size: 11px;
+    font-family: "Pretendard Variable", "Pretendard", "Malgun Gothic", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-weight: normal;
     padding: 2px 7px;
     text-align: left;
 }
@@ -443,6 +445,7 @@ QPushButton, QComboBox {
     border-radius: 6px;
     padding: 3px 9px;
 }
+QPushButton { font-family: "NanumSquareRound", "Pretendard Variable", "Pretendard", "Malgun Gothic", "Microsoft YaHei UI", "Segoe UI", sans-serif; font-size: 14px; font-weight: 700; }
 QPushButton:hover, QComboBox:hover {
     background: #1F323E;
     border-color: #385560;
@@ -553,8 +556,9 @@ QPushButton#nav {
     border-left: 3px solid transparent;
     border-radius: 5px;
     padding: 6px 12px;
-    color: #8FA3AD;
-    font-size: 14px;
+    color: #A9BBC4;
+    font-size: 16px;
+    font-weight: 700;
 }
 QPushButton#nav:hover {
     background: rgba(255, 255, 255, 10);

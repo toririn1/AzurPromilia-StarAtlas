@@ -1935,3 +1935,26 @@ body {
   }
   .telemetry-bar { display: none; }
 }
+
+/* Rounded Korean display-face trial: typography only; no geometry, art or controls changed. */
+@font-face {
+  font-family: "NanumSquareRound";
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: url("./assets/fonts/NanumSquareRoundB.ttf") format("truetype");
+}
+:root {
+  --font-round: "NanumSquareRound", "Pretendard Variable", "Pretendard", "Malgun Gothic", "Microsoft YaHei UI", system-ui, sans-serif;
+  --ink-muted: #A9BBC4;
+  --ws-muted: #A9BBC4;
+}
+html, body { line-height: 1.5; }
+.brand-title, .wum-head h2 { font-family: var(--font-round); font-weight: 700; font-size: 21px; letter-spacing: -0.2px; }
+.section-head { font-size: 15px; font-weight: 600; }
+.drawer-group-title { font-size: 13px; font-weight: 600; }
+.rail-tabs button, .rail-tabs [aria-selected="true"] { font-family: var(--font-round); font-weight: 700; font-size: 13px; word-break: keep-all; }
+.ws-upload, .ws-primary, .ws-secondary, .area-tab { font-family: var(--font-round); font-weight: 700; font-size: 14px; }
+.ws-card-title { font-family: var(--font-round); font-weight: 700; font-size: 14px; }
+/* Dense GPS action row retains existing Pretendard typography to prevent added clipping. */
+.gps-status-meta, .telemetry-line, .telemetry-bar, .gps-wp-num { font-family: var(--font-sans); font-weight: 500; }
