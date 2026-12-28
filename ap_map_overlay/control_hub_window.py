@@ -1535,6 +1535,9 @@ class ControlHubWindow(QWidget):
             b.setFixedHeight(30)
             progress.addWidget(b, 1)
         col.addLayout(progress)
+        self.region_import_button = button("지역 탐험 기록 가져오기", self.open_region_import)
+        self.region_import_button.setToolTip("게임 지역 탐험 완료 수를 대조하고 전부 완료된 지점만 가져옵니다.")
+        col.addWidget(self.region_import_button)
 
         tip = label(
             "안내: 자동 또는 단축키 완료 체크는 켜진 레이어의 미완료 지점에만 적용됩니다. 체크를 취소하면 해당 지점을 벗어나기 전에는 다시 자동 체크하지 않습니다.\n"
@@ -2082,6 +2085,15 @@ class ControlHubWindow(QWidget):
             == QMessageBox.StandardButton.Yes
         ):
             self.route_action(self.db.reset_daily_chests)
+
+    def open_region_import(self):
+        from .region_import_dialog import RegionImportDialog
+        try:
+            dialog = RegionImportDialog(self.db, self)
+            dialog.exec()
+        except (OSError, ValueError, TypeError) as error:
+            QMessageBox.warning(self, "지역 탐험 기록 가져오기", str(error))
+        self.refresh()
 
     def confirm_reset_progress(self):
         answer = QMessageBox.question(
