@@ -1775,21 +1775,21 @@ class ControlHubWindow(QWidget):
         # Local screen-sharing policy; not the account's target-window binding.
         if self.capture_preference is not None:
             col.addWidget(label("화면 공유 방식 (이 PC)", "section"))
-            share_row = box(horizontal=True, spacing=6)
+            share_row = box(spacing=3)
             self.capture_visibility_select = combo("화면 공유 방식")
-            self.capture_visibility_select.addItem("PC용 DXGI", "pc")
-            self.capture_visibility_select.addItem("문라이트용 WGC", "moonlight")
+            self.capture_visibility_select.addItem("일반 PC용 (DXGI)", "pc")
+            self.capture_visibility_select.addItem("원격 제어 · 오버레이가 안 보일 때 (WGC)", "moonlight")
             self.capture_visibility_select.setMinimumWidth(140)
             self.capture_visibility_select.setItemData(
-                0, "기존 방식: Windows 10에서는 DXGI, 오버레이가 화면 공유에서 제외됩니다.",
+                0, "일반 PC에서 직접 플레이할 때 권장합니다. Windows 10은 DXGI, Windows 11은 WGC를 사용하며 오버레이는 화면 공유에서 제외됩니다.",
                 Qt.ItemDataRole.ToolTipRole,
             )
             self.capture_visibility_select.setItemData(
-                1, "게임 창만 WGC로 인식하고 오버레이는 원격 화면에 표시합니다. Windows 10의 노란 테두리는 정상입니다.",
+                1, "원격 제어·화면 공유에서 오버레이가 안 보일 때 선택하세요. WGC로 게임 창을 인식합니다. Windows 10의 노란 테두리는 정상입니다.",
                 Qt.ItemDataRole.ToolTipRole,
             )
             self.capture_visibility_select.setToolTip(
-                "이 PC에 저장됩니다. 변경 후 재시작 필요. Windows 10의 WGC 노란 테두리는 정상입니다."
+                "일반 PC에서 직접 플레이하거나 원격 화면에 오버레이가 보이지 않을 때 선택하세요. 설정은 이 PC에 저장되며 변경 후 재시작이 필요합니다."
             )
             self.capture_visibility_select.setCurrentIndex(
                 self.capture_visibility_select.findData(self.capture_preference.selected_mode)
@@ -1797,7 +1797,7 @@ class ControlHubWindow(QWidget):
             self.capture_visibility_hint = label("", "quiet")
             self.capture_visibility_hint.setWordWrap(True)
             share_row.addWidget(self.capture_visibility_select)
-            share_row.addWidget(self.capture_visibility_hint, 1)
+            share_row.addWidget(self.capture_visibility_hint)
             col.addLayout(share_row)
             self._refresh_capture_visibility_hint()
             self.capture_visibility_select.activated[int].connect(self._select_capture_visibility)
@@ -1816,12 +1816,12 @@ class ControlHubWindow(QWidget):
 
     def _refresh_capture_visibility_hint(self):
         pref = self.capture_preference
-        current = "문라이트용 WGC" if pref.allow_capture else "PC용 DXGI"
+        current = "원격 제어·화면 공유용 (WGC)" if pref.allow_capture else "일반 PC용 (DXGI)"
         text = f"현재: {current}"
         if pref.restart_required:
             text += " · 변경 후 재시작 필요"
         if pref.explicit_mode is not None:
-            text += " · 현재 실행은 직접 지정됨; 일반 실행으로 저장 설정 적용"
+            text += " · 실행 옵션 우선 적용 중; 일반 실행 시 저장 설정 적용"
         self.capture_visibility_hint.setText(text)
 
     def _select_capture_visibility(self, idx):
@@ -1863,6 +1863,7 @@ class ControlHubWindow(QWidget):
         col.addSpacing(2)
         col.addWidget(label("제작자 및 커뮤니티", "section"))
         col.addWidget(label(f"{meta.AUTHOR_NAME}  ·  {meta.QQ_GROUP_DISPLAY_NAME}", "quiet"))
+        col.addWidget(label(meta.KOREAN_TRANSLATION_CREDIT, "quiet"))
         author_actions = box(horizontal=True, spacing=8)
         bili_btn = button("Bilibili 홈페이지", lambda: QDesktopServices.openUrl(QUrl(meta.RELEASE_URL)))
         bili_btn.setFixedHeight(27)

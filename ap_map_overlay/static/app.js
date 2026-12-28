@@ -74,27 +74,59 @@
   };
   // Korean aliases are display-only; raw API keys and stored filters stay unchanged.
   const COLLECT_CATEGORY_KO = Object.freeze({"花卉": "꽃", "野果": "야생 열매", "作物": "농작물", "药草": "약초", "矿石": "광석", "石材": "석재", "木材": "목재", "灌木": "관목", "其他": "기타"});
-  const PRESET_LABELS_KO = Object.freeze({"gzhzr-fls-1-full.apbroute": ["弗利斯 · 完整扫图（3 条）", "전체 탐색", "플리스 성방 · 전체 탐색 (3개 구간)"], "gzhzr-fls-2-mini.apbroute": ["弗利斯 · 极简扫图（15 条短线）", "간편 탐색", "플리스 성방 · 간편 탐색 (15개 구간)"], "gzhzr-fls-3-boss.apbroute": ["弗利斯 · 可选 Boss 路线（2 条）", "선택 보스 경로", "플리스 성방 · 선택 보스 경로 (2개 구간)"], "gzhzr-xysg-1-full.apbroute": ["新芽山谷 · 完整扫图（3 条）", "전체 탐색", "새싹 골짜기 · 전체 탐색 (3개 구간)"], "gzhzr-xysg-2-mini.apbroute": ["新芽山谷 · 极简扫图（14 条短线）", "간편 탐색", "새싹 골짜기 · 간편 탐색 (14개 구간)"], "gzhzr-xysg-3-boss.apbroute": ["新芽山谷 · 可选 Boss 路线（2 条）", "선택 보스 경로", "새싹 골짜기 · 선택 보스 경로 (2개 구간)"], "gzhzr-xysg-4-butterfly-bat.apbroute": ["新芽山谷 · 幻蝶 × 影蝠 定向路线", "나비·박쥐 집중 탐색", "새싹 골짜기 · 나비·박쥐 집중 탐색"], "daily_chest_100000": ["每日宝箱 · 扫图路线", "일일 보물상자 후보", "새싹 골짜기 · 일일 보물상자 후보"], "daily_chest_101000": ["每日宝箱 · 扫图路线", "일일 보물상자 후보", "플리스 성방 · 일일 보물상자 후보"], "daily_chest_200000": ["每日宝箱 · 扫图路线", "일일 보물상자 후보", "샤루루 마을 · 일일 보물상자 후보"]});
-  const GENERATED_PRESET_NAMES_KO = Object.freeze({"预设·弗利斯 · 完整扫图（3 条）": "기본 경로 · 플리스 성방 · 전체 탐색 (3개 구간)", "预设·弗利斯·完整扫图 · 第 1 条": "기본 경로 · 플리스 성방 · 전체 탐색 · 1번 구간", "预设·弗利斯·完整扫图 · 第 2 条": "기본 경로 · 플리스 성방 · 전체 탐색 · 2번 구간", "预设·弗利斯·完整扫图 · 第 3 条": "기본 경로 · 플리스 성방 · 전체 탐색 · 3번 구간", "预设·弗利斯 · 极简扫图（15 条短线）": "기본 경로 · 플리스 성방 · 간편 탐색 (15개 구간)", "预设·弗利斯·极简扫图 · 第 1 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 1번 구간", "预设·弗利斯·极简扫图 · 第 2 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 2번 구간", "预设·弗利斯·极简扫图 · 第 3 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 3번 구간", "预设·弗利斯·极简扫图 · 第 4 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 4번 구간", "预设·弗利斯·极简扫图 · 第 5 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 5번 구간", "预设·弗利斯·极简扫图 · 第 6 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 6번 구간", "预设·弗利斯·极简扫图 · 第 7 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 7번 구간", "预设·弗利斯·极简扫图 · 第 8 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 8번 구간", "预设·弗利斯·极简扫图 · 第 9 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 9번 구간", "预设·弗利斯·极简扫图 · 第 10 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 10번 구간", "预设·弗利斯·极简扫图 · 第 11 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 11번 구간", "预设·弗利斯·极简扫图 · 第 12 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 12번 구간", "预设·弗利斯·极简扫图 · 第 13 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 13번 구간", "预设·弗利斯·极简扫图 · 第 14 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 14번 구간", "预设·弗利斯·极简扫图 · 第 15 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 15번 구간", "预设·弗利斯 · 可选 Boss 路线（2 条）": "기본 경로 · 플리스 성방 · 선택 보스 경로 (2개 구간)", "预设·弗利斯·可选 Boss · B1": "기본 경로 · 플리스 성방 · 선택 보스 경로 · B1", "预设·弗利斯·可选 Boss · B2": "기본 경로 · 플리스 성방 · 선택 보스 경로 · B2", "预设·新芽山谷 · 完整扫图（3 条）": "기본 경로 · 새싹 골짜기 · 전체 탐색 (3개 구간)", "预设·新芽山谷·完整扫图 · 第 1 条": "기본 경로 · 새싹 골짜기 · 전체 탐색 · 1번 구간", "预设·新芽山谷·完整扫图 · 第 2 条": "기본 경로 · 새싹 골짜기 · 전체 탐색 · 2번 구간", "预设·新芽山谷·完整扫图 · 第 3 条": "기본 경로 · 새싹 골짜기 · 전체 탐색 · 3번 구간", "预设·新芽山谷 · 极简扫图（14 条短线）": "기본 경로 · 새싹 골짜기 · 간편 탐색 (14개 구간)", "预设·新芽山谷·极简扫图 · 第 1 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 1번 구간", "预设·新芽山谷·极简扫图 · 第 2 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 2번 구간", "预设·新芽山谷·极简扫图 · 第 3 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 3번 구간", "预设·新芽山谷·极简扫图 · 第 4 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 4번 구간", "预设·新芽山谷·极简扫图 · 第 5 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 5번 구간", "预设·新芽山谷·极简扫图 · 第 6 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 6번 구간", "预设·新芽山谷·极简扫图 · 第 7 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 7번 구간", "预设·新芽山谷·极简扫图 · 第 8 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 8번 구간", "预设·新芽山谷·极简扫图 · 第 9 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 9번 구간", "预设·新芽山谷·极简扫图 · 第 10 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 10번 구간", "预设·新芽山谷·极简扫图 · 第 11 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 11번 구간", "预设·新芽山谷·极简扫图 · 第 12 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 12번 구간", "预设·新芽山谷·极简扫图 · 第 13 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 13번 구간", "预设·新芽山谷·极简扫图 · 第 14 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 14번 구간", "预设·新芽山谷 · 可选 Boss 路线（2 条）": "기본 경로 · 새싹 골짜기 · 선택 보스 경로 (2개 구간)", "预设·新芽山谷·可选 Boss · B1": "기본 경로 · 새싹 골짜기 · 선택 보스 경로 · B1", "预设·新芽山谷·可选 Boss · B2": "기본 경로 · 새싹 골짜기 · 선택 보스 경로 · B2", "预设·新芽山谷 · 幻蝶 × 影蝠 定向路线": "기본 경로 · 새싹 골짜기 · 나비·박쥐 집중 탐색", "预设·新芽山谷·幻蝶 × 影蝠 · 第 1 条": "기본 경로 · 새싹 골짜기 · 나비·박쥐 집중 탐색 · 1번 구간", "预设·每日宝箱·扫图 · 新芽山谷": "기본 경로 · 새싹 골짜기 · 일일 보물상자 후보", "预设·每日宝箱·扫图 · 弗利斯城邦": "기본 경로 · 플리스 성방 · 일일 보물상자 후보", "预设·每日宝箱·扫图 · 夏露露村": "기본 경로 · 샤루루 마을 · 일일 보물상자 후보", "预设·每日宝箱 · 扫图路线": "기본 경로 · 일일 보물상자 후보"});
+  const PRESET_LABELS_KO = Object.freeze({"gzhzr-fls-1-full.apbroute": ["弗利斯 · 完整扫图（3 条）", "전체 탐색", "플리스 성방 · 전체 탐색 (3개 구간)"], "gzhzr-fls-2-mini.apbroute": ["弗利斯 · 极简扫图（15 条短线）", "간편 탐색", "플리스 성방 · 간편 탐색 (15개 구간)"], "gzhzr-fls-3-boss.apbroute": ["弗利斯 · 可选 Boss 路线（2 条）", "선택 보스 경로", "플리스 성방 · 선택 보스 경로 (2개 구간)"], "gzhzr-xysg-1-full.apbroute": ["新芽山谷 · 完整扫图（3 条）", "전체 탐색", "새싹 골짜기 · 전체 탐색 (3개 구간)"], "gzhzr-xysg-2-mini.apbroute": ["新芽山谷 · 极简扫图（14 条短线）", "간편 탐색", "새싹 골짜기 · 간편 탐색 (14개 구간)"], "gzhzr-xysg-3-boss.apbroute": ["新芽山谷 · 可选 Boss 路线（2 条）", "선택 보스 경로", "새싹 골짜기 · 선택 보스 경로 (2개 구간)"], "gzhzr-xysg-4-butterfly-bat.apbroute": ["新芽山谷 · 幻蝶 × 影蝠 定向路线", "레피디릭·나이트윙 집중 탐색", "새싹 골짜기 · 레피디릭·나이트윙 집중 탐색"], "daily_chest_100000": ["每日宝箱 · 扫图路线", "일일 보물상자 후보", "새싹 골짜기 · 일일 보물상자 후보"], "daily_chest_101000": ["每日宝箱 · 扫图路线", "일일 보물상자 후보", "플리스 성방 · 일일 보물상자 후보"], "daily_chest_200000": ["每日宝箱 · 扫图路线", "일일 보물상자 후보", "샤루루 마을 · 일일 보물상자 후보"]});
+  const GENERATED_PRESET_NAMES_KO = Object.freeze({"预设·弗利斯 · 完整扫图（3 条）": "기본 경로 · 플리스 성방 · 전체 탐색 (3개 구간)", "预设·弗利斯·完整扫图 · 第 1 条": "기본 경로 · 플리스 성방 · 전체 탐색 · 1번 구간", "预设·弗利斯·完整扫图 · 第 2 条": "기본 경로 · 플리스 성방 · 전체 탐색 · 2번 구간", "预设·弗利斯·完整扫图 · 第 3 条": "기본 경로 · 플리스 성방 · 전체 탐색 · 3번 구간", "预设·弗利斯 · 极简扫图（15 条短线）": "기본 경로 · 플리스 성방 · 간편 탐색 (15개 구간)", "预设·弗利斯·极简扫图 · 第 1 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 1번 구간", "预设·弗利斯·极简扫图 · 第 2 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 2번 구간", "预设·弗利斯·极简扫图 · 第 3 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 3번 구간", "预设·弗利斯·极简扫图 · 第 4 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 4번 구간", "预设·弗利斯·极简扫图 · 第 5 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 5번 구간", "预设·弗利斯·极简扫图 · 第 6 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 6번 구간", "预设·弗利斯·极简扫图 · 第 7 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 7번 구간", "预设·弗利斯·极简扫图 · 第 8 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 8번 구간", "预设·弗利斯·极简扫图 · 第 9 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 9번 구간", "预设·弗利斯·极简扫图 · 第 10 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 10번 구간", "预设·弗利斯·极简扫图 · 第 11 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 11번 구간", "预设·弗利斯·极简扫图 · 第 12 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 12번 구간", "预设·弗利斯·极简扫图 · 第 13 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 13번 구간", "预设·弗利斯·极简扫图 · 第 14 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 14번 구간", "预设·弗利斯·极简扫图 · 第 15 条": "기본 경로 · 플리스 성방 · 간편 탐색 · 15번 구간", "预设·弗利斯 · 可选 Boss 路线（2 条）": "기본 경로 · 플리스 성방 · 선택 보스 경로 (2개 구간)", "预设·弗利斯·可选 Boss · B1": "기본 경로 · 플리스 성방 · 선택 보스 경로 · B1", "预设·弗利斯·可选 Boss · B2": "기본 경로 · 플리스 성방 · 선택 보스 경로 · B2", "预设·新芽山谷 · 完整扫图（3 条）": "기본 경로 · 새싹 골짜기 · 전체 탐색 (3개 구간)", "预设·新芽山谷·完整扫图 · 第 1 条": "기본 경로 · 새싹 골짜기 · 전체 탐색 · 1번 구간", "预设·新芽山谷·完整扫图 · 第 2 条": "기본 경로 · 새싹 골짜기 · 전체 탐색 · 2번 구간", "预设·新芽山谷·完整扫图 · 第 3 条": "기본 경로 · 새싹 골짜기 · 전체 탐색 · 3번 구간", "预设·新芽山谷 · 极简扫图（14 条短线）": "기본 경로 · 새싹 골짜기 · 간편 탐색 (14개 구간)", "预设·新芽山谷·极简扫图 · 第 1 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 1번 구간", "预设·新芽山谷·极简扫图 · 第 2 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 2번 구간", "预设·新芽山谷·极简扫图 · 第 3 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 3번 구간", "预设·新芽山谷·极简扫图 · 第 4 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 4번 구간", "预设·新芽山谷·极简扫图 · 第 5 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 5번 구간", "预设·新芽山谷·极简扫图 · 第 6 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 6번 구간", "预设·新芽山谷·极简扫图 · 第 7 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 7번 구간", "预设·新芽山谷·极简扫图 · 第 8 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 8번 구간", "预设·新芽山谷·极简扫图 · 第 9 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 9번 구간", "预设·新芽山谷·极简扫图 · 第 10 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 10번 구간", "预设·新芽山谷·极简扫图 · 第 11 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 11번 구간", "预设·新芽山谷·极简扫图 · 第 12 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 12번 구간", "预设·新芽山谷·极简扫图 · 第 13 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 13번 구간", "预设·新芽山谷·极简扫图 · 第 14 条": "기본 경로 · 새싹 골짜기 · 간편 탐색 · 14번 구간", "预设·新芽山谷 · 可选 Boss 路线（2 条）": "기본 경로 · 새싹 골짜기 · 선택 보스 경로 (2개 구간)", "预设·新芽山谷·可选 Boss · B1": "기본 경로 · 새싹 골짜기 · 선택 보스 경로 · B1", "预设·新芽山谷·可选 Boss · B2": "기본 경로 · 새싹 골짜기 · 선택 보스 경로 · B2", "预设·新芽山谷 · 幻蝶 × 影蝠 定向路线": "기본 경로 · 새싹 골짜기 · 레피디릭·나이트윙 집중 탐색", "预设·新芽山谷·幻蝶 × 影蝠 · 第 1 条": "기본 경로 · 새싹 골짜기 · 레피디릭·나이트윙 집중 탐색 · 1번 구간", "预设·每日宝箱·扫图 · 新芽山谷": "기본 경로 · 새싹 골짜기 · 일일 보물상자 후보", "预设·每日宝箱·扫图 · 弗利斯城邦": "기본 경로 · 플리스 성방 · 일일 보물상자 후보", "预设·每日宝箱·扫图 · 夏露露村": "기본 경로 · 샤루루 마을 · 일일 보물상자 후보", "预设·每日宝箱 · 扫图路线": "기본 경로 · 일일 보물상자 후보"});
   function presetDisplayName(route) {
     const record = PRESET_LABELS_KO[route.id];
     return record && route.name === record[0] ? record[2] : route.name;
   }
   const DAILY_AREAS_KO = Object.freeze({100000:["新芽山谷","새싹 골짜기"],101000:["弗利斯城邦","플리스 성방"],200000:["夏露露村","샤루루 마을"]});
+  function generatedRouteId(routeId) {
+    return typeof routeId === "string" && /^route_[0-9]+$/.test(routeId);
+  }
+  function normalizeRouteDots(sourceName) {
+    return typeof sourceName === "string" ? sourceName.replace(/ *· */g, "·") : "";
+  }
+  const NORMALIZED_PRESETS_KO = Object.freeze(Object.fromEntries(
+    Object.entries(GENERATED_PRESET_NAMES_KO).map(([raw, label]) => [normalizeRouteDots(raw), label])
+  ));
   function dailyRouteArea(routeId, sourceName, areaId) {
     const area = DAILY_AREAS_KO[areaId];
-    if (typeof routeId !== "string" || !/^route_[0-9]+$/.test(routeId) || !area) return null;
-    return sourceName === "预设·每日宝箱·扫图 · " + area[0] || sourceName === "预设·每日宝箱 · 扫图路线" ? area : null;
+    if (!generatedRouteId(routeId) || !area) return null;
+    const normalized = normalizeRouteDots(sourceName);
+    return normalized === "预设·每日宝箱·扫图·" + area[0] || normalized === "预设·每日宝箱·扫图路线" ? area : null;
   }
   function waypointDisplayLabel(gps, rawLabel) {
     const daily = dailyRouteArea(gps.route_id, gps.route_name, gps.area_id);
     return daily && rawLabel === daily[0] ? daily[1] : rawLabel;
   }
+  // Curated Korean display-only translations of the public listing on 2026-12-28.
+  // Resolve by exact UUID AND unchanged source field; future edits/new routes retain original.
+  const PUBLIC_WORKSHOP_KO = Object.freeze({"689d42b2-6edd-4e20-98c1-7b5c3fb004ab":{"title":["新芽山谷全图扫图90%兼宝箱路线","새싹 골짜기 90% 탐색 및 보물상자 경로"],"summary":["12.21,传送怯影之翼直接开始,9蝴蝶蛋 快飞到33附近有角斗蜥蛋,24在桥洞,31宝箱在溶洞里,需要从悬崖上往下飞,然后再飞空中到32,不扫图可以直接跳过32, 点位40平飞41","12/21. 나이트폴로 순간이동하면 바로 시작합니다. 9번은 나비 키보 알, 33번 근처에는 프레이자드 알이 있습니다. 24번은 다리 아래, 31번 상자는 동굴 안에 있으므로 절벽 위에서 아래로 날아가세요. 이후 32번으로 다시 비행합니다. 탐색이 목적이 아니면 32번은 건너뛰세요. 40번에서 41번까지 수평 비행하면 됩니다."]},"54674d70-5010-4425-93fd-3aebbb7e66ff":{"title":["城邦全图90%扫图兼宝箱路线","플리스 성방 90% 탐색 및 보물상자 경로"],"summary":["12.23.点位说明14在二楼15在飞艇,17-19和38附近有派派可以顺带采集,30的宝箱在荷叶上","12/23. 14번은 2층, 15번은 비행선 위입니다. 17~19번 및 38번 근처에서 파파이나무도 함께 채집할 수 있습니다. 30번 상자는 연잎 위에 있습니다."]},"8029039d-8eeb-4844-a079-1d9d77da5096":{"title":["图1找蛋","지도 1 알 찾기"],"summary":["个人用自画找蛋路线,待优化","개인용으로 직접 그린 알 찾기 경로입니다. 추후 개선 예정입니다."]},"e02bc566-8b2d-4e15-b93f-37bfd7e49da8":{"title":["蝴蝶蝙蝠我爱你路线","나비·박쥐 키보 사랑해 경로"],"summary":["先传送到蝴蝶boss,路过含一只三角蜥","먼저 나비 보스로 순간이동하세요. 이동 중 트리자드 한 마리도 만날 수 있습니다."]},"6ce04847-05ef-4df2-86a7-b55064e9a892":{"title":["图2找蛋","지도 2 알 찾기"],"summary":["优化了一下100距离。到检查点切换角色。而不是无脑到点","100m 거리를 기준으로 개선했습니다. 경유 지점에 도착한 뒤 캐릭터를 교체하세요. 무작정 지점만 밟는 경로가 아닙니다."]},"d3da006c-c156-48fe-9b61-62195f90709c":{"title":["新芽山谷每日宝箱","새싹 골짜기 일일 보물상자"],"summary":["",""]},"ec1288c7-7652-42ba-925e-e23de1b20c13":{"title":["扫图 山谷","골짜기 탐색"],"summary":["",""]},"728ac3e9-b93d-448d-a110-892b63055ca8":{"title":["弗利斯城邦每日宝箱","플리스 성방 일일 보물상자"],"summary":["",""]},"c30cbc50-b727-421d-95a5-5b1ad469f236":{"title":["新芽山谷每日宝箱+全图","새싹 골짜기 일일 보물상자 + 전체 탐색"],"summary":["结合每日刷新宝箱点位的跑全图路线,已以80M覆盖范围修正","일일 갱신 보물상자 지점을 포함한 전체 탐색 경로입니다. 80m 탐색 범위를 기준으로 조정했습니다."]},"55435763-66fb-4de5-9f37-5d622033e190":{"title":["城邦主城傳點起掃圖","플리스 성방 본성 순간이동 지점부터 탐색"],"summary":["自用","개인용"]},"b164f9d6-5332-457c-842e-f5e5d73bbbc3":{"title":["路线 1","경로 1"],"summary":["12/13.优化为在检查点切换角色将蛋刷出来.若不是非得到蛋点位.已经自己跑过试过还行","12/13. 경유 지점에서 캐릭터를 교체해 알을 등장시키도록 개선했습니다. 알이 있는 지점까지 반드시 갈 필요는 없습니다. 직접 몇 번 돌아봤고 괜찮았습니다."]},"a48f0cee-18a0-4ec4-9cfe-000166d302fc":{"title":["图2找蛋","지도 2 알 찾기"],"summary":["12/13去掉了无效传送点.依旧存在偶尔不显示路线,无法达成检查点的情况。善用跳过本站。检查点的目的是切换角色刷出蛋。","12/13. 무효한 순간이동 지점을 제거했습니다. 간혹 경로가 표시되지 않거나 경유 지점에 도달하지 못할 수 있으니 현재 지점 건너뛰기를 활용하세요. 경유 지점은 캐릭터를 교체해 알을 등장시키는 것이 목적입니다."]},"68b870c0-97e5-41ef-a72e-1a9858cf0491":{"title":["弗利斯城邦每日宝箱+全图","플리스 성방 일일 보물상자 + 전체 탐색"],"summary":["结合每日刷新宝箱点位的跑全图路线,已以80M覆盖范围修正,有容错率,遇到障碍物可适当绕行","일일 갱신 보물상자 지점을 포함한 전체 탐색 경로입니다. 80m 탐색 범위를 기준으로 조정했으며 여유 범위가 있어 장애물이 나오면 적당히 우회해도 됩니다."]},"780567d9-2dba-4b32-9bb1-f84ec03ab0d8":{"title":["扫图 城邦","성방 탐색"],"summary":["",""]},"8782ce72-e953-43c8-97d3-40b88b172157":{"title":["每日派派","일일 파파이 채집"],"summary":["",""]},"e74ab7cb-55e1-407e-8489-010619c2d8e2":{"title":["我的闪光小黑小白呢","내 반짝 소흑소백은 어디에?"],"summary":["黄鸡我问你我闪光灵巧聪慧黑白呢?","제작사에 묻습니다. 재빠르고 영리한 내 반짝 소흑소백은 어디에 있나요?"]},"2a2044d6-4147-4dd5-aa91-2f5c899cadd2":{"title":["浇水元素照料","물 원소 돌보기 (물 주기)"],"summary":["水岩灵一家+落星猫一家","아쿠아 록 계열 + 루나냥 계열"]},"6bd4da92-0fc7-45e8-9fec-5a56619e1018":{"title":["每日派派PROMAX","일일 파파이 채집 PROMAX"],"summary":["",""]},"1096371c-e046-4ec5-88db-783bc47f62ed":{"title":["铁球蜥分三段跑","아이언 리자드 3구간 파밍"],"summary":["铁球蜥分布比较散,分段跑更方便,有一只在蝙蝠蝴蝶线路上可以顺手抓了","아이언 리자드는 흩어져 있어 구간을 나눠 도는 것이 편합니다. 나비·박쥐 경로에도 한 마리가 있으므로 같이 포획할 수 있습니다."]},"2bf5f4ef-6e07-4f85-b27c-c3bd10668ee6":{"title":["路线 12","경로 12"],"summary":["自用掃圖城1","개인용 성방 탐색 1"]},"8c6925d1-dfe7-4e47-b929-2d50c9860941":{"title":["每日派派最终决定版","일일 파파이 채집 최종 결정판"],"summary":["推荐用寒悠悠跑攻一次大量收割","한요요로 달리기 공격을 활용하면 한 번에 대량 채집할 수 있습니다."]},"920a2f3c-75fd-4f5f-982a-715f0dff69ff":{"title":["自用掃圖山1","개인용 골짜기 탐색 1"],"summary":["",""]},"c5916943-2110-4264-918d-bbaeb8b12ff2":{"title":["自用掃圖山2","개인용 골짜기 탐색 2"],"summary":["",""]},"091e69ac-ca71-4b4e-8bc2-0ba6845abe81":{"title":["自用掃圖城2","개인용 성방 탐색 2"],"summary":["",""]},"2f387eeb-1170-432c-abc2-d33a55939637":{"title":["自用掃圖城4","개인용 성방 탐색 4"],"summary":["",""]},"99091f53-818d-43a9-b457-86d81fa1f50f":{"title":["自用掃圖城3","개인용 성방 탐색 3"],"summary":["",""]},"e7802d9c-dd87-4219-af9e-9d82d30ab9a7":{"title":["新芽山谷全掃","새싹 골짜기 전체 탐색"],"summary":["全掃","전체 탐색"]},"afe74c45-cacb-44c1-b8ea-4fbda6e904e0":{"title":["芽吹蝴蝶蛋起掃圖","새싹 골짜기 나비 키보 알부터 탐색"],"summary":["自用","개인용"]},"00023910-cca9-49c0-a855-c8f0d0a512c8":{"title":["新芽爱心孵蛋路线","새싹 골짜기 하트 모양 알 부화 경로"],"summary":["新芽山谷10个孵蛋,善用附近传送点","새싹 골짜기의 부화 지점 10곳을 도는 경로입니다. 인근 순간이동 지점을 활용하세요."]},"34ce14a1-f4fa-46b8-9689-4e0c7bedd41c":{"title":["我的宝箱","내 보물상자"],"summary":["只看宝箱","보물상자만 확인"]},"d22d3187-400c-4d1e-997e-a417d389aabc":{"title":["每日派派","일일 파파이 채집"],"summary":["",""]},"77501b72-a1bc-476c-8093-f8612381c733":{"title":["弗里斯自用","플리스 성방 개인용"],"summary":["",""]},"59ed1242-445d-4d22-ac65-078c01fcac96":{"title":["城邦星辉矿","성방 부서진 스타링크의 빛 채집"],"summary":["城邦星辉矿","성방 부서진 스타링크의 빛 채집"]},"ae4000cc-6b82-4b53-b7b6-6876931511bc":{"title":["元素微粒","원소 입자"],"summary":["",""]}});
+  function publicWorkshopTranslation(id, field, raw) {
+    const entry = Object.hasOwn(PUBLIC_WORKSHOP_KO, id) ? PUBLIC_WORKSHOP_KO[id] : null;
+    const pair = entry && Object.hasOwn(entry, field) ? entry[field] : null;
+    return pair && pair[0] === raw ? pair[1] : raw;
+  }
+  function publicWorkshopDisplay(route) {
+    const id = String(route.id);
+    const title = publicWorkshopTranslation(id, "title", route.title);
+    const summary = publicWorkshopTranslation(id, "summary", route.summary);
+    return { title, summary, translated: title !== route.title || summary !== route.summary,
+      untranslated: /[\u3400-\u9fff]/u.test(String(title || "") + String(summary || "")) };
+  }
   function routeDisplayName(routeId, sourceName, presetOrigin, areaId) {
+    if (typeof routeId === "string" && routeId.startsWith("workshop_")) return publicWorkshopTranslation(routeId.slice(9), "title", sourceName);
     const daily = dailyRouteArea(routeId, sourceName, areaId);
     if (daily) return "기본 경로 · " + daily[1] + " · 일일 보물상자 후보";
     if (routeId === "route_1" && sourceName === "路线 1") return "경로 1";
-    return presetOrigin && Object.hasOwn(GENERATED_PRESET_NAMES_KO, sourceName) ? GENERATED_PRESET_NAMES_KO[sourceName] : sourceName;
+    if (!generatedRouteId(routeId)) return sourceName;
+    const normalized = normalizeRouteDots(sourceName);
+    if (!Object.hasOwn(NORMALIZED_PRESETS_KO, normalized)) return sourceName;
+    const label = NORMALIZED_PRESETS_KO[normalized];
+    const expectedArea = normalized.startsWith("预设·弗利斯·") ? 101000 : normalized.startsWith("预设·新芽山谷·") ? 100000 : null;
+    if (expectedArea !== null && areaId === expectedArea) return label;
+    return presetOrigin && areaId == null ? label : sourceName;
   }
   function displayAlias(alias, original) {
     return typeof alias === "string" && alias.length > 0 ? alias : (typeof original === "string" ? original : "");
@@ -3005,9 +3037,35 @@
     const title = document.createElement("button");
     title.type = "button";
     title.className = "ws-card-title";
-    title.textContent = route.title;
+    const localized = publicWorkshopDisplay(route);
+    title.textContent = localized.title;
+    title.title = route.title;
     const summary = document.createElement("p");
-    summary.textContent = route.summary;
+    summary.textContent = localized.summary;
+    const actions = document.createElement("div");
+    actions.className = "ws-card-actions";
+    if (localized.translated) {
+      const original = document.createElement("button");
+      original.type = "button";
+      original.className = "ws-original";
+      original.textContent = "원문 보기";
+      original.setAttribute("aria-pressed", "false");
+      original.onclick = event => {
+        event.stopPropagation();
+        const showingOriginal = original.getAttribute("aria-pressed") !== "true";
+        original.setAttribute("aria-pressed", String(showingOriginal));
+        original.textContent = showingOriginal ? "한국어 보기" : "원문 보기";
+        title.textContent = showingOriginal ? route.title : localized.title;
+        summary.textContent = showingOriginal ? route.summary : localized.summary;
+      };
+      actions.append(original);
+    }
+    if (localized.untranslated) {
+      const pending = document.createElement("span");
+      pending.className = "ws-original-note";
+      pending.textContent = localized.translated ? "일부 원문" : "번역 미등록 · 원문";
+      actions.append(pending);
+    }
     const bottom = document.createElement("div");
     bottom.className = "ws-card-bottom";
     const meta = document.createElement("small");
@@ -3020,7 +3078,8 @@
     load.disabled = workshop.loadingId !== null;
     load.onclick = event => { event.stopPropagation(); loadWorkshopRoute(id); };
     card.onclick = () => previewWorkshopRoute(id);
-    bottom.append(meta, load);
+    actions.append(load);
+    bottom.append(meta, actions);
     card.append(title);
     if (route.summary) card.append(summary);
     card.append(bottom);
@@ -3067,7 +3126,9 @@
       switchArea(route.area_id, true);
       state.followVisionArea = false;
       workshop.preview = route;
-      byId("wsPreviewTitle").textContent = "미리보기: " + route.title + " (" + route.stops.length + "개 지점)";
+      const title = byId("wsPreviewTitle");
+      title.textContent = "미리보기: " + publicWorkshopDisplay(route).title + " (" + route.stops.length + "개 지점)";
+      title.title = route.title;
       byId("wsPreviewBar").hidden = false;
       document.querySelectorAll(".ws-card").forEach(card => card.classList.toggle("selected", card.dataset.id === id));
       framePreset(route.stops.map(p => [p.x, p.y]), false, true);

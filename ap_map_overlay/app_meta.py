@@ -32,6 +32,7 @@ CAPTURE_DETAIL = (
 # Korean display metadata (window identity and raw API values remain unchanged).
 APP_DISPLAY_NAME = "StarAtlas"
 APP_SHORT_DISPLAY_NAME = "StarAtlas"
+KOREAN_TRANSLATION_CREDIT = "Korean translation by Hatsune Miku"
 OVERLAY_DISPLAY_TITLE = f"{APP_DISPLAY_NAME} v1.2 · 데스크톱 165Hz"
 QQ_GROUP_DISPLAY_NAME = "StarAtlas QQ 커뮤니티"
 QQ_GROUP_DISPLAY = f"{QQ_GROUP_DISPLAY_NAME} ({QQ_GROUP_NUMBER})"
@@ -191,6 +192,7 @@ def metadata() -> dict[str, str]:
         capture_detail=CAPTURE_DETAIL,
         app_display_name=APP_DISPLAY_NAME,
         app_short_display_name=APP_SHORT_DISPLAY_NAME,
+        korean_translation_credit=KOREAN_TRANSLATION_CREDIT,
         qq_group_ko=QQ_GROUP_DISPLAY,
         anti_resale_notice_ko=ANTI_RESALE_NOTICE_KO,
         data_source_summary_ko=DATA_SOURCE_SUMMARY_KO,
