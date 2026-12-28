@@ -34,6 +34,7 @@
     showDetectRange: true,
     detectRadiusM: 0,
     appVersion: "",
+    appDisplayName: "StarAtlas",
     releaseNotes: "",
     updateAvailable: null,
     autoOpenedUpdateUrl: false,
@@ -2764,6 +2765,15 @@
     }
   }
 
+  // Presentation metadata only; never substitute application identity or filter keys.
+  function localizedBootMeta(boot) {
+    const name = [boot.app_display_name, boot.app_short_display_name]
+      .find(value => typeof value === "string" && value.trim());
+    const notes = [boot.release_notes_ko, boot.release_notes]
+      .find(value => typeof value === "string" && value.trim());
+    return { name: name ? name.trim() : "StarAtlas", releaseNotes: notes || "" };
+  }
+
   function syncWebUpdateUi(updateInfo) {
     state.updateAvailable = updateInfo || null;
     const banner = document.getElementById("webUpdateBanner");
@@ -2882,7 +2892,7 @@
     const online = pane === "workshop";
     document.querySelector(".workspace").classList.toggle("workshop-mode", online);
     byId("controlRail").scrollTop = 0;
-    byId("railTitle").textContent = online ? "StarAtlas · 공유 경로 창작마당" : "StarAtlas";
+    byId("railTitle").textContent = online ? state.appDisplayName + " · 공유 경로 창작마당" : state.appDisplayName;
     byId("filterPane").hidden = pane !== "filters";
     document.querySelector(".auto-box").hidden = pane !== "filters";
     byId("gpsPanel").hidden = pane !== "routes";
@@ -3283,7 +3293,11 @@
     state.stats = boot.stats;
     state.detectRadiusM = boot.minimap_detect_radius_m;
     state.appVersion = boot.app_version || "";
-    state.releaseNotes = boot.release_notes || "";
+    const displayMeta = localizedBootMeta(boot);
+    state.appDisplayName = displayMeta.name;
+    state.releaseNotes = displayMeta.releaseNotes;
+    document.title = state.appDisplayName + " · 지도";
+    byId("railTitle").textContent = state.appDisplayName;
     syncWebUpdateUi(boot.update_available || null);
     state.laneHalfWidthM = boot.lane_half_width_m;
     initDetectRange(boot);
