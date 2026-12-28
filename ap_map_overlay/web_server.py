@@ -240,6 +240,7 @@ def create_web_app(
             "lane_half_width_m": _LANE_HALF_M,
             "feature_modules": modules.active_flags(),
             "feature_module_catalog": modules.module_catalog(),
+            "workshop_access": workshop.access_mode(),
             "workshop_rules": {"tags": workshop.TAGS, "fields": workshop.FIELDS, "content": workshop.CONTENT_RULES},
             "filter_groups": [dict(g, label_ko=category_label(g["label"])) for g in FILTER_GROUPS],
             "kibo_species_by_area": db.kibo_species_by_area,

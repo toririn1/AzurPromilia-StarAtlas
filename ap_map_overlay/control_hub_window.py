@@ -44,7 +44,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import app_meta as meta, diagnostics, update_checker
+from . import app_meta as meta, diagnostics, update_checker, workshop_client
 from .database import FILTER_GROUPS, RAW_APBM_DIR
 from .localization_ko import area_label, category_label
 from .route_labels_ko import route_display_label as runtime_route_label, snapshot_route_label
@@ -1885,6 +1885,27 @@ class ControlHubWindow(QWidget):
         cap_lbl.setWordWrap(True)
         col.addWidget(cap_lbl)
 
+        pref = workshop_client.local_access()
+        if pref is not None:
+            col.addWidget(label("공유 경로 창작마당 접근", "section"))
+            access_row = box(horizontal=True, spacing=6)
+            self.workshop_access_select = combo("공유 경로 창작마당 접근")
+            self.workshop_access_select.setMinimumWidth(175)
+            self.workshop_access_select.addItem("사용 안 함", "off")
+            self.workshop_access_select.addItem("공개 경로 열람", "public")
+            self.workshop_access_select.addItem("내 경로 공유 허용", "share")
+            self.workshop_access_select.setToolTip(
+                "공개 열람은 IP와 검색어가 서버에 전달됩니다. 공유 허용은 설치 식별자와 직접 공유한 경로 정보를 보냅니다."
+            )
+            self.workshop_access_select.setCurrentIndex(self.workshop_access_select.findData(pref.mode))
+            self.workshop_access_hint = label("", "quiet")
+            self.workshop_access_hint.setWordWrap(True)
+            access_row.addWidget(self.workshop_access_select)
+            access_row.addWidget(self.workshop_access_hint, 1)
+            col.addLayout(access_row)
+            self._refresh_workshop_access_hint()
+            self.workshop_access_select.activated[int].connect(self._select_workshop_access)
+
         col.addSpacing(2)
         col.addWidget(label("문제 진단 및 로그", "section"))
         choices = box(horizontal=True, spacing=8)
@@ -1916,6 +1937,38 @@ class ControlHubWindow(QWidget):
         col.addLayout(logs)
         col.addStretch()
         return page
+
+    def _refresh_workshop_access_hint(self):
+        pref = workshop_client.local_access()
+        message = {"off": "외부 연결 차단", "public": "열람만 · 식별자 전송 안 함",
+                   "share": "직접 공유 허용 · 식별자 전송 가능"}[pref.effective_mode]
+        self.workshop_access_hint.setText(message + " · 웹 지도 새로고침")
+
+    def _select_workshop_access(self, idx):
+        pref = workshop_client.local_access()
+        mode = self.workshop_access_select.itemData(idx)
+        def restore():
+            blocker = QSignalBlocker(self.workshop_access_select)
+            self.workshop_access_select.setCurrentIndex(self.workshop_access_select.findData(pref.mode))
+            del blocker
+        if mode == "share" and pref.mode != "share":
+            answer = QMessageBox.question(
+                self, "내 경로 공유 허용",
+                "원본 제작자의 서버로 설치 식별자, 직접 입력한 작성자명 및 공유할 경로가 전송될 수 있습니다. "
+                "공유·내 경로 관리 메뉴가 활성화됩니다. 허용하시겠습니까?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                restore()
+                return
+        try:
+            pref.select(mode)
+        except (OSError, ValueError):
+            restore()
+            self.workshop_access_hint.setText("설정 저장 실패 · 기존 설정 유지")
+            return
+        self._refresh_workshop_access_hint()
 
     # =========================================================================
     # State Sync & Actions

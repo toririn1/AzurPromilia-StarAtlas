@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from . import update_checker
 from .app_meta import APP_VERSION
+from .workshop_access import OFF, PUBLIC, SHARE, OFFICIAL_ORIGIN, WorkshopAccess, is_official_url, public_request_allowed
 
 
 WORKSHOP_API_URL = ""
@@ -65,7 +66,41 @@ def service_url(workshop_url, update_url=""):
     return url._replace(path=url.path.rstrip("/") if workshop_url else "", query="", fragment="").geturl()
 
 
+# None preserves existing upstream library/standalone test behavior. All normal
+# StarAtlas application starts explicitly configure local access before web/UI.
+_private_access = None
+
+
+def configure_private_access(path):
+    global _private_access
+    _private_access = WorkshopAccess(path)
+    return _private_access
+
+
+def local_access():
+    return _private_access
+
+
+def access_mode():
+    if os.environ.get("AP_DISABLE_WORKSHOP") == "1":
+        return OFF
+    if _private_access is not None:
+        return _private_access.effective_mode
+    # Existing upstream deployments/tests may configure their own service.
+    return SHARE if (os.environ.get("AP_WORKSHOP_API_URL") or WORKSHOP_API_URL or
+                     os.environ.get("AP_UPDATE_CHECK_URL") or update_checker.UPDATE_CHECK_URL) else OFF
+
+
+def require_share():
+    if _private_access is not None and access_mode() != SHARE:
+        raise WorkshopError(403, "share_disabled", "공유하기는 정보 화면에서 별도로 허용해야 합니다.")
+
+
 def base_url():
+    if _private_access is not None:
+        if access_mode() == OFF:
+            raise WorkshopError(503, "disabled", "정보 화면에서 공유 경로 창작마당 접근을 허용하세요.")
+        return OFFICIAL_ORIGIN
     if os.environ.get("AP_DISABLE_WORKSHOP") == "1":
         raise WorkshopError(503, "disabled", "创意工坊已关闭，仍可离线使用星图")
     url = service_url(os.environ.get("AP_WORKSHOP_API_URL") or WORKSHOP_API_URL,
@@ -82,6 +117,14 @@ def route_id(value):
 
 
 def request_json(method, url, *, payload=None, headers=None):
+    if _private_access is not None:
+        mode = access_mode()
+        if mode == OFF:
+            raise WorkshopError(503, "disabled", "정보 화면에서 공유 경로 창작마당 접근을 허용하세요.")
+        if not is_official_url(url):
+            raise WorkshopError(503, "configuration", "검증된 창작마당 서비스 주소만 사용할 수 있습니다.")
+        if mode == PUBLIC and not public_request_allowed(method, url, payload=payload, headers=headers):
+            raise WorkshopError(403, "share_disabled", "공개 열람 모드에서는 개인 식별자 전송 및 공유가 차단됩니다.")
     data = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode() if payload is not None else None
     request = Request(url, data=data, method=method,
                       headers={"Accept": "application/json",
@@ -201,6 +244,7 @@ def list_routes(db, area, tag, q, sort, page, limit):
 
 
 def quota(db):
+    require_share()
     result = request_json("GET", f"{base_url()}/v1/workshop/quota?" + urlencode({"cid": device_id(db)}))
     if any(type(result.get(k)) is not int or result[k] < 0 for k in ("daily_limit", "used", "remaining")):
         raise bad_response()
@@ -208,6 +252,7 @@ def quota(db):
 
 
 def publish(db, raw, snapshot=None):
+    require_share()
     payload = public_fields(db, raw)
     if "source_route_id" in raw and (
         snapshot is None or snapshot.route_id != raw["source_route_id"] or snapshot.area_id != payload["area_id"]
@@ -221,6 +266,9 @@ def publish(db, raw, snapshot=None):
 def fetch_route(db, identifier, *, download=False):
     identifier = route_id(identifier)
     url = f"{base_url()}/v1/workshop/routes/{identifier}"
+    # Public mode loads using the validated GET response only; do not mutate
+    # the remote download counter or transmit any local account information.
+    download = bool(download and (_private_access is None or access_mode() == SHARE))
     result = request_json("POST" if download else "GET", url + ("/download" if download else ""))
     raw = result.get("route")
     if not isinstance(raw, dict) or str(raw.get("id")) != identifier:

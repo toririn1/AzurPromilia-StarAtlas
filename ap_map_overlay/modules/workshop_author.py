@@ -15,6 +15,7 @@ MODULE_ID = "workshop_author_manage"
 
 
 def ensure_enabled() -> None:
+    ws.require_share()
     if not is_enabled(MODULE_ID):
         raise ws.WorkshopError(404, "module_disabled", "工坊作者管理模块未启用")
 

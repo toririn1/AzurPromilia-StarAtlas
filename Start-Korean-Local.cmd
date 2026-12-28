@@ -19,7 +19,6 @@ set "TEMP=%~dp0state\tmp"
 set "TMP=%~dp0state\tmp"
 set "PYTHONDONTWRITEBYTECODE=1"
 set "AP_DISABLE_UPDATE_CHECK=1"
-set "AP_DISABLE_WORKSHOP=1"
 set "AP_LOG_DIR=%~dp0logs"
 start "" "%~dp0.venv\Scripts\pythonw.exe" -B -X utf8 "%~dp0run_overlay.py" --port 18765
 exit /b 0

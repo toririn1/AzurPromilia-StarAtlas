@@ -621,6 +621,9 @@ def main(argv=None):
             print(message, last_error, file=sys.stderr)
             return 1
 
+        from ap_map_overlay import workshop_client
+        from ap_map_overlay.workshop_access import FILENAME as WORKSHOP_ACCESS_FILE
+        workshop_client.configure_private_access(state_dir() / WORKSHOP_ACCESS_FILE)
         _write_active_instance(args.port, ui_plan["mode"])
         with listener:
             from ap_map_overlay.capture_visibility import CaptureVisibilityPreference, FILENAME
