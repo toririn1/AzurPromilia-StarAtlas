@@ -1766,6 +1766,8 @@
       poi.status === "done"
         ? poi.done_source === "auto_minimap"
           ? "완료 (미니맵 자동 완료 체크)"
+          : poi.done_source === "external_vibe_reviewed"
+          ? "완료 (바이브 가져오기 · 개별 확인 아님)"
           : "완료"
         : poi.status === "verified_undone"
         ? "미니맵 인식 결과 미완료"

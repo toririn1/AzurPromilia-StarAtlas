@@ -1542,6 +1542,9 @@ class ControlHubWindow(QWidget):
         self.region_import_button = button("지역 탐험 기록 가져오기", self.open_region_import)
         self.region_import_button.setToolTip("게임 지역 탐험 완료 수를 대조하고 전부 완료된 지점만 가져옵니다.")
         col.addWidget(self.region_import_button)
+        self.vibe_import_button = button("다른 오버레이 기록 가져오기 · Vibe", self.open_vibe_import)
+        self.vibe_import_button.setToolTip("Vibe 완료 기록 JSON의 호환 지점을 검토하고 명시적 동의 후 가져옵니다. 원본은 변경하지 않습니다.")
+        col.addWidget(self.vibe_import_button)
 
         tip = label(
             "안내: 자동 또는 단축키 완료 체크는 켜진 레이어의 미완료 지점에만 적용됩니다. 체크를 취소하면 해당 지점을 벗어나기 전에는 다시 자동 체크하지 않습니다.\n"
@@ -2097,6 +2100,11 @@ class ControlHubWindow(QWidget):
             dialog.exec()
         except (OSError, ValueError, TypeError) as error:
             QMessageBox.warning(self, "지역 탐험 기록 가져오기", str(error))
+        self.refresh()
+
+    def open_vibe_import(self):
+        from .vibe_import_dialog import VibeImportDialog
+        VibeImportDialog(self.db, self).exec()
         self.refresh()
 
     def confirm_reset_progress(self):
