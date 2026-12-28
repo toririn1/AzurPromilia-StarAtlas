@@ -2563,10 +2563,15 @@ class ControlHubWindow(QWidget):
         gps = self.gps.get_snapshot()
         if gps.gps_version != self.last_gps:
             self.route_select.clear()
-            routes = [(gps.route_id, snapshot_route_label(gps), len(gps.waypoints))]
-            routes.extend((r.route_id, runtime_route_label(r.route_id, r.name, r.preset_origin, r.area_id), len(r.waypoints)) for r in gps.saved_routes)
-            for route_id, name, count in routes:
-                self.route_select.addItem(f"{name}    ·    {count}개 지점", route_id)
+            routes = [(gps.route_id, snapshot_route_label(gps), len(gps.waypoints), gps.route_name)]
+            routes.extend((r.route_id, runtime_route_label(r.route_id, r.name, r.preset_origin, r.area_id), len(r.waypoints), r.name) for r in gps.saved_routes)
+            for route_id, name, count, raw_name in routes:
+                # Compact translated bundled presets only. User-entered names are unchanged.
+                compact = name.removeprefix("기본 경로 · ") if name != raw_name else name
+                full_label = f"{name} · {count}개 지점"
+                self.route_select.addItem(f"{compact} · {count}개 지점", route_id)
+                self.route_select.setItemData(self.route_select.count() - 1, full_label, Qt.ItemDataRole.ToolTipRole)
+            self.route_select.setToolTip(self.route_select.itemData(0, Qt.ItemDataRole.ToolTipRole) or "")
             has_wp = bool(gps.waypoints)
             self.restart.setEnabled(has_wp)
             self.skip.setEnabled(gps.active)
