@@ -57,7 +57,7 @@ from .d3d11_compositor import (
     WS_EX_TRANSPARENT,
     WS_POPUP,
 )
-from .app_meta import OVERLAY_TITLE
+from .app_meta import OVERLAY_TITLE, OVERLAY_DISPLAY_TITLE
 from .database import FILTER_GROUPS, GROUP_META, MapDatabase, RAW_APBM_DIR
 from .localization_ko import area_label
 from .feature_modules import is_enabled
@@ -853,7 +853,7 @@ class D3D11FrameLockedOverlay:
         try:
             run_hotkey("hotkey_undo_mark", self.db, self.engine, self.gps)
         except OSError:
-            self.engine.push_toast("撤销失败", "无法保存进度", kind="info")
+            self.engine.push_toast("취소 실패", "진행 기록을 저장하지 못했습니다.", kind="info")
         self._ui_dirty = True
 
     def open_companion_web(self) -> None:
@@ -1068,8 +1068,8 @@ class D3D11FrameLockedOverlay:
         if self.gps is not None and self.gps.restart_route():
             gs = self.gps.get_snapshot()
             self.engine.push_toast(
-                f"已从 #1 起点重启 · {gs.route_name}",
-                f"共 {len(gs.waypoints)} 站领航线已重新激活",
+                f"첫 지점부터 다시 안내 · {gs.route_name}",
+                f"총 {len(gs.waypoints)}개 지점 경로 안내 재개",
                 kind="gps_step",
             )
             self._ui_dirty = True
@@ -1078,8 +1078,8 @@ class D3D11FrameLockedOverlay:
         if self.gps is not None:
             gs = self.gps.start_new_route()
             self.engine.push_toast(
-                f"已新开独立路线 · {gs.route_name}",
-                "旧路线已独立保留（点路线按钮或按 Tab 随时切回）",
+                f"새 내 경로 생성 · {gs.route_name}",
+                "이전 경로는 별도로 유지됩니다. 경로 버튼 또는 Tab으로 돌아갈 수 있습니다.",
                 kind="gps_step",
             )
             self._ui_dirty = True
@@ -1087,10 +1087,10 @@ class D3D11FrameLockedOverlay:
     def _trigger_gps_switch_route(self) -> None:
         if self.gps is not None and self.gps.switch_route(1):
             gs = self.gps.get_snapshot()
-            st_txt = "已跑完·点重跑再出发" if gs.completed else f"第 {gs.active_idx + 1}/{len(gs.waypoints)} 站"
+            st_txt = "완료 · 다시 안내" if gs.completed else f"진행: {gs.active_idx + 1}/{len(gs.waypoints)} 지점"
             self.engine.push_toast(
-                f"已切换至 · {gs.route_name}",
-                f"共 {len(gs.waypoints)} 站（{st_txt}）",
+                f"경로 변경 · {gs.route_name}",
+                f"총 {len(gs.waypoints)}개 지점（{st_txt}）",
                 kind="gps_step",
             )
             self._ui_dirty = True
@@ -1141,9 +1141,9 @@ class D3D11FrameLockedOverlay:
                         self._trigger_gps_restart()
                     elif self.gps.set_active_index(wp_idx):
                         gs = self.gps.get_snapshot()
-                        wp_lbl = gs.waypoints[wp_idx].label or f"检查点 {wp_idx + 1}"
+                        wp_lbl = gs.waypoints[wp_idx].label or f"경유 지점 {wp_idx + 1}"
                         self.engine.push_toast(
-                            f"已跳转领航至 #{wp_idx + 1}",
+                            f"안내 지점 변경 #{wp_idx + 1}",
                             f"{gs.route_name} · {wp_lbl}",
                             kind="gps_step",
                         )
@@ -1156,7 +1156,7 @@ class D3D11FrameLockedOverlay:
                 bv = snap.big_map_view
                 previous = self.gps.get_snapshot()
                 if (previous.segment_break_pending and previous.area_id != bv.area_id and is_enabled("route_segments")):
-                    self.engine.push_toast("请返回当前路线所在地图", "在同一地图中添加传送分段", kind="gps_step")
+                    self.engine.push_toast("현재 경로의 지역으로 돌아가세요.", "같은 지역에서 이동 구간을 추가하세요.", kind="gps_step")
                     return
                 npx, npy = bv.viewport_to_native(mx, my)
                 self._update_hover(mx, my)
@@ -1172,8 +1172,8 @@ class D3D11FrameLockedOverlay:
                 if previous.completed and self.gps.get_snapshot().route_id != previous.route_id:
                     gs_new = self.gps.get_snapshot()
                     self.engine.push_toast(
-                        f"已开启独立新线 · {gs_new.route_name}",
-                        "上一条完赛路线已独立保存（点路线胶囊或按 Tab 可切回）",
+                        f"새 내 경로 시작 · {gs_new.route_name}",
+                        "완료한 이전 경로는 별도로 저장했습니다(경로 버튼 또는 Tab으로 전환).",
                         kind="gps_step",
                     )
                 self._ui_dirty = True
@@ -1678,7 +1678,7 @@ class D3D11FrameLockedOverlay:
                 if snap.player_known and snap.active_area_id == view.area_id:
                     dm = math.hypot(wp.wx - snap.player_wx, wp.wz - snap.player_wz)
                     dist_str = f" · {dm:.0f}m"
-                wp_title = wp.label or f"检查点 {idx + 1}"
+                wp_title = wp.label or f"경유 지점 {idx + 1}"
                 lbl_txt = f"#{idx + 1} {wp_title}{dist_str}"
                 lu0, lv0, lu1, lv1, lw, lh = baker.get_label(lbl_txt, "gps_active", font_px, pill_card=True)
                 lx = (sx - lw * 0.5) if subpx else round(sx - lw * 0.5)
@@ -1686,7 +1686,7 @@ class D3D11FrameLockedOverlay:
                 rows.append([lx, ly, float(lw), float(lh), lu0, lv0, lu1, lv1, 1.0, right_limit, 0.0, 0.0])
             elif gs.completed and idx == 0:
                 use_pill = bool(self.interactive or self.gps_draw_mode)
-                start_txt = "↺ #1 起点 · 点此重跑" if use_pill else "#1 起点"
+                start_txt = "↺ #1 시작 · 눌러서 다시 안내" if use_pill else "#1 시작"
                 lu0, lv0, lu1, lv1, lw, lh = baker.get_label(start_txt, "gold", max(9, font_px - 1), pill_card=use_pill)
                 lx = (sx - lw * 0.5) if subpx else round(sx - lw * 0.5)
                 ly = (sy - half_c - lh - 2.0) if subpx else round(sy - half_c - lh - 2.0)
@@ -1766,7 +1766,7 @@ class D3D11FrameLockedOverlay:
             from .modules.route_segments import RGB
             color = RGB[ov["segment_id"] % len(RGB)]
             if ov["transferring"]:
-                label = f"传送至下段起点 #{ov['active_index']}"
+                label = f"다음 구간 시작점으로 이동 #{ov['active_index']}"
                 u0, v0, u1, v1, lw, lh = baker.get_label(label, "gps_rim", max(9, round(11 * ui_scale)), pill_card=True)
                 rows.append([round(cx - lw / 2), round(cy + radius * .5), lw, lh, u0, v0, u1, v1, .96, no_clip, 0.0, 0.0])
                 return
@@ -1853,18 +1853,18 @@ class D3D11FrameLockedOverlay:
         if has_active_gps and gps_snap is not None:
             act_i = min(gps_snap.active_idx, len(gps_snap.waypoints) - 1)
             wp = gps_snap.waypoints[act_i]
-            wp_lbl = wp.label or f"检查点 {act_i + 1}"
+            wp_lbl = wp.label or f"경유 지점 {act_i + 1}"
             dm = math.hypot(wp.wx - snap.player_wx, wp.wz - snap.player_wz)
-            rem_txt = f" · 总余 {gps_snap.remaining_m:.0f}m" if len(gps_snap.waypoints) - gps_snap.active_idx > 1 else ""
+            rem_txt = f" · 전체 남은 거리 {gps_snap.remaining_m:.0f}m" if len(gps_snap.waypoints) - gps_snap.active_idx > 1 else ""
             label = f"GPS #{gps_snap.active_idx + 1}/{len(gps_snap.waypoints)} · {wp_lbl} {dm:.0f}m{rem_txt}"
             if gps_snap.waiting_for_transfer(snap.player_wx, snap.player_wz):
-                label = f"GPS · 传送至下段起点 #{act_i + 1}{rem_txt}"
+                label = f"GPS · 다음 구간 시작점으로 이동 #{act_i + 1}{rem_txt}"
         elif snap.player_known:
-            label = f"{OVERLAY_TITLE} · {area_label(snap.active_area_id, snap.active_area_name)}"
+            label = f"{OVERLAY_DISPLAY_TITLE} · {area_label(snap.active_area_id, snap.active_area_name)}"
         elif gps_snap is not None and gps_snap.active:
-            label = f"GPS #{gps_snap.active_idx + 1}/{len(gps_snap.waypoints)} · 正在锁定小地图地形…"
+            label = f"GPS #{gps_snap.active_idx + 1}/{len(gps_snap.waypoints)} · 미니맵 지형 인식 중…"
         else:
-            label = f"{OVERLAY_TITLE} · 正在锁定小地图地形…"
+            label = f"{OVERLAY_DISPLAY_TITLE} · 미니맵 지형 인식 중…"
 
         key = ("ow_pill", label, round(ui_scale, 2), snap.player_known, has_active_gps)
         if key not in baker.atlas.entries:
@@ -1916,7 +1916,7 @@ class D3D11FrameLockedOverlay:
         gps_cnt = len(gs_cur.waypoints) if gs_cur is not None else 0
         gps_done = bool(gs_cur.completed) if gs_cur is not None else False
         gps_api = gs_cur.to_api_dict() if gs_cur is not None else {}
-        r_name = str(gps_api.get("route_name") or "路线 1")
+        r_name = str(gps_api.get("route_name") or "경로 1")
         r_slot_i = int(gps_api.get("route_slot_index") or 1)
         r_slot_n = int(gps_api.get("route_slot_count") or 1)
 
@@ -1927,7 +1927,7 @@ class D3D11FrameLockedOverlay:
             if age >= 2.4:
                 return
             alpha = 1.0 if age < 1.5 else max(0.0, (2.4 - age) / 0.9)
-            hint = f"{OVERLAY_TITLE} · {area_label(snap.active_area_id, snap.active_area_name)}（F6 快捷画线 · F9 网页地图画线更清晰 · F8 筛选）"
+            hint = f"{OVERLAY_DISPLAY_TITLE} · {area_label(snap.active_area_id, snap.active_area_name)} (F6 경로 그리기 · F9 웹 지도 · F8 필터)"
             key = ("open_whisper", hint, round(ui_scale, 2))
             if key not in baker.atlas.entries:
                 font = QFont("Microsoft YaHei UI")
@@ -1972,47 +1972,47 @@ class D3D11FrameLockedOverlay:
         if self.gps_draw_mode and not self.interactive:
             chips: list[tuple[str, str, str, bool, str]] = []
             if r_slot_n >= 2:
-                st_tag = "已跑完" if gps_done else f"{gps_cnt}站"
+                st_tag = "완료" if gps_done else f"{gps_cnt}개"
                 chips.append((f"⇄ {r_name} ({r_slot_i}/{r_slot_n}·{st_tag})", "gps_switch", "", True, "#5EC2F2"))
             else:
-                st_tag = f"{gps_cnt}站·已跑完" if gps_done else (f"{gps_cnt}站·左键加点/点#1重跑" if gps_cnt else "空白·左键点图设#1起点")
+                st_tag = f"{gps_cnt}개 · 완료" if gps_done else (f"{gps_cnt}개 · 좌클릭 추가 / #1 다시 안내" if gps_cnt else "빈 경로 · 좌클릭으로 #1 지정")
                 chips.append((f"{r_name} ({st_tag})", "gps_draw", "", True, "#4AF2C2"))
 
             if gps_cnt > 0:
-                chips.append(("↺ 重跑本线(R)", "gps_restart", "", gps_done, "#E5B85C"))
-                chips.append(("＋ 新开路线(N)", "gps_new", "", False, "#4AF2C2"))
-                chips.append(("退一步", "gps_undo", "", False, "#5EC2F2"))
-                chips.append(("删本线" if r_slot_n >= 2 else "清空", "gps_clear", "", False, "#E86A58"))
-            chips.append(("完成(F6)", "gps_draw", "", True, "#E5B85C"))
+                chips.append(("↺ 다시 안내(R)", "gps_restart", "", gps_done, "#E5B85C"))
+                chips.append(("＋ 새 경로(N)", "gps_new", "", False, "#4AF2C2"))
+                chips.append(("되돌리기", "gps_undo", "", False, "#5EC2F2"))
+                chips.append(("경로 삭제" if r_slot_n >= 2 else "비우기", "gps_clear", "", False, "#E86A58"))
+            chips.append(("완료(F6)", "gps_draw", "", True, "#E5B85C"))
         else:
             quick_groups = [
-                ("kibo_puzzle", "奇波解谜"),
-                ("chest", "宝箱"),
-                ("daily_chest", "每日宝箱"),
+                ("kibo_puzzle", "키보 퍼즐"),
+                ("chest", "상자"),
+                ("daily_chest", "일일 상자"),
                 ("astraxiom", "星律"),
-                ("wumi", "乌咪"),
-                ("egg", "奇波蛋"),
-                ("boss", "首领"),
-                ("challenge", "机关挑战"),
-                ("capturable_kibo", "可抓奇波"),
+                ("wumi", "우미"),
+                ("egg", "키보 알"),
+                ("boss", "보스"),
+                ("challenge", "도전"),
+                ("capturable_kibo", "키보"),
             ]
             chips = []
             for gid, glabel in quick_groups:
                 on = gid in self.db.active_groups
                 col = GROUP_META.get(gid, {}).get("color", "#5EC2F2")
                 chips.append((glabel, "group", gid, on, col))
-            chips.append((f"画GPS(F6){f'·{gps_cnt}' if gps_cnt else ''}", "gps_draw", "", self.gps_draw_mode, "#4AF2C2"))
+            chips.append((f"경로 그리기(F6){f'·{gps_cnt}' if gps_cnt else ''}", "gps_draw", "", self.gps_draw_mode, "#4AF2C2"))
             if r_slot_n >= 2:
-                chips.append((f"⇄ 路线{r_slot_i}/{r_slot_n}", "gps_switch", "", False, "#5EC2F2"))
+                chips.append((f"⇄ 경로 {r_slot_i}/{r_slot_n}", "gps_switch", "", False, "#5EC2F2"))
             if gps_cnt > 0:
-                chips.append(("↺ 重跑", "gps_restart", "", gps_done, "#E5B85C"))
-                chips.append(("＋新线", "gps_new", "", False, "#4AF2C2"))
-                chips.append(("删本线" if r_slot_n >= 2 else "清空GPS", "gps_clear", "", False, "#E86A58"))
-            chips.append(("路线", "routes", "", self.db.show_routes, "#E5B85C"))
-            chips.append(("隐已拿", "hide_done", "", self.db.hide_done, "#3CC896"))
-            chips.append(("撤销核销", "undo", "", False, "#F0C362"))
-            chips.append(("星图台(F9)", "web", "", False, "#5EC2F2"))
-            chips.append(("完成(F8)", "passthrough", "", True, "#E5B85C"))
+                chips.append(("↺ 다시 안내", "gps_restart", "", gps_done, "#E5B85C"))
+                chips.append(("＋ 새 경로", "gps_new", "", False, "#4AF2C2"))
+                chips.append(("경로 삭제" if r_slot_n >= 2 else "경로 비우기", "gps_clear", "", False, "#E86A58"))
+            chips.append(("경로", "routes", "", self.db.show_routes, "#E5B85C"))
+            chips.append(("완료 숨김", "hide_done", "", self.db.hide_done, "#3CC896"))
+            chips.append(("체크 취소", "undo", "", False, "#F0C362"))
+            chips.append(("웹 지도(F9)", "web", "", False, "#5EC2F2"))
+            chips.append(("완료(F8)", "passthrough", "", True, "#E5B85C"))
 
         chip_widths = [math.ceil(fm.horizontalAdvance(lbl)) + round(16 * ui_scale) for lbl, *_ in chips]
         bar_w = pad_x * 2 + sum(chip_widths) + gap * (len(chips) - 1)

@@ -28,6 +28,20 @@ CAPTURE_DETAIL = (
     "图层由 D3D11 绘制，零进程注入、零内存读写。"
 )
 
+
+# Korean display metadata (window identity and raw API values remain unchanged).
+APP_DISPLAY_NAME = "StarAtlas"
+APP_SHORT_DISPLAY_NAME = "StarAtlas"
+OVERLAY_DISPLAY_TITLE = f"{APP_DISPLAY_NAME} v1.2 · 데스크톱 165Hz"
+QQ_GROUP_DISPLAY_NAME = "StarAtlas QQ 커뮤니티"
+QQ_GROUP_DISPLAY = f"{QQ_GROUP_DISPLAY_NAME} ({QQ_GROUP_NUMBER})"
+ANTI_RESALE_NOTICE_KO = "제작자 안내: 무료 오픈소스 도구입니다. 제작자는 재판매 및 유료 재포장을 금지한다고 안내하며, 유료로 구매했다면 환불·신고를 요청합니다."
+DATA_SOURCE_SUMMARY_KO = "제작자 설명: 공개 커뮤니티 지도 데이터 · 로컬 화면 인식"
+DATA_SOURCE_DETAIL_KO = "내장 지도와 탐색 지점은 공개 커뮤니티 공유 자료를 기반으로 합니다. 새싹 골짜기, 플리스 성방, 샤루루 마을의 지점, 보스 이미지와 기본 탐색 경로를 포함합니다. 지도·아이콘·탐색 진행 기록은 PC에 저장해 오프라인으로 사용합니다."
+CAPTURE_DETAIL_KO = "제작자 설명: Windows 11에서는 WGC를 우선 사용합니다. Windows 10에서는 활성 게임 화면을 DXGI로, 백그라운드 창 화면은 PrintWindow로 캡처합니다. D3D11로 외부 오버레이를 그리며 프로세스 주입이나 게임 메모리 읽기·쓰기를 하지 않는 방식으로 제작됐다고 설명합니다."
+def display_error_text(raw: str) -> str:
+    return {"显卡初始化超时": "GPU 초기화 시간 초과"}.get(raw, raw)
+
 RELEASE_NOTES: tuple[dict[str, object], ...] = (
     {
         "version": "v1.2.0",
@@ -115,6 +129,41 @@ def format_release_notes(*, version: str | None = None, include_header: bool = T
     return "\n\n".join(blocks)
 
 
+
+_KO_RELEASE_TEXT = (('경로 편집 강화, 탐색 이동 기록 및 PyQt6 전환', ('7개 탭 제어판과 웹 오버레이 설정 패널: 데스크톱 제어판을 7개 탭으로 구분하고 웹 지도에 슬라이드 설정 패널과 새 버전 알림을 추가했습니다.', '경로 편집 및 공유 경로 관리 개선: 경로 순서 뒤집기, 이름 변경, 지점 드래그·삽입·삭제, 이동 구간 분리, 50m/80m/100m 탐색 반경 조절, 공유 경로 작성자의 수정 및 삭제를 지원합니다.', '탐색 이동 기록, 자유 탐색 방향 안내와 간결한 HUD: 큰 지도에서 이번 탐색의 이동 기록과 특수 키보 감지 위치를 반투명하게 표시합니다. 정밀 도달/여유 도달/자유 탐색 모드와 방향 안내 조절, 상단 상태 표시줄 숨기기를 추가했습니다.', '채집물의 원본 아이콘과 지도 데이터 정리: 채집물을 개별 지점 또는 밀집 구역으로 표시하고, 내부 카메라용 지점을 제외하며 책과 편지 등 읽을거리를 보완했습니다. 특수 키보 레이더 알림음을 조절하고 탑승 중 오탐지를 줄였습니다.', 'PyQt6 전환 및 Win10/Win11 안정성 개선: Intel 내장 그래픽 D3D9on12 시작 충돌 대응, 웹 제어판 대체 모드, 중복 실행 방지와 전체 화면/165Hz 표시 관련 수정사항을 포함합니다.')), ('Win11 테두리 없는 전체 화면 대응 및 방향 안내 지점 번호 표시', ('Win11 활성 창 표시 문제 수정: 테두리 없는 전체 화면과 숨겨진 보조 창이 오버레이 표시를 잘못 중단시키는 문제를 수정했습니다.', '캐릭터 주변 방향 안내에 현재 GPS 경유 지점 번호와 거리를 함께 표시합니다.')), ('키보 도감, 캐릭터 주변 방향 안내 및 공유 경로 개선', ('149종 키보 픽셀 도감: 웹 지도에서 종류별로 필터링하며 큰 지도에 픽셀 아이콘, 이름, 개체 수, 실제 지점 연결선을 표시합니다.', '165Hz 캐릭터 주변 방향 안내와 특수 키보 레이더: 길을 화면에 실시간으로 안내하고 미니맵 내부 및 가장자리의 희귀·특수 키보 아이콘을 화면 인식으로 감지해 알림음을 재생합니다.', '미니맵 경로 가이드선과 복귀 표시: 폭 40m 점선 경로와 이탈 시 황색 복귀 표시, 경유 지점 번호를 표시하며 제어판에서 투명도를 15%~100%로 조절할 수 있습니다.', '온라인 공유 경로 창작마당: 사이드바와 트레이에 바로가기 추가. 필요할 때 연결하여 경로를 둘러보고 불러오거나 직접 만든 경로를 공유할 수 있습니다.', '사용자 지정 단축키와 로컬 프로필: Alt+E로 30m 이내 가장 가까운 지점을 완료 체크하고 Alt+N으로 지점을 건너뛰는 기능, 프로필별 진행 기록 및 JSON 가져오기/내보내기를 지원합니다.', '일일 보물상자 및 Win11 개선: 일일 보물상자 필터와 3개 지역 후보 경로, 항상 위 및 수동 대상 창 지정, Win11 캡처 및 듀얼 모니터 창 전환 표시 관련 수정.')), ('첫 공개 안정 버전', ('큰 지도 지점 표시, 미니맵 GPS 길 안내 및 키보/보물상자/星律(원문 유지) 자동 완료 체크를 제공합니다. 제작자는 로컬 화면 인식 방식으로 동작한다고 설명합니다.', '새싹 골짜기, 플리스 성방, 샤루루 마을의 오프라인 지도와 보스 이미지, 기본 탐색 경로를 포함합니다. F9로 웹 지도를 열 수 있습니다.', '제어판에서 지역별 탐색 진행 기록을 확인하고 민감정보를 가린 진단 로그 묶음 내보내기와 간단한 업데이트 확인을 지원합니다.')))
+RELEASE_NOTES_KO = tuple(dict(entry, title=localized[0], items=localized[1])
+                         for entry, localized in zip(RELEASE_NOTES, _KO_RELEASE_TEXT))
+
+def get_release_note_ko(version: str = APP_VERSION) -> dict[str, object] | None:
+    target = _norm_version(version)
+    if not target:
+        return None
+    return next((entry for entry in RELEASE_NOTES_KO if _norm_version(str(entry.get("version", ""))) == target), None)
+
+def format_release_notes_ko(*, version: str | None = None, include_header: bool = True) -> str:
+    entries = (get_release_note_ko(version),) if version else RELEASE_NOTES_KO
+    blocks: list[str] = []
+    for entry in entries:
+        if not entry:
+            continue
+        lines: list[str] = []
+        if include_header:
+            ver = str(entry.get("version", "")).strip()
+            date = str(entry.get("date", "")).strip()
+            title = str(entry.get("title", "")).strip()
+            header = ver
+            if date:
+                header = f"{header} ({date})"
+            if title:
+                header = f"{header} · {title}"
+            lines.append(header)
+        for item in entry.get("items", ()):
+            text = str(item).strip()
+            if text:
+                lines.append(f"• {text}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
 def resource_root() -> Path:
     if getattr(sys, "frozen", False):
         return Path(sys._MEIPASS)
@@ -139,6 +188,13 @@ def metadata() -> dict[str, str]:
         data_source_summary=DATA_SOURCE_SUMMARY,
         data_source_detail=DATA_SOURCE_DETAIL,
         capture_detail=CAPTURE_DETAIL,
+        app_display_name=APP_DISPLAY_NAME,
+        app_short_display_name=APP_SHORT_DISPLAY_NAME,
+        qq_group_ko=QQ_GROUP_DISPLAY,
+        anti_resale_notice_ko=ANTI_RESALE_NOTICE_KO,
+        data_source_summary_ko=DATA_SOURCE_SUMMARY_KO,
+        data_source_detail_ko=DATA_SOURCE_DETAIL_KO,
+        capture_detail_ko=CAPTURE_DETAIL_KO,
     )
 
 

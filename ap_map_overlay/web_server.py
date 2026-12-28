@@ -22,7 +22,7 @@ from .hotkeys import skip_with_toast
 from .profiles import MODULE_SETTINGS
 from .vision_engine import VisionEngine
 
-from .app_meta import APP_NAME, APP_VERSION, STATIC_DIR, format_release_notes, metadata
+from .app_meta import APP_NAME, APP_VERSION, STATIC_DIR, format_release_notes, format_release_notes_ko, metadata
 ICONS_DIR = RAW_APBM_DIR / "maps" / "poi" / "icons"
 
 
@@ -245,6 +245,7 @@ def create_web_app(
             "state_version": db.state_version,
             **metadata(),
             "release_notes": format_release_notes(),
+            "release_notes_ko": format_release_notes_ko(),
             "update_available": update_checker.get_cached_update(db),
             "filters": db.get_filter_state(),
             "stats": db.stats_summary(),

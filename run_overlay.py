@@ -19,7 +19,7 @@ import wave
 import webbrowser
 
 from ap_map_overlay import diagnostics
-from ap_map_overlay.app_meta import APP_NAME, QQ_GROUP, state_dir
+from ap_map_overlay.app_meta import APP_NAME, APP_DISPLAY_NAME, QQ_GROUP, QQ_GROUP_DISPLAY, state_dir
 from ap_map_overlay.update_checker import schedule_headless_check
 
 UI_STARTUP_GUARD_NAME = "ui_startup_guard.json"
@@ -313,7 +313,7 @@ def _create_web_hub_tray(qt, port: int, guard_path: Path, db=None):
 
     def _update_label() -> str:
         info = update_checker.get_cached_update(db) if db is not None else None
-        return f"★ 发现新版本 {info['version']}（点击查看更新）" if info else ""
+        return f"★ 새 버전 출시: {info['version']} (업데이트 확인)" if info else ""
 
     def _export_logs():
         try:
@@ -335,8 +335,8 @@ def _create_web_hub_tray(qt, port: int, guard_path: Path, db=None):
         try:
             answer = ctypes.windll.user32.MessageBoxW(
                 None,
-                "将重置桌面主控台记录并退出当前后台服务；退出后重新双击启动领航台即可尝试恢复默认桌面窗口。\n\n是否立即重置并退出？",
-                APP_NAME,
+                "데스크톱 제어판의 UI 복구 기록을 초기화하고 백그라운드 서비스를 종료합니다. 종료 후 StarAtlas를 다시 실행하면 기본 데스크톱 창을 복원할 수 있습니다.\n\n지금 초기화하고 종료할까요?",
+                APP_DISPLAY_NAME,
                 0x01 | 0x20 | 0x40000 | 0x10000,
             )
         except Exception:
@@ -346,7 +346,7 @@ def _create_web_hub_tray(qt, port: int, guard_path: Path, db=None):
             _quit_app()
 
     tray = Win32TrayIcon(
-        tooltip=f"{APP_NAME}（浏览器主控 + 165Hz 悬浮层）",
+        tooltip=f"{APP_DISPLAY_NAME} (웹 제어판 + 165Hz 오버레이)",
         icon_path=ico_path,
         on_open_web=lambda: webbrowser.open(web_url),
         on_open_workshop=lambda: webbrowser.open(workshop_url),
@@ -462,22 +462,22 @@ def register_hotkeys(app, overlay):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=APP_NAME)
-    parser.add_argument("--debug", action="store_true", help="本次运行启用详细诊断日志")
+    parser = argparse.ArgumentParser(description=APP_DISPLAY_NAME)
+    parser.add_argument("--debug", action="store_true", help="이번 실행에서 상세 진단 로그 사용")
     parser.add_argument("--port", type=int, default=None)
-    parser.add_argument("--no-gui", "--headless-server", action="store_true", help="仅启动本地星图服务与视觉识别")
-    parser.add_argument("--compat-ui", action="store_true", help="使用原生实色兼容窗口与 GDI 软件渲染启动主控台")
-    parser.add_argument("--web-hub", action="store_true", help="跳过桌面主控台窗口，改用浏览器星图控制台并保留 165Hz 游戏悬浮层")
-    parser.add_argument("--normal-ui", action="store_true", help="重置兼容窗口记录并尝试恢复默认界面")
-    parser.add_argument("--no-vision-loop", action="store_true", help="仅使用离线地图")
-    parser.add_argument("--open-browser", action="store_true", help="同时打开独立星图")
+    parser.add_argument("--no-gui", "--headless-server", action="store_true", help="로컬 지도 서비스와 화면 인식만 시작")
+    parser.add_argument("--compat-ui", action="store_true", help="불투명 네이티브 호환 창과 GDI 소프트웨어 렌더링으로 제어판 시작")
+    parser.add_argument("--web-hub", action="store_true", help="데스크톱 제어판 대신 웹 제어판 사용(165Hz 게임 오버레이 유지)")
+    parser.add_argument("--normal-ui", action="store_true", help="호환 창 기록 초기화 및 기본 UI 복구 시도")
+    parser.add_argument("--no-vision-loop", action="store_true", help="오프라인 지도만 사용")
+    parser.add_argument("--open-browser", action="store_true", help="웹 지도도 함께 열기")
     parser.add_argument("--record-demo", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     _enable_per_monitor_dpi_awareness()
     explicit_port = args.port is not None
     req_port = 18765 if args.port is None else args.port
     if not 1 <= req_port <= 65535:
-        parser.error("端口必须在 1 至 65535 之间")
+        parser.error("포트는 1~65535 사이의 값이어야 합니다.")
     args.port = req_port
     for stream in ("stdout", "stderr"):
         if getattr(sys, stream) is None:
@@ -527,18 +527,21 @@ def main(argv=None):
                     "已自动切换为「浏览器主控 + 165Hz 游戏内悬浮层」模式（全部图层投影、GPS、罗盘、热键与右下角托盘均正常生效）。"
                 )
                 fallback_notice_detail = (
-                    f"{msg}\n\n"
-                    "现在可以直接在已自动打开的浏览器页面控制星图并进游戏使用。\n"
-                    "如需日后恢复桌面主控台窗口：请更新最新版显卡驱动，"
-                    "或在系统「设置 → 系统 → 屏幕 → 图形」中调整图形首选项后，"
-                    "右键右下角托盘选择「恢复默认桌面主控台」。"
+                    "Intel 내장 그래픽 드라이버(D3D9on12) 관련 데스크톱 창 충돌이 감지되어 "
+                    "웹 제어판 + 165Hz 게임 오버레이 모드로 자동 전환했습니다.\n\n"
+                    "열린 브라우저에서 지도 설정을 조작할 수 있습니다.\n"
+                    "데스크톱 제어판을 복구하려면 최신 GPU 드라이버를 설치하거나 "
+                    "Windows 설정 → 시스템 → 디스플레이 → 그래픽의 앱 기본 설정을 확인한 뒤 "
+                    "트레이 메뉴에서 「기본 데스크톱 제어판 복구」를 선택하세요."
                 )
             else:
                 msg = (
                     f"检测到桌面主控台连续 {ui_plan['failures']} 次在显示窗口阶段异常中止，"
                     "本次已自动切换为「浏览器主控 + 165Hz 游戏内悬浮层」模式（全部图层、GPS、罗盘、热键与右下角托盘均正常生效）。"
                 )
-                fallback_notice_detail = f"{msg}\n\n若需帮我们定位桌面窗口冲突原因，可将 logs 文件夹发到{QQ_GROUP}。"
+                fallback_notice_detail = (f"데스크톱 제어판 표시 단계에서 {ui_plan['failures']}회 연속 비정상 종료가 감지되어 "
+                                          "웹 제어판 + 165Hz 게임 오버레이 모드로 전환했습니다.\n\n"
+                                          f"제작자에게 오류를 제보할 경우 로그의 민감정보를 확인한 후 {QQ_GROUP_DISPLAY}에 전달할 수 있습니다.")
             log.error(msg)
             session.write_native_note(f"[WebHubFallback] {msg}")
         elif web_hub_mode:
@@ -602,11 +605,12 @@ def main(argv=None):
                 last_error = error
         if listener is None:
             message = f"无法启动本地星图服务（127.0.0.1:{args.port}）。请检查端口占用或使用 --port 指定其他端口。"
+            message_ko = f"로컬 지도 서비스를 시작할 수 없습니다 (127.0.0.1:{args.port}). 포트 사용 여부를 확인하거나 --port로 다른 포트를 지정하세요."
             if qt and not web_hub_mode:
-                QMessageBox.warning(None, APP_NAME, message)
+                QMessageBox.warning(None, APP_DISPLAY_NAME, message_ko)
             elif web_hub_mode:
                 try:
-                    ctypes.windll.user32.MessageBoxW(None, message, APP_NAME, 0x30 | 0x40000 | 0x10000)
+                    ctypes.windll.user32.MessageBoxW(None, message_ko, APP_DISPLAY_NAME, 0x30 | 0x40000 | 0x10000)
                 except Exception:
                     pass
             print(message, last_error, file=sys.stderr)
@@ -691,7 +695,7 @@ def main(argv=None):
                     if fallback_notice_detail and os.environ.get("AP_SUPPRESS_FALLBACK_MSGBOX") != "1":
                         threading.Thread(
                             target=lambda text=fallback_notice_detail: ctypes.windll.user32.MessageBoxW(
-                                None, text, APP_NAME, 0x40 | 0x40000 | 0x10000
+                                None, text, APP_DISPLAY_NAME, 0x40 | 0x40000 | 0x10000
                             ),
                             name="APFallbackNoticeThread",
                             daemon=True,

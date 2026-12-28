@@ -290,14 +290,14 @@ class Win32TrayIcon:
                 if upd_text:
                     u32.AppendMenuW(hmenu, MF_STRING, CMD_OPEN_UPDATE, upd_text)
                     u32.AppendMenuW(hmenu, MF_SEPARATOR, 0, None)
-            u32.AppendMenuW(hmenu, MF_STRING, CMD_OPEN_WEB, "打开独立星图（控制台）")
-            u32.AppendMenuW(hmenu, MF_STRING, CMD_OPEN_WORKSHOP, "路线创意工坊")
+            u32.AppendMenuW(hmenu, MF_STRING, CMD_OPEN_WEB, "웹 지도 열기 (제어판)")
+            u32.AppendMenuW(hmenu, MF_STRING, CMD_OPEN_WORKSHOP, "공유 경로 창작마당")
             u32.AppendMenuW(hmenu, MF_SEPARATOR, 0, None)
-            u32.AppendMenuW(hmenu, MF_STRING, CMD_EXPORT_LOGS, "导出诊断日志")
-            u32.AppendMenuW(hmenu, MF_STRING, CMD_OPEN_LOGS, "打开日志目录")
+            u32.AppendMenuW(hmenu, MF_STRING, CMD_EXPORT_LOGS, "진단 로그 내보내기")
+            u32.AppendMenuW(hmenu, MF_STRING, CMD_OPEN_LOGS, "로그 폴더 열기")
             u32.AppendMenuW(hmenu, MF_SEPARATOR, 0, None)
-            u32.AppendMenuW(hmenu, MF_STRING, CMD_RESTORE_DESKTOP, "恢复默认桌面主控台")
-            u32.AppendMenuW(hmenu, MF_STRING, CMD_QUIT, "退出领航台")
+            u32.AppendMenuW(hmenu, MF_STRING, CMD_RESTORE_DESKTOP, "기본 데스크톱 제어판 복구")
+            u32.AppendMenuW(hmenu, MF_STRING, CMD_QUIT, "StarAtlas 종료")
             return hmenu
 
         def _show_popup_menu(hwnd: int) -> None:

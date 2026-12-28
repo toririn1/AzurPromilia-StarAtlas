@@ -42,12 +42,12 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
-from .app_meta import APP_NAME, OVERLAY_TITLE, STATIC_DIR
+from .app_meta import APP_NAME, OVERLAY_TITLE, STATIC_DIR, APP_DISPLAY_NAME, OVERLAY_DISPLAY_TITLE
 import win32con
 import win32gui
 
 from .database import GROUP_META, MapDatabase, RAW_APBM_DIR
-from .localization_ko import area_label
+from .localization_ko import area_label, category_label
 from .feature_modules import is_enabled
 from .hotkeys import ForegroundHotkeys, run_hotkey
 from .kibo_render import build_collect_zones, collect_zone_sprite, habitat_sprite, place_habitat
@@ -233,29 +233,29 @@ class MoonlightTransparentOverlay(QWidget):
             else self.style().standardIcon(self.style().StandardPixmap.SP_TitleBarMenuButton)
         )
         tray = QSystemTrayIcon(icon, self)
-        tray.setToolTip(APP_NAME)
+        tray.setToolTip(APP_DISPLAY_NAME)
         menu = QMenu()
 
-        act_web = QAction("打开独立星图 (F9)", self)
+        act_web = QAction("웹 지도 열기 (F9)", self)
         act_web.triggered.connect(self.open_companion_web)
         menu.addAction(act_web)
 
-        self._act_inter = QAction("切换叠加层鼠标点选 / 穿透 (F8)", self)
+        self._act_inter = QAction("오버레이 마우스 선택 / 클릭 통과 전환 (F8)", self)
         self._act_inter.triggered.connect(lambda: self.set_interactive(None))
         menu.addAction(self._act_inter)
 
-        act_undo = QAction("撤销最近核销", self)
+        act_undo = QAction("최근 완료 체크 취소", self)
         act_undo.triggered.connect(self.undo_last_auto)
         menu.addAction(act_undo)
 
-        self._act_capture = QAction("截屏隐身防自遮挡（已开启）", self)
+        self._act_capture = QAction("화면 캡처 시 오버레이 숨김 (켜짐)", self)
         self._act_capture.setCheckable(True)
         self._act_capture.setChecked(True)
         self._act_capture.triggered.connect(self.toggle_capture_exclusion)
         menu.addAction(self._act_capture)
 
         menu.addSeparator()
-        act_quit = QAction("退出点位投影层", self)
+        act_quit = QAction("지도 오버레이 종료", self)
         act_quit.triggered.connect(QApplication.instance().quit)
         menu.addAction(act_quit)
 
@@ -302,7 +302,7 @@ class MoonlightTransparentOverlay(QWidget):
         try:
             run_hotkey("hotkey_undo_mark", self.db, self.engine, self.engine.gps)
         except OSError:
-            self.engine.push_toast("撤销失败", "无法保存进度", kind="info")
+            self.engine.push_toast("취소 실패", "진행 기록을 저장하지 못했습니다.", kind="info")
 
     def request_set_interactive(self, desired: bool | None = None) -> bool:
         """Thread-safe entrypoint callable from Uvicorn/FastAPI worker threads via Qt queued signal."""
@@ -338,8 +338,8 @@ class MoonlightTransparentOverlay(QWidget):
             self._hovered_poi = None
             self.gps_draw_mode = False
         if not silent:
-            state_str = "已开启鼠标点选（点击图标标完成 · 再按 F8 恢复穿透）" if self.interactive else "已恢复 100% 鼠标穿透"
-            self.engine.push_toast("大地图点选模式", state_str, kind="mode")
+            state_str = "마우스 선택 모드 켜짐 (아이콘을 눌러 완료 체크 · F8로 클릭 통과 복원)" if self.interactive else "마우스 클릭 통과 모드 복원"
+            self.engine.push_toast("큰 지도 선택 모드", state_str, kind="mode")
         self.update()
         return self.interactive
 
@@ -817,7 +817,7 @@ class MoonlightTransparentOverlay(QWidget):
                 elif event.button() == Qt.MouseButton.RightButton and self.engine.gps.get_snapshot().area_id == view.area_id:
                     self.engine.gps.pop_last_waypoint()
             except (OSError, ValueError):
-                self.engine.push_toast("画线失败", "无法保存当前路线", kind="info")
+                self.engine.push_toast("경로 그리기 실패", "현재 경로를 저장하지 못했습니다.", kind="info")
             self.update()
             return
         if not self.interactive or event.button() != Qt.MouseButton.LeftButton:
@@ -963,7 +963,7 @@ class MoonlightTransparentOverlay(QWidget):
         p.setFont(font)
         fm = QFontMetricsF(font)
 
-        label = f"{OVERLAY_TITLE} · {area_label(snap.active_area_id, snap.active_area_name)}" if snap.player_known else f"{OVERLAY_TITLE} · ATW 待命"
+        label = f"{OVERLAY_DISPLAY_TITLE} · {area_label(snap.active_area_id, snap.active_area_name)}" if snap.player_known else f"{OVERLAY_DISPLAY_TITLE} · ATW 대기"
         tw = fm.horizontalAdvance(label)
         box = QRectF(x, y, tw + 22 * ui_scale, 18 * ui_scale)
         p.setPen(QPen(QColor(220, 234, 246, 26), 1.0))
@@ -1395,7 +1395,7 @@ class MoonlightTransparentOverlay(QWidget):
             if age >= 2.4:
                 return
             alpha = 1.0 if age < 1.5 else max(0.0, (2.4 - age) / 0.9)
-            hint = f"{area_label(snap.active_area_id, snap.active_area_name)} · 星图内嵌已同步（F8 筛选点选）"
+            hint = f"{area_label(snap.active_area_id, snap.active_area_name)} · 지도 오버레이 동기화 완료 (F8 필터/선택)"
             if self._top_pill_cache is not None and self._top_pill_cache[0] == hint and abs(self._top_pill_cache[1] - ui_scale) < 0.01:
                 pm = self._top_pill_cache[2]
             else:
@@ -1436,16 +1436,16 @@ class MoonlightTransparentOverlay(QWidget):
         for gid in QUICK_BAR_GROUPS:
             meta = GROUP_META.get(gid)
             if meta:
-                items.append(("group", gid, meta["label"], gid in self.db.active_groups))
-        items.append(("routes", "routes", "路线", self.db.show_routes))
-        items.append(("hide_done", "hide_done", "隐已拿", self.db.hide_done))
-        items.append(("undo", "undo", "撤销核销", False))
-        items.append(("web", "web", "星图台(F9)", False))
-        items.append(("passthrough", "passthrough", "完成点选(F8)", True))
+                items.append(("group", gid, category_label(meta["label"]), gid in self.db.active_groups))
+        items.append(("routes", "routes", "경로", self.db.show_routes))
+        items.append(("hide_done", "hide_done", "완료 숨김", self.db.hide_done))
+        items.append(("undo", "undo", "체크 취소", False))
+        items.append(("web", "web", "웹 지도(F9)", False))
+        items.append(("passthrough", "passthrough", "선택 완료(F8)", True))
 
         if self.gps_draw_mode:
             count = len(self.engine.gps.get_snapshot().waypoints)
-            items = [("passthrough", "", f"GPS · {count} 站　左键加站 · 右键撤回　完成画线 (F6)", True)]
+            items = [("passthrough", "", f"GPS · {count}개 지점 · 좌클릭 추가 / 우클릭 취소 · 그리기 완료(F6)", True)]
         pad_x = 9.5 * ui_scale
         gap = 5.5 * ui_scale
         bh = 29 * ui_scale

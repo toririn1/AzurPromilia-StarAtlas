@@ -930,7 +930,7 @@ class ControlHubWindow(QWidget):
         brand_pixmap.setDevicePixelRatio(pixels / 34)
         icon.setPixmap(brand_pixmap)
         brand.addWidget(icon)
-        brand_lbl = label(meta.APP_NAME, "brand")
+        brand_lbl = label(meta.APP_DISPLAY_NAME, "brand")
         brand_lbl.setWordWrap(True)
         brand.addWidget(brand_lbl, 1)
         side.addLayout(brand)
@@ -1011,7 +1011,7 @@ class ControlHubWindow(QWidget):
         foot = box(horizontal=True, margins=(14, 0, 14, 0))
         foot.addWidget(label(f"제작자: {meta.AUTHOR_NAME}  ·  무료 오픈소스 · 재판매 금지", "gold"))
         foot.addStretch()
-        foot.addWidget(label(meta.DATA_SOURCE_SUMMARY, "quiet"))
+        foot.addWidget(label(meta.DATA_SOURCE_SUMMARY_KO, "quiet"))
         footer = QWidget()
         footer.setFixedHeight(28)
         footer.setLayout(foot)
@@ -1045,7 +1045,7 @@ class ControlHubWindow(QWidget):
             try:
                 if QSystemTrayIcon.isSystemTrayAvailable():
                     self.tray = QSystemTrayIcon(self.windowIcon(), self)
-                    self.tray.setToolTip(meta.APP_NAME)
+                    self.tray.setToolTip(meta.APP_DISPLAY_NAME)
                     self.tray_menu = QMenu(self)
                     self.tray_update_action = self.tray_menu.addAction("★ 새 버전 출시", self._open_update_from_tray)
                     self.tray_update_action.setVisible(False)
@@ -1083,7 +1083,7 @@ class ControlHubWindow(QWidget):
     def _restore_normal_ui_mode(self):
         if self._on_restore_normal_ui is not None:
             self._on_restore_normal_ui()
-            QMessageBox.information(self, meta.APP_NAME, "UI 호환성 설정을 초기화했습니다. 다음 StarAtlas 실행 시 기본 렌더링 방식으로 돌아갑니다.")
+            QMessageBox.information(self, meta.APP_DISPLAY_NAME, "UI 호환성 설정을 초기화했습니다. 다음 StarAtlas 실행 시 기본 렌더링 방식으로 돌아갑니다.")
 
     @property
     def hotkeys(self):
@@ -1747,7 +1747,7 @@ class ControlHubWindow(QWidget):
         col.addLayout(self.page_header("정보", "", (self.update_feedback,)))
 
         version = box(horizontal=True, spacing=6)
-        self.version_label = label(f"{meta.APP_NAME} {meta.APP_VERSION}", "row_name")
+        self.version_label = label(f"{meta.APP_DISPLAY_NAME} {meta.APP_VERSION}", "row_name")
         self.version_label.setToolTip(f"엔진 {meta.ENGINE_VERSION}")
         version.addWidget(self.version_label)
         version.addStretch()
@@ -1761,7 +1761,7 @@ class ControlHubWindow(QWidget):
 
         col.addSpacing(2)
         col.addWidget(label("제작자 및 커뮤니티", "section"))
-        col.addWidget(label(f"{meta.AUTHOR_NAME}  ·  {meta.QQ_GROUP_NAME}", "quiet"))
+        col.addWidget(label(f"{meta.AUTHOR_NAME}  ·  {meta.QQ_GROUP_DISPLAY_NAME}", "quiet"))
         author_actions = box(horizontal=True, spacing=8)
         bili_btn = button("Bilibili 제작자 페이지 열기", lambda: QDesktopServices.openUrl(QUrl(meta.RELEASE_URL)))
         bili_btn.setFixedHeight(27)
@@ -1771,17 +1771,17 @@ class ControlHubWindow(QWidget):
         author_actions.addWidget(self._copy_qq_btn, 1)
         col.addLayout(author_actions)
 
-        warn = label(meta.ANTI_RESALE_NOTICE, "gold")
+        warn = label(meta.ANTI_RESALE_NOTICE_KO, "gold")
         warn.setWordWrap(True)
         warn.setStyleSheet("color: #E5B85C; font-weight: bold;")
         col.addWidget(warn)
 
         col.addSpacing(2)
         col.addWidget(label("데이터 출처 및 안전 안내", "section"))
-        src_lbl = label(meta.DATA_SOURCE_DETAIL, "quiet")
+        src_lbl = label(meta.DATA_SOURCE_DETAIL_KO, "quiet")
         src_lbl.setWordWrap(True)
         col.addWidget(src_lbl)
-        cap_lbl = label(meta.CAPTURE_DETAIL, "quiet")
+        cap_lbl = label(meta.CAPTURE_DETAIL_KO, "quiet")
         cap_lbl.setWordWrap(True)
         col.addWidget(cap_lbl)
 
@@ -2179,15 +2179,15 @@ class ControlHubWindow(QWidget):
             return None
         if not self.db.should_show_release_notes(meta.APP_VERSION):
             return None
-        entry = meta.get_release_note(meta.APP_VERSION)
-        body = meta.format_release_notes(version=meta.APP_VERSION, include_header=False) or meta.format_release_notes()
+        entry = meta.get_release_note_ko(meta.APP_VERSION)
+        body = meta.format_release_notes_ko(version=meta.APP_VERSION, include_header=False) or meta.format_release_notes_ko()
         subtitle = ""
         if entry:
             parts = [str(entry.get("date", "")).strip(), str(entry.get("title", "")).strip()]
             subtitle = " · ".join(p for p in parts if p)
         return self._open_release_dialog(
-            window_title=f"{meta.APP_NAME} {meta.APP_VERSION} 업데이트 안내",
-            heading=f"{meta.APP_NAME} 업데이트 완료: {meta.APP_VERSION}",
+            window_title=f"{meta.APP_DISPLAY_NAME} {meta.APP_VERSION} 업데이트 안내",
+            heading=f"{meta.APP_DISPLAY_NAME} 업데이트 완료: {meta.APP_VERSION}",
             subtitle=subtitle,
             body=body,
             mode="whats_new",
@@ -2196,10 +2196,10 @@ class ControlHubWindow(QWidget):
 
     def show_release_notes(self):
         self.startup_notes_timer.stop()
-        body = meta.format_release_notes() or f"{meta.APP_VERSION} 업데이트 설명 없음."
+        body = meta.format_release_notes_ko() or f"{meta.APP_VERSION} 업데이트 설명 없음."
         on_dismiss = self._mark_current_notes_seen if self.db.should_show_release_notes(meta.APP_VERSION) else None
         return self._open_release_dialog(
-            window_title=f"{meta.APP_NAME} 업데이트 기록",
+            window_title=f"{meta.APP_DISPLAY_NAME} 업데이트 기록",
             heading=f"업데이트 기록（현재 버전 {meta.APP_VERSION}）",
             subtitle="내장된 업데이트 기록을 최신 버전부터 표시합니다.",
             body=body,
@@ -2303,7 +2303,7 @@ class ControlHubWindow(QWidget):
         self.export_btn.setText("진단 파일 내보내기 완료 ✓")
         QTimer.singleShot(2400, lambda: self.export_btn.setText("진단 로그 내보내기"))
         if self.tray is not None and not self.isVisible():
-            self.tray.showMessage(meta.APP_NAME, f"내보내기 완료: {path.name}")
+            self.tray.showMessage(meta.APP_DISPLAY_NAME, f"내보내기 완료: {path.name}")
         try:
             diagnostics.reveal_zip(path)
         except OSError:
@@ -2459,7 +2459,7 @@ class ControlHubWindow(QWidget):
         elif info.get("error"):
             self.badge.setText("◌ 오버레이 오류")
             self.heading.setText("GPU 오버레이가 시작되지 않았습니다 · 웹 지도는 계속 사용할 수 있습니다.")
-            self.heading.setToolTip(str(info["error"]))
+            self.heading.setToolTip(meta.display_error_text(str(info["error"])))
         elif locked:
             fps = info.get("fps", 0)
             fps_txt = f" · {fps:.0f} FPS" if fps else ""
