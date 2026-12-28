@@ -1,103 +1,56 @@
-# Experimental opt-in light capture (private worktree)
+# Experimental opt-in Light capture / 경량 캡처 실험
 
-Base 889d12ab30915cdc1c5a421e8ea9bd89ca0319b8, winter/light-next, F:\StarAtlas-KO-Light-Next.
-No dependency changes; existing F:\StarAtlas-KO\.venv is reused. Worktree state and logs are isolated; do not run two instances on port 18765.
-Default --capture-preset original retains the original scheduler. Explicit --capture-preset light only affects GPU overlay.
+This is a separate development candidate, not a production release.
+The program still defaults to `--capture-preset original`; selecting Light explicitly changes the native GPU overlay capture cadence. No new dependency or capture provider.
+This candidate combines Korean source build 3166780, reviewed Light history through 225a1c5, and the redundant atlas-retention change at 3361e0e. Recent Korean UI, local public-route catalog, Vibe progress import and region import features are retained. The combined candidate has **not completed its own regression pass or been deployed**.
 
-## Manual trial, after closing other instance (not run in validation)
+## Manual trial / 실행
 
-PowerShell from F:\StarAtlas-KO-Light-Next:
+Install the local Windows Python 3.12 x64 environment as described in [README_LOCAL_KO.md](README_LOCAL_KO.md). Use a separate checkout and local state without importing live profiles. Close other StarAtlas instances before using the default port 18765.
 
-    New-Item -Type Directory -Force .\state\tmp | Out-Null
-    $env:TEMP="$PWD\state\tmp"
-    $env:TMP=$env:TEMP
-    $env:PYTHONDONTWRITEBYTECODE='1'
-    $env:AP_DISABLE_UPDATE_CHECK='1'
-    $env:AP_DISABLE_WORKSHOP='1'
-    $env:AP_LOG_DIR="$PWD\logs"
-    & F:\StarAtlas-KO\.venv\Scripts\python.exe -B -X utf8 .\run_overlay.py --port 18765 --capture-preset light
+PowerShell from this checkout:
 
-Rollback: close trial, start normal main launcher, or choose --capture-preset original.
-No automatic migration of production state. Back up and intentionally copy needed profile/progress only while main app is closed.
+```powershell
+New-Item -ItemType Directory -Force .\state\tmp | Out-Null
+$env:TEMP = (Resolve-Path .\state\tmp).Path
+$env:TMP = $env:TEMP
+$env:PYTHONDONTWRITEBYTECODE = '1'
+$env:AP_DISABLE_UPDATE_CHECK = '1'
+$env:AP_DISABLE_WORKSHOP = '1'
+$env:AP_LOG_DIR = "$PWD\logs"
+& .\.venv\Scripts\python.exe -B -X utf8 .\run_overlay.py --port 18765 --capture-preset light
+```
 
-## Behavior and limits
+The optional `Start-Korean-Light.cmd` shortcut uses the checkout's local virtual environment or an existing sibling installation named `StarAtlas-KO`, refuses when port 18765 is already listening, uses separate temporary/log folders, and disables updates/workshop during a trial. Normal capture visibility selection remains separate: `--capture-visibility pc` or `moonlight` explicitly overrides the saved preference for that session. Roll back by closing the trial and starting the original preset. Do not automatically migrate or merge production progress.
 
-- Active capture target 60ms; stable stationary no consumer 160ms; unknown consumer state stays conservative. 25ms control polls, bounded retries. Big map/editing delegate original.
-- Stale guidance hidden on display copy after 250ms local freshness; cached frames never process or advance progress. Local receipt time is not producer sample time.
-- Genuine boss/prompt visual probes required for light stationary empty-screen checks. Missing evidence never increments verification; auto-checks may be slower. No extra capture or provider added.
-- GPS/radar/auto-verifier/sweep active consumers retained. Existing detector thresholds unchanged.
-- Existing CV engine side effects before the post-CV binding check are not reversed.
-- Actual FPS, CPU/GPU, real-game latency and misses are unmeasured. No game account safety guarantee. No memory/packet/input instrumentation.
+## Light behavior and trade-offs
 
-## Offline tests (no app launch or OS capture)
+- Active capture target 60ms; stable stationary with no active consumer 160ms; unknown consumer state stays conservative. 25ms control polls, bounded retries. Big map/editing retains original scheduling.
+- Hide stale guidance on display copy after 250ms local freshness. Cached frames do not process or advance progress. Local receipt time is not source sample time.
+- Require genuine boss/prompt visual probes before Light stationary empty-screen verification. Missing evidence never increments verification; some auto-checks may take longer. No extra capture provider.
+- GPS, rare-Kibo radar, verifier and sweep consumers remain supported. Existing detector thresholds are unchanged. Existing CV side effects before the post-CV binding check are not reversed.
+- Contiguous fresh position evidence is required for inferred GPS flyby, to prevent stale/coasting samples from advancing checkpoints.
+- A bounded packed-ROI staging texture is reused for a viewport/device rather than repeatedly reallocating ordinary/probe shapes. Only requested rows/slices are returned, with ownership secured before Unmap. Resize/device teardown resets capacity. The original preset's ROI allocation behavior is unchanged.
+- Nominal 2560x1440 ordinary ROI: 376x350x4 = 526,400 bytes; packed probes: 614x667x4 = 1,638,152 bytes; reusable capacity holds approximately 1,111,752 extra nominal bytes ignoring driver pitch. Synthetic alternating 20-request mock: 20 allocations originally versus 2 using reuse. This is a mock allocation result, not an FPS measurement.
 
-    & F:\StarAtlas-KO\.venv\Scripts\python.exe -B .\tests\verify_capture_cadence.py
-    & F:\StarAtlas-KO\.venv\Scripts\python.exe -B -m unittest discover -s tests -p '*localization_ko.py' -v
+## Redundant atlas retention change (3361e0e)
 
-2026-12-28: 49/49 synthetic and mocked capture/GPS tests, 19/19 Korean localization tests passed from actual worktree.
+Four unused BGR references plus one unused full-resolution city terrain array no longer remain retained: **36 MiB** of direct array bytes at the actual asset dimensions. Gray conversion, HD detail, cold matching, SIFT descriptors and observation guard are retained. A separate tiny synthetic CPU fixture gave exact matching arrays, SIFT descriptors/keypoint data and sample FLANN results. This is structural array accounting, **not an observed process RAM reduction**. The integrated latest candidate still needs its own regression and live measurement.
 
-## Opt-in staging texture reuse (Guide comparison follow-up)
+## Earlier measurement — not a general benchmark
 
-When `--capture-preset light` is selected, the native GPU compositor retains one
-bounded packed-ROI staging texture for the current viewport size/device instead of
-reallocating on every ordinary/probe frame shape change. The original preset is
-unchanged. No new provider, pixel crop, frame rate, detector, or capture API.
-The larger capacity is retained, but requests map/read only requested rows and
-slices, copied before Unmap; old probe bytes are not exposed on non-probe frames.
-Viewport resize and device teardown reset capacity; failed growth aborts capture
-without overwriting the old texture. Maximum dimensions are bounded by viewport
-width, three viewport heights, and D3D11 dimension limit.
+A stationary, standalone matched comparison on the older Light revision 225a1c5 recorded total-machine CPU approximately **6.25% original → 2.49% and 2.66% Light** in two trial windows. Known-position observations remained 25/25 and 31/31 in those trials. Dedicated GPU memory was approximately 116 MB and private process memory roughly 960 MiB, with no material change in that comparison. These are case-specific measurements, not a result for this latest combined candidate or evidence of actual game FPS improvement. Movement, loading/teleport, map pan, sustained sessions, other hardware and OS capture modes require separate benchmarks. No guarantee of anti-cheat approval or account safety is implied.
 
-Nominal 2560x1440 ordinary staging is 376x350x4=526,400 bytes; packed probe shape
-614x667x4=1,638,152 bytes. Retention adds ~1,111,752 nominal bytes vs ordinary
-shape (driver/pitch ignored). Actual workload alloc counts, latency, GPU/CPU/FPS
-not measured. In a synthetic 20-request alternating shapes test, original needs
-20 allocs, reusable capacity needs 2. This is not an FPS claim.
+## Offline regression status and reproducible checks
 
-Offline verification: tests/test_roi_staging_reuse.py 7/7 mocked pixel/allocation
-tests, tests/verify_capture_cadence.py 49/49 regression tests. No game/OS capture,
-GPU, or app run. Both normal downsample and map-exit full ROI paths checked using
-padded row pitch and intentionally contaminated stale bytes.
+ Earlier Light history based on 889d12a passed 49 mocked capture/GPS tests, 7 mocked ROI tests, and related localization/visibility/workshop/region tests (123 total on that older integrated candidate). These results are historical, not a claim of a new pass on 3361e0e. The following commands are available from the current checkout when the game and other resource-sensitive workloads are closed. They use CPU/mocks only; do not start the app.
 
-## Integrated candidate validation
+```powershell
+& .\.venv\Scripts\python.exe -B .\tests\verify_capture_cadence.py
+& .\.venv\Scripts\python.exe -B -m unittest discover -s tests -p 'test_roi_staging_reuse.py' -v
+& .\.venv\Scripts\python.exe -B -m unittest discover -s tests -p 'test_gps_fresh_fix.py' -v
+& .\.venv\Scripts\python.exe -B -m unittest discover -s tests -p 'test_route_catalog.py' -v
+& .\.venv\Scripts\python.exe -B -m unittest discover -s tests -p 'test_exact_route_import.py' -v
+```
 
-Base: 889d12ab30915cdc1c5a421e8ea9bd89ca0319b8. Cherry-picked probe guard,
-cadence, and ROI reuse; only run_overlay.py argument merge needed. Both
-capture visibility and performance flags remain distinct:
-- `--capture-visibility pc` or `--capture-visibility moonlight` forces startup
-  visibility; omitted uses the candidate's own saved visibility.
-- `--capture-preset original` remains default.
-- `--capture-preset light` explicitly enables light cadence, genuine probe guard,
-  and ROI capacity reuse. No persistent automatic opt-in added.
-
-A candidate-only shortcut Start-Korean-Light.cmd reuses the existing sibling
-main venv when no local venv exists. It refuses to launch while port 18765 is
-listening, disables updates/workshop for the benchmark, and uses separate
-candidate state/log/temp folders. Do not start it until the main app is closed.
-The manual command above is equivalent; append `--capture-visibility moonlight`
-for an intentional remote capture trial.
-
-Actual merged worktree CPU/mock tests: ROI 7, core cadence/capture/GPS 49,
-Korean localization 20, exhaustive Korean 8, capture visibility 8, workshop
-access 8, region planner 16, region import service 7: total 123 passing.
-No real app/game/GPU capture or benchmark run.
-
-## Latest-based isolated candidate
-
-This worktree starts from 3166780 (including Korean UI, local public-route catalog,
-Vibe progress import, region import), plus the reviewed Light history through
-225a1c5. The original application and profiles are untouched. Original capture
-preset remains default; Light is opt-in. The reviewed probe guard, adaptive
-cadence, ROI capacity reuse, capture mode labels and contiguous fresh-fix GPS
-protection are retained. The local route catalog and progress-import modules
-remain byte-identical to the base.
-
-The redundant atlas retention fix removes 36 MiB of unique retained image-array
-bytes at actual asset dimensions: four unused color copies and one unused
-full-resolution city terrain. It retains the exact grayscale decode conversion,
-SIFT descriptors, HD detail, cold matching and observation membership guard.
-This is a direct array accounting estimate, not measured process RAM reduction.
-The small original/staged synthetic CPU fixture passed exact array and SIFT
-comparison separately; latest candidate full runtime benchmarking remains pending.
-The earlier measured Light vs original tests do not include this retention change.
-Do not launch concurrently with the main application or copy live profile state.
+Do not include heavy full-resolution latency or actual capture benchmarks in a lightweight regression run. Keep user profiles, route catalogs, logs, temporary files and virtual environments local and outside public commits. The performance candidate remains image-only; no game-memory access, packet interception, DLL injection, security bypass or input automation has been added.
