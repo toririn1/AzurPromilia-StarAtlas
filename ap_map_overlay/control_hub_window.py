@@ -1267,7 +1267,7 @@ class ControlHubWindow(QWidget):
         self.preset_area.setFixedWidth(136)
         catalog_button = button("공유 경로 목록", self.open_public_route_catalog)
         catalog_button.setToolTip("로컬 index.json을 열어 공유 경로를 검색하고 미리봅니다. 안내 시작은 별도 확인합니다.")
-        col.addLayout(self.page_header("경로 안내", "경로를 선택하고 미니맵 화살표를 따라가세요", (catalog_button, self.preset_area,)))
+        col.addLayout(self.page_header("경로 안내", "미니맵으로 경로 안내", (catalog_button, self.preset_area,), tooltip_text="경로를 선택하고 미니맵 화살표를 따라가세요"))
 
         self.preset_pages = QStackedWidget()
         self.preset_buttons = {}
