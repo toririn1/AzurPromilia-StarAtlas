@@ -1339,6 +1339,7 @@ class VisionEngine:
         capture_mono: float | None = None,
         capture_ms: float = 0.0,
         capture_method: str = "dxgi_dupl_gpu",
+        require_genuine_overworld_probes: bool = False,
     ) -> VisionSnapshot:
         """Zero-full-readback RTX 3080 GPU fast-path consuming 640x360 HLSL-downsampled gray + tiny minimap ROI."""
         now = time.time()
@@ -1375,7 +1376,9 @@ class VisionEngine:
                     z7y = 3072.0 + npy if aid == 200000 else npy
                     mm_px_nat = self._compute_mm_1080_px_per_native(aid)
                     nearby_debug = self._run_minimap_auto_verifier(
-                        mm_bgra, aid, wx, wz, score, now, full_size=full_sz, probes=probes, mm_geom=(mm_cx, mm_cy, mm_u)
+                        mm_bgra, aid, wx, wz, score, now, full_size=full_sz, probes=probes,
+                        mm_geom=(mm_cx, mm_cy, mm_u),
+                        **({"require_genuine_overworld_probes": True} if require_genuine_overworld_probes else {})
                     )
                     self._snapshot = VisionSnapshot(
                         frame_id=self._frame_seq,
@@ -2881,6 +2884,14 @@ class VisionEngine:
     _OBS_MAX_GAP_SEC = 4.5
 
     @staticmethod
+    def _has_genuine_overworld_probes(probes: dict[str, np.ndarray] | None) -> bool:
+        return isinstance(probes, dict) and all(
+            isinstance(probes.get(name), np.ndarray)
+            and probes[name].ndim == 3 and probes[name].size > 0 and probes[name].shape[2] >= 3
+            for name in ("boss_bar", "f_prompt")
+        )
+
+    @staticmethod
     def _is_safe_on_spot_empty_screen(
         frame_bgr: np.ndarray,
         *,
@@ -2982,6 +2993,7 @@ class VisionEngine:
         full_size: tuple[int, int] | None = None,
         probes: dict[str, np.ndarray] | None = None,
         mm_geom: tuple[float, float, float] | None = None,
+        require_genuine_overworld_probes: bool = False,
     ) -> list[dict[str, Any]]:
         self._sync_profile()
         if loc_score < 0.43:
@@ -3001,8 +3013,16 @@ class VisionEngine:
         self._last_ver_pos = (area_id, player_wx, player_wz, now)
         is_standing_still = speed_mps <= 2.4
         fh = full_size[1] if full_size is not None else frame_bgr.shape[0]
+        # GPU minimap ROI is NOT a full-screen prompt/boss-bar image. Light
+        # mode permits spot evidence only when both same-frame probes exist.
+        # Original CPU/full-frame/default behavior remains unchanged.
+        spot_probes_valid = (
+            not require_genuine_overworld_probes
+            or self._has_genuine_overworld_probes(probes)
+        )
         on_spot_screen_clear = (
-            self._is_safe_on_spot_empty_screen(frame_bgr, probes=probes, full_h=fh) if is_standing_still else False
+            self._is_safe_on_spot_empty_screen(frame_bgr, probes=probes, full_h=fh)
+            if is_standing_still and spot_probes_valid else False
         )
 
         mm_246 = self._extract_minimap_full_246(frame_bgr, full_size=full_size, mm_geom=mm_geom)
@@ -3100,7 +3120,12 @@ class VisionEngine:
             # Branch A: Close-range On-Spot Stand-Still Inspection (dist_m <= 7.5m)
             # Handles Chests & Wumi (which don't emit far minimap icons) AND inner-arrow blindspot (<8.8m) puzzles!
             if dist_m <= 7.5 and poi.category not in self._CHECKMARK_ONLY_CATS:
-                if is_standing_still and on_spot_screen_clear:
+                if is_standing_still and not spot_probes_valid:
+                    # Unknown is not proof of either empty or busy. Never add
+                    # an observation on this frame; existing gap/movement
+                    # rules still clear the streak.
+                    zone_state = "on_spot_waiting_probe"
+                elif is_standing_still and on_spot_screen_clear:
                     zone_state = f"on_spot_inspecting({st['spot']}/3)"
                     if now - st["last_ts"] >= 0.32 or st["spot"] == 0:
                         st["spot"] += 1
