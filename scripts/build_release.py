@@ -88,7 +88,11 @@ def static_module_files():
 def manifest():
     files = {STATIC / name for name in ("app.js", "style.css", "index.html", "assets/sifria_bg.jpg",
                                         "assets/lumi_icon.png", "assets/lumi_icon.ico", "assets/special_kibo_compass.png",
-                                        "assets/rare_kibo_egg_template.png")}
+                                        "assets/rare_kibo_egg_template.png",
+                                        "assets/fonts/PretendardVariable.ttf",
+                                        "assets/fonts/PretendardVariable.woff2",
+                                        "assets/fonts/Pretendard-OFL.txt",
+                                        "assets/fonts/FONT_SOURCE.json")}
     files.update(kibo_pixel_files())
     files.update(collect_icon_files())
     files.update(static_module_files())

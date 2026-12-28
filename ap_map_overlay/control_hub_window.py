@@ -322,16 +322,16 @@ class TitleBar(QWidget):
 
 STYLE = """
 QWidget {
-    font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-    font-size: 13px;
+    font-family: "Pretendard Variable", "Pretendard", "Malgun Gothic", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 14px;
     color: #EAF2F4;
 }
 QLabel { background: transparent; }
-QLabel#brand { font-size: 14px; font-weight: bold; color: #EAF2F4; }
-QLabel#title { font-size: 17px; font-weight: bold; color: #EAF2F4; }
-QLabel#section { font-size: 12px; font-weight: bold; color: #8FA3AD; }
-QLabel#row_name { font-size: 13px; color: #EAF2F4; }
-QLabel#quiet { color: #8FA3AD; font-size: 12px; }
+QLabel#brand { font-size: 15px; font-weight: bold; color: #EAF2F4; }
+QLabel#title { font-size: 18px; font-weight: bold; color: #EAF2F4; }
+QLabel#section { font-size: 13px; font-weight: bold; color: #8FA3AD; }
+QLabel#row_name { font-size: 14px; color: #EAF2F4; }
+QLabel#quiet { color: #8FA3AD; font-size: 13px; }
 QLabel#gold { color: #E5B85C; font-size: 12px; }
 QLabel#badge {
     background: transparent;
@@ -433,7 +433,7 @@ QLabel#cap {
     border-radius: 5px;
     padding: 1px 7px;
     font-size: 12px;
-    font-family: "Segoe UI", sans-serif;
+    font-family: "Pretendard Variable", "Pretendard", "Malgun Gothic", "Microsoft YaHei UI", "Segoe UI", sans-serif;
     color: #EAF2F4;
 }
 QPushButton, QComboBox {
@@ -478,7 +478,7 @@ QPushButton#danger_btn:disabled {
     background: transparent;
 }
 QPushButton#record {
-    font-family: "Segoe UI", "Microsoft YaHei UI";
+    font-family: "Pretendard Variable", "Pretendard", "Malgun Gothic", "Microsoft YaHei UI", "Segoe UI", sans-serif;
     font-weight: bold;
     color: #4AF2C2;
 }
@@ -604,7 +604,8 @@ QPushButton#release:hover {
 QPushButton#chrome {
     background: transparent;
     border: 0;
-    font: 16px "Segoe UI";
+    font-size: 16px;
+    font-family: "Pretendard Variable", "Pretendard", "Malgun Gothic", "Microsoft YaHei UI", "Segoe UI", sans-serif;
     color: #8FA3AD;
     padding: 2px;
 }

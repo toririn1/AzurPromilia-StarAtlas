@@ -42,6 +42,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
+from .font_ko import ko_font
 from .app_meta import APP_NAME, OVERLAY_TITLE, STATIC_DIR, APP_DISPLAY_NAME, OVERLAY_DISPLAY_TITLE
 import win32con
 import win32gui
@@ -614,7 +615,7 @@ class MoonlightTransparentOverlay(QWidget):
         sp.setPen(QPen(col, 1.7))
         sp.drawEllipse(QPointF(cx, cy), rf, rf)
 
-        font = QFont("Microsoft YaHei UI")
+        font = ko_font()
         font.setPixelSize(max(9, round(rf * 0.86)))
         font.setWeight(QFont.Weight.DemiBold)
         sp.setFont(font)
@@ -635,7 +636,7 @@ class MoonlightTransparentOverlay(QWidget):
             self._label_sprites.move_to_end(key)
             return cached
 
-        font = QFont("Microsoft YaHei UI")
+        font = ko_font()
         font.setPixelSize(font_px)
         font.setWeight(QFont.Weight.DemiBold if not pill_card else QFont.Weight.Medium)
         fm = QFontMetricsF(font)
@@ -944,7 +945,7 @@ class MoonlightTransparentOverlay(QWidget):
             x, y, r = ov["tx_clip"], ov["ty_clip"], 9 * unit
             p.setBrush(QColor("#122831"))
             p.drawEllipse(QPointF(x, y), r, r)
-            font = QFont("Segoe UI")
+            font = ko_font()
             font.setPixelSize(max(8, round(11 * unit)))
             p.setFont(font)
             p.drawText(QRectF(x-r, y-r, r*2, r*2), Qt.AlignmentFlag.AlignCenter, str(ov["active_index"]))
@@ -958,7 +959,7 @@ class MoonlightTransparentOverlay(QWidget):
             return
         x = 78.0 * (self.width() / 1920.0)
         y = 199.0 * (self.height() / 1080.0)
-        font = QFont("Microsoft YaHei UI")
+        font = ko_font()
         font.setPixelSize(round(10.5 * ui_scale))
         p.setFont(font)
         fm = QFontMetricsF(font)
@@ -1401,7 +1402,7 @@ class MoonlightTransparentOverlay(QWidget):
             if self._top_pill_cache is not None and self._top_pill_cache[0] == hint and abs(self._top_pill_cache[1] - ui_scale) < 0.01:
                 pm = self._top_pill_cache[2]
             else:
-                font = QFont("Microsoft YaHei UI")
+                font = ko_font()
                 font.setPixelSize(round(11.5 * ui_scale))
                 font.setWeight(QFont.Weight.Medium)
                 fm = QFontMetricsF(font)
@@ -1428,7 +1429,7 @@ class MoonlightTransparentOverlay(QWidget):
             p.restore()
             return
 
-        font = QFont("Microsoft YaHei UI")
+        font = ko_font()
         font.setPixelSize(round(12 * ui_scale))
         font.setWeight(QFont.Weight.Medium)
         p.setFont(font)
@@ -1484,7 +1485,7 @@ class MoonlightTransparentOverlay(QWidget):
             cx += iw + gap
 
     def _paint_toasts(self, p: QPainter, toasts: list[dict[str, Any]], w: float, ui_scale: float) -> None:
-        font_t = QFont("Microsoft YaHei UI")
+        font_t = ko_font()
         font_t.setPixelSize(round(12 * ui_scale))
         font_t.setWeight(QFont.Weight.Medium)
         fm = QFontMetricsF(font_t)

@@ -10,6 +10,7 @@ from typing import Iterator
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPainterPath, QPen
 
+from .font_ko import ko_font
 from .star_compass import CompassTarget, ICON_PATH, StarCompassState, relative_bearing
 
 MINT, GOLD, VIOLET = "#33E8C4", "#FFD86B", "#A88BFF"
@@ -127,7 +128,7 @@ def _arc(radius: int, font_px: int, special: bool) -> QImage:
 
 @lru_cache(maxsize=256)
 def _glyph(char: str, font_px: int, special: bool) -> tuple[QImage, float]:
-    font = QFont("Segoe UI")
+    font = ko_font()
     font.setPixelSize(font_px)
     font.setWeight(QFont.Weight.DemiBold)
     metrics = QFontMetricsF(font)

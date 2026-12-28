@@ -36,6 +36,7 @@ from PyQt6.QtGui import (
     QRadialGradient,
 )
 
+from .font_ko import ko_font
 from . import diagnostics
 from .d3d11_compositor import (
     current_client,
@@ -390,7 +391,7 @@ class GpuSpriteBaker:
         sp.setPen(QPen(grp_col, 1.8))
         sp.drawEllipse(QPointF(c_center, c_center), rf, rf)
 
-        font = QFont("Microsoft YaHei UI")
+        font = ko_font()
         font.setPixelSize(max(9, int(round(rf * 0.88))))
         font.setWeight(QFont.Weight.DemiBold)
         sp.setFont(font)
@@ -410,7 +411,7 @@ class GpuSpriteBaker:
         if hit is not None and key in self.atlas.entries:
             return hit
 
-        font = QFont("Microsoft YaHei UI")
+        font = ko_font()
         font.setPixelSize(font_px)
         font.setWeight(QFont.Weight.DemiBold)
         fm = QFontMetricsF(font)
@@ -555,7 +556,7 @@ class GpuSpriteBaker:
                           max(0.85, radius * 0.15)))
             p.setBrush(QColor(35, 66, 69, 61) if ghost else QColor(21, 62, 83, 143))
             p.drawEllipse(center, radius, radius)
-            font = QFont("Microsoft YaHei UI")
+            font = ko_font()
             font.setWeight(QFont.Weight.DemiBold)
             digits = str(number)
             font.setPixelSize(max(6, round(min(1.24, 2.65 / len(digits)) * radius)))
@@ -616,7 +617,7 @@ class GpuSpriteBaker:
             p.setPen(QPen(QColor(245, 198, 98, 215), 1.15))
             p.drawEllipse(QPointF(c, c), rf + 2.6, rf + 2.6)
 
-            font = QFont("Microsoft YaHei UI")
+            font = ko_font()
             font.setPixelSize(max(8, int(round(rf * 1.05))))
             font.setWeight(QFont.Weight.Bold)
             p.setFont(font)
@@ -640,7 +641,7 @@ class GpuSpriteBaker:
             p.setPen(QPen(QColor(82, 245, 198, 250) if is_act else QColor(94, 194, 242, 210), 2.1 if is_act else 1.6))
             p.drawEllipse(QPointF(c, c), rf, rf)
 
-            font = QFont("Microsoft YaHei UI")
+            font = ko_font()
             font.setPixelSize(max(9, int(round(rf * 1.04))))
             font.setWeight(QFont.Weight.Bold)
             p.setFont(font)
@@ -1871,7 +1872,7 @@ class D3D11FrameLockedOverlay:
 
         key = ("ow_pill", label, round(ui_scale, 2), snap.player_known, has_active_gps)
         if key not in baker.atlas.entries:
-            font = QFont("Microsoft YaHei UI")
+            font = ko_font()
             font.setPixelSize(round(10.5 * ui_scale))
             if has_active_gps:
                 font.setWeight(QFont.Weight.DemiBold)
@@ -1933,7 +1934,7 @@ class D3D11FrameLockedOverlay:
             hint = f"{OVERLAY_DISPLAY_TITLE} · {area_label(snap.active_area_id, snap.active_area_name)} (F6 경로 그리기 · F9 웹 지도 · F8 필터)"
             key = ("open_whisper", hint, round(ui_scale, 2))
             if key not in baker.atlas.entries:
-                font = QFont("Microsoft YaHei UI")
+                font = ko_font()
                 font.setPixelSize(round(11.5 * ui_scale))
                 font.setWeight(QFont.Weight.Medium)
                 fm = QFontMetricsF(font)
@@ -1963,7 +1964,7 @@ class D3D11FrameLockedOverlay:
             rows.append([float(bx), float(by), float(pw), float(ph), u0, v0, u1, v1, alpha, w + 64.0, 0.0, 0.0])
             return
 
-        font = QFont("Microsoft YaHei UI")
+        font = ko_font()
         font.setPixelSize(round(11.5 * ui_scale))
         font.setWeight(QFont.Weight.DemiBold)
         fm = QFontMetricsF(font)
@@ -2096,7 +2097,7 @@ class D3D11FrameLockedOverlay:
             line = f"{prefix}{t.get('title', '')} · {t.get('detail', '')}"
             key = ("toast", line, kind, round(ui_scale, 2))
             if key not in baker.atlas.entries:
-                font = QFont("Microsoft YaHei UI")
+                font = ko_font()
                 font.setPixelSize(round(11.5 * ui_scale))
                 font.setWeight(QFont.Weight.Medium)
                 fm = QFontMetricsF(font)

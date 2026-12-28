@@ -5,6 +5,7 @@ import math
 from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QRadialGradient
 
+from .font_ko import ko_font
 from .database import COLLECT_ICON_DIR, KIBO_PIXEL_DIR, RAW_APBM_DIR
 
 
@@ -22,7 +23,7 @@ def _icon(url: str) -> QImage:
 @lru_cache(maxsize=768)
 def habitat_sprite(url: str, name: str, radius: int, font_px: int, status: str, hovered: bool):
     """Bake the caption with the sprite, so collision placement moves them as a pair."""
-    font = QFont("Microsoft YaHei UI")
+    font = ko_font()
     font.setPixelSize(font_px)
     font.setWeight(QFont.Weight.DemiBold)
     metrics = QFontMetrics(font)
@@ -157,7 +158,7 @@ def collect_zone_sprite(url: str, name: str, count: int, cat: str, ring_r: int, 
     r, g, b = COLLECT_ZONE_COLORS.get(cat, (136, 196, 120))
     ring_r = max(26, min(108, int(ring_r)))
     caption_text = f"{name} ×{count}" if count > 1 else name
-    font = QFont("Microsoft YaHei UI")
+    font = ko_font()
     font.setPixelSize(font_px)
     font.setWeight(QFont.Weight.DemiBold)
     metrics = QFontMetrics(font)

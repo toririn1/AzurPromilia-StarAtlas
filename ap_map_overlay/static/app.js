@@ -330,7 +330,7 @@
     ctx.strokeStyle = "#67ffe3"; ctx.lineWidth = 3; ctx.stroke();
     ctx.shadowBlur = 0;
     ctx.textBaseline = "middle"; ctx.textAlign = "center";
-    ctx.font = "700 12px 'Microsoft YaHei UI', sans-serif";
+    ctx.font = "700 12px 'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Microsoft YaHei UI', sans-serif";
     points.forEach(([x, y], i) => {
       const end = i === 0 || i === points.length - 1;
       ctx.beginPath(); ctx.arc(x, y, end || i >= 99 ? 12 : 10, 0, Math.PI * 2);
@@ -500,7 +500,7 @@
     ctx.stroke();
 
     const label = `≈${Math.round(state.detectRadiusM / 5) * 5}m`;
-    ctx.font = "600 12px 'Microsoft YaHei UI', sans-serif";
+    ctx.font = "600 12px 'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Microsoft YaHei UI', sans-serif";
     const width = Math.ceil(ctx.measureText(label).width) + 12;
     const diagonal = radius * Math.SQRT1_2;
     const edgeX = x + (x + diagonal + width / 2 < innerWidth ? diagonal : -diagonal);
@@ -556,7 +556,7 @@
       ctx.strokeStyle = color;
       ctx.lineWidth = 2.4;
       ctx.stroke();
-      ctx.font = "bold 12px 'Microsoft YaHei UI', sans-serif";
+      ctx.font = "bold 12px 'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Microsoft YaHei UI', sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#fff";
@@ -567,7 +567,7 @@
 
   function drawHaloText(text, x, y, fillColor) {
     ctx.save();
-    ctx.font = "600 12px 'HarmonyOS Sans SC', 'Microsoft YaHei UI', sans-serif";
+    ctx.font = "600 12px 'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Microsoft YaHei UI', sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.lineJoin = "round";
@@ -605,7 +605,7 @@
     const align = value => Math.round(value * dpr) / dpr;
     const plans = [];
     ctx.save();
-    ctx.font = "600 12px 'HarmonyOS Sans SC', 'Microsoft YaHei UI', sans-serif";
+    ctx.font = "600 12px 'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Microsoft YaHei UI', sans-serif";
     for (const {poi, sx, sy, r, hovered} of items) {
       if (sx < 0 || sx > w || sy < 0 || sy > h) continue;
       if (sx >= rail.left && sx <= rail.right && sy >= rail.top && sy <= rail.bottom) continue;
@@ -854,7 +854,7 @@
       const remain = z.count - z.doneCount;
       if (z.count >= 3 || zoom >= 0.48) {
         const tag = z.doneCount > 0 ? `${z.name} ${remain}/${z.count}` : `${z.name} ×${z.count}`;
-        ctx.font = "600 11.5px 'HarmonyOS Sans SC', 'Microsoft YaHei UI', sans-serif";
+        ctx.font = "600 11.5px 'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Microsoft YaHei UI', sans-serif";
         drawHaloText(tag, scx, scy + medR + 11, "#f3faf6");
       } else {
         const bx = scx + medR * 0.72, by = scy - medR * 0.72;
@@ -865,7 +865,7 @@
         ctx.lineWidth = 1.2;
         ctx.strokeStyle = `rgba(${cr}, ${cg}, ${cb}, 0.92)`;
         ctx.stroke();
-        ctx.font = "700 9.5px 'HarmonyOS Sans SC', 'Microsoft YaHei UI', sans-serif";
+        ctx.font = "700 9.5px 'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Microsoft YaHei UI', sans-serif";
         ctx.fillStyle = "#f3faf6";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
@@ -1137,7 +1137,7 @@
     // Reserve subregion landmark label boxes first so POI names never collide with region names in overview!
     if (subregionLabels.length > 0) {
       ctx.save();
-      ctx.font = "600 12px 'HarmonyOS Sans SC', 'Microsoft YaHei UI', sans-serif";
+      ctx.font = "600 12px 'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Microsoft YaHei UI', sans-serif";
       for (const lb of subregionLabels) {
         const tw = ctx.measureText(lb.name).width;
         occupiedBoxes.push([lb.cx - tw * 0.5 - 6, lb.cy - 10, lb.cx + tw * 0.5 + 6, lb.cy + 10]);
@@ -1292,7 +1292,7 @@
         ctx.globalAlpha = 1.0;
         const localizedName = poiDisplayName(poi);
         const label = poi.subtitle && isHovered ? `${localizedName} · ${poi.subtitle}` : localizedName;
-        ctx.font = "600 12px 'HarmonyOS Sans SC', 'Microsoft YaHei UI', sans-serif";
+        ctx.font = "600 12px 'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Microsoft YaHei UI', sans-serif";
         const tw = ctx.measureText(label).width;
         const bw = tw + 10;
         const bh = 18;
@@ -1434,7 +1434,7 @@
         ctx.stroke();
 
         ctx.fillStyle = "#F4FFFC";
-        ctx.font = "700 11.5px 'HarmonyOS Sans SC', 'Microsoft YaHei UI', sans-serif";
+        ctx.font = "700 11.5px 'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Microsoft YaHei UI', sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(isDoneWp ? "✓" : String(i + 1), sx, sy + 0.5);
@@ -1458,7 +1458,7 @@
 
     if (state.viewMode === "overlay") {
       ctx.save();
-      ctx.font = "500 12.5px 'HarmonyOS Sans SC', 'Microsoft YaHei UI', sans-serif";
+      ctx.font = "500 12.5px 'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Microsoft YaHei UI', sans-serif";
       const hint = "데스크톱 165Hz 동기화 미리보기 · 게임에서 M으로 큰 지도를 열고 F6을 눌러 GPS 경로를 그리세요. 탐색 중 왼쪽 위 미니맵에 경로 안내선이 실시간으로 표시됩니다";
       const tw = ctx.measureText(hint).width;
       const bx = Math.max(348, (w + 316 - tw) * 0.5 - 14);
@@ -3566,6 +3566,8 @@
       }
     });
 
+    // Canvas text metrics may change after the local variable font finishes loading.
+    if (document.fonts) document.fonts.ready.then(requestRender);
     setInterval(refreshLive, 650);
   }
 

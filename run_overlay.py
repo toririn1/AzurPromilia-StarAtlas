@@ -586,6 +586,9 @@ def main(argv=None):
             if not ui_plan["compat_ui"]:
                 QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
             qt = QApplication([sys.argv[0]])
+            from ap_map_overlay.font_ko import install_application_font
+            if not install_application_font(qt):
+                log.warning("Local Pretendard font unavailable; using system font fallback")
             qt.setApplicationName(APP_NAME)
             if ui_plan["compat_ui"]:
                 qt.setStyle("Fusion")

@@ -4,6 +4,7 @@ from __future__ import annotations
 from functools import lru_cache
 import math
 
+from ..font_ko import ko_font
 from ..feature_modules import is_enabled
 
 
@@ -127,7 +128,7 @@ def _alert_image(text, font_px):
     p.drawRoundedRect(QRectF(2, 2, w-4, h-4), h/2, h/2)
     icon = _icon(round(38 * unit))
     p.drawImage(round(30 * unit - icon.width()/2), round((h-icon.height())/2), icon)
-    font = QFont("Microsoft YaHei UI")
+    font = ko_font()
     font.setPixelSize(font_px)
     font.setWeight(QFont.Weight.DemiBold)
     p.setFont(font)

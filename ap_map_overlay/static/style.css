@@ -1,3 +1,13 @@
+/* Pretendard Variable v1.3.9, Copyright (c) 2021 Kil Hyung-jin.
+   SIL Open Font License 1.1; see assets/fonts/Pretendard-OFL.txt. */
+@font-face {
+  font-family: "Pretendard Variable";
+  font-weight: 45 920;
+  font-style: normal;
+  font-display: swap;
+  src: url("./assets/fonts/PretendardVariable.woff2") format("woff2-variations");
+}
+
 :root {
   --ws-mint: #4AF2C2;
   --ws-surface: #13212A;
@@ -17,7 +27,7 @@
   --accent-mint: #4AF2C2;
   --accent-sky: #4AF2C2;
   --accent-coral: #F2777A;
-  --font-sans: "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+  --font-sans: "Pretendard Variable", "Pretendard", "Malgun Gothic", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-pill: 999px;
