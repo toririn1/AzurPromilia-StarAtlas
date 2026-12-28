@@ -28,7 +28,7 @@ from .modules.sweep_footprint import SweepFootprintTracker
 from .hotkeys import DEFAULT_HOTKEYS, validate_hotkeys
 from .profiles import daily_reset_key
 from .app_meta import APP_VERSION, STATIC_DIR, resource_root, state_dir
-from .localization_ko import kibo_label, category_label, kibo_source_label, poi_label, subregion_label
+from .localization_ko import kibo_label, category_label, kibo_source_label, poi_label, subregion_label, map_display_label, subtitle_display_label
 
 log = logging.getLogger(__name__)
 
@@ -302,7 +302,9 @@ def _kibo_species_info(name: str, record: dict) -> dict:
         display_name = kibo_source_label(name)
     return dict(name=name, pet_id=pet_id, name_ko=display_name, pixel_file=pixel,
                 icon_url=f"/static/assets/kibo_pixels/{pixel}" if pixel else f"/assets/icon/{fallback}",
-                e1=record.get("e1", ""), e2=record.get("e2", ""), no=record.get("no", ""))
+                e1=record.get("e1", ""), e2=record.get("e2", ""),
+                e1_ko=category_label(record.get("e1", "")),
+                e2_ko=category_label(record.get("e2", "")), no=record.get("no", ""))
 
 
 def _collect_item_info(name: str, record: dict, fallback_icon: str) -> dict:
@@ -311,7 +313,9 @@ def _collect_item_info(name: str, record: dict, fallback_icon: str) -> dict:
                  and (COLLECT_ICON_DIR / filename).is_file() else None)
     return dict(name=name, icon_file=icon_file,
                 icon_url=f"/static/assets/collect_icons/{icon_file}" if icon_file else f"/assets/icon/{fallback_icon}",
-                cat=str(record.get("cat") or "其他"))
+                cat=str(record.get("cat") or "其他"),
+                name_ko=map_display_label("collect", name),
+                cat_ko=category_label(str(record.get("cat") or "其他")))
 
 
 def _clean_poi_name(category: str, raw_name: str, cat_label: str) -> str:
@@ -656,6 +660,9 @@ class MapDatabase:
                     collect_counts[name] += 1
                     collect_fallbacks.setdefault(name, icon_rel)
 
+                display_name = poi_label(aid, pid, cat, name, pt)
+                if display_name == name:
+                    display_name = map_display_label(cat, name)
                 entry = PoiEntry(
                     id=pid,
                     area_id=aid,
@@ -674,7 +681,7 @@ class MapDatabase:
                     subtitle=subtitle,
                     icon_rel=icon_rel,
                     species=species,
-                    name_ko=poi_label(aid, pid, cat, name, pt),
+                    name_ko=display_name,
                 )
                 area_list.append(entry)
                 if cat in (
@@ -1504,6 +1511,8 @@ class MapDatabase:
                 info = self._collect_items.get(p.name)
                 if info:
                     habitat = dict(display_species=p.name, collect_file=info["icon_file"],
+                                   display_species_ko=info.get("name_ko", p.name),
+                                   collect_cat_ko=info.get("cat_ko", info["cat"]),
                                    collect_cat=info["cat"], icon_url=info["icon_url"],
                                    species_filtered=bool(selected_collect))
 
@@ -1524,6 +1533,7 @@ class MapDatabase:
                 "z7y": round(p.z7_py, 2),
                 "tier": p.tier,
                 "subtitle": p.subtitle,
+                "subtitle_ko": subtitle_display_label(p.subtitle),
                 "icon": p.icon_rel,
                 "status": status,
                 "done_source": done_source,

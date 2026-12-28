@@ -1,0 +1,1743 @@
+{
+  "schema": "staratlas.ko.exhaustive-map-labels.v1",
+  "sources": {
+    "100000": {
+      "url": "https://promiliadex.com/ko/map-data/100.json",
+      "map": "https://promiliadex.com/ko/map/sprout-valley/",
+      "sha256": "f9d07513c7f9f6c32c273a633704903c1e5642cd68fef7165bb060400a5b7e00",
+      "bytes": 236046,
+      "classification": "third_party_public_map_reference"
+    },
+    "101000": {
+      "url": "https://promiliadex.com/ko/map-data/101.json",
+      "map": "https://promiliadex.com/ko/map/fleece-city/",
+      "sha256": "8807fad3d6310497905a3a78154a6a9bc5ab126e53071f8e9a18fe1947c2ea0b",
+      "bytes": 201237,
+      "classification": "third_party_public_map_reference"
+    },
+    "200000": {
+      "url": "https://promiliadex.com/ko/map-data/200.json",
+      "map": "https://promiliadex.com/ko/map/charlulu-village/",
+      "sha256": "159b38e9c1ffe2bcff1efd3c7642126c53d341a907b65204328d7323befca281",
+      "bytes": 13238,
+      "classification": "third_party_public_map_reference"
+    }
+  },
+  "fallback_note": "Display only. Descriptive translations are not official Korean proper names. For collect, map harvest labels are not necessarily plant/node name.",
+  "aliases": {
+    "collect": {
+      "糖心包菜": {
+        "kr_name": "평범한 꿀맛 양배추",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 44,
+        "visible_points": 44,
+        "fan_output_items": [
+          {
+            "id": 400601,
+            "name": "평범한 꿀맛 양배추",
+            "count": 44
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "焰光石矿": {
+        "kr_name": "화염석 원석",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 29,
+        "visible_points": 29,
+        "fan_output_items": [
+          {
+            "id": 303014,
+            "name": "화염석 원석",
+            "count": 29
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "斑红菇": {
+        "kr_name": "점박이무당버섯",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 33,
+        "visible_points": 33,
+        "fan_output_items": [
+          {
+            "id": 306006,
+            "name": "점박이무당버섯",
+            "count": 33
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json"
+        ]
+      },
+      "汁石": {
+        "kr_name": "돌즙열매",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 142,
+        "visible_points": 142,
+        "fan_output_items": [
+          {
+            "id": 306004,
+            "name": "돌즙열매",
+            "count": 142
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/200.json"
+        ]
+      },
+      "风铜矿": {
+        "kr_name": "바람구리 광석",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 130,
+        "visible_points": 130,
+        "fan_output_items": [
+          {
+            "id": 303000,
+            "name": "바람구리 광석",
+            "count": 130
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json"
+        ]
+      },
+      "红果": {
+        "kr_name": "붉은 열매 (임시 번역)",
+        "status": "descriptive_node_not_item_name",
+        "matched_points": 105,
+        "visible_points": 105,
+        "fan_output_items": [
+          {
+            "id": 300000,
+            "name": "부드러운 나무",
+            "count": 105
+          }
+        ]
+      },
+      "苦阳果": {
+        "kr_name": "쓴 열매 (임시 번역)",
+        "status": "descriptive_node_not_item_name",
+        "matched_points": 178,
+        "visible_points": 178,
+        "fan_output_items": [
+          {
+            "id": 317001,
+            "name": "섬유",
+            "count": 178
+          }
+        ]
+      },
+      "桃荔子": {
+        "kr_name": "복숭아 리치 열매 (임시 번역)",
+        "status": "descriptive_node_not_item_name",
+        "matched_points": 54,
+        "visible_points": 54,
+        "fan_output_items": [
+          {
+            "id": 300000,
+            "name": "부드러운 나무",
+            "count": 54
+          }
+        ]
+      },
+      "赤化汁石": {
+        "kr_name": "붉은 돌즙열매",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 15,
+        "visible_points": 15,
+        "fan_output_items": [
+          {
+            "id": 602002,
+            "name": "붉은 돌즙열매",
+            "count": 15
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json"
+        ]
+      },
+      "喵须草": {
+        "kr_name": "고양이수염초",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 101,
+        "visible_points": 101,
+        "fan_output_items": [
+          {
+            "id": 307006,
+            "name": "고양이수염초",
+            "count": 101
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "空之莲": {
+        "kr_name": "공중부양 연꽃",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 119,
+        "visible_points": 119,
+        "fan_output_items": [
+          {
+            "id": 307003,
+            "name": "공중부양 연꽃",
+            "count": 119
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "夜明菇": {
+        "kr_name": "야명 버섯",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 98,
+        "visible_points": 98,
+        "fan_output_items": [
+          {
+            "id": 307007,
+            "name": "야명 버섯",
+            "count": 98
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "曼德龙草": {
+        "kr_name": "만드래곤초",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 79,
+        "visible_points": 79,
+        "fan_output_items": [
+          {
+            "id": 307000,
+            "name": "만드래곤초",
+            "count": 79
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "新月薯": {
+        "kr_name": "평범한 반달 감자",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 28,
+        "visible_points": 28,
+        "fan_output_items": [
+          {
+            "id": 400201,
+            "name": "평범한 반달 감자",
+            "count": 28
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/200.json"
+        ]
+      },
+      "狼椒": {
+        "kr_name": "평범한 늑대 고추",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 96,
+        "visible_points": 96,
+        "fan_output_items": [
+          {
+            "id": 400701,
+            "name": "평범한 늑대 고추",
+            "count": 96
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/200.json"
+        ]
+      },
+      "悠荡树": {
+        "kr_name": "흔들리는 나무 (섬유 채집)",
+        "status": "descriptive_node_not_item_name",
+        "matched_points": 97,
+        "visible_points": 97,
+        "fan_output_items": [
+          {
+            "id": 317001,
+            "name": "섬유",
+            "count": 97
+          }
+        ]
+      },
+      "水霖花": {
+        "kr_name": "물꽃",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 117,
+        "visible_points": 117,
+        "fan_output_items": [
+          {
+            "id": 307001,
+            "name": "물꽃",
+            "count": 117
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "震雷果": {
+        "kr_name": "천둥열매",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 48,
+        "visible_points": 48,
+        "fan_output_items": [
+          {
+            "id": 307005,
+            "name": "천둥열매",
+            "count": 48
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "霜狼茅": {
+        "kr_name": "서리늑대초",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 75,
+        "visible_points": 75,
+        "fan_output_items": [
+          {
+            "id": 307004,
+            "name": "서리늑대초",
+            "count": 75
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "余烬菇": {
+        "kr_name": "잔불버섯",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 77,
+        "visible_points": 77,
+        "fan_output_items": [
+          {
+            "id": 307002,
+            "name": "잔불버섯",
+            "count": 77
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "丰盈玉米": {
+        "kr_name": "평범한 통통 옥수수",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 43,
+        "visible_points": 43,
+        "fan_output_items": [
+          {
+            "id": 400301,
+            "name": "평범한 통통 옥수수",
+            "count": 43
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/200.json"
+        ]
+      },
+      "红茄": {
+        "kr_name": "평범한 토마토",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 44,
+        "visible_points": 44,
+        "fan_output_items": [
+          {
+            "id": 400501,
+            "name": "평범한 토마토",
+            "count": 44
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/200.json"
+        ]
+      },
+      "脆心红萝": {
+        "kr_name": "평범한 아삭 당근",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 39,
+        "visible_points": 39,
+        "fan_output_items": [
+          {
+            "id": 400401,
+            "name": "평범한 아삭 당근",
+            "count": 39
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/200.json"
+        ]
+      },
+      "金麦": {
+        "kr_name": "평범한 황금 밀",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 201,
+        "visible_points": 201,
+        "fan_output_items": [
+          {
+            "id": 400101,
+            "name": "평범한 황금 밀",
+            "count": 201
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "岚灵花": {
+        "kr_name": "윈드 블라썸",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 291,
+        "visible_points": 291,
+        "fan_output_items": [
+          {
+            "id": 314002,
+            "name": "윈드 블라썸",
+            "count": 291
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "飞燕花": {
+        "kr_name": "제비꽃",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 271,
+        "visible_points": 271,
+        "fan_output_items": [
+          {
+            "id": 314003,
+            "name": "제비꽃",
+            "count": 271
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "金露花": {
+        "kr_name": "금빛 이슬꽃",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 302,
+        "visible_points": 302,
+        "fan_output_items": [
+          {
+            "id": 314001,
+            "name": "금빛 이슬꽃",
+            "count": 302
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "加杜莲": {
+        "kr_name": "가두 연꽃",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 276,
+        "visible_points": 276,
+        "fan_output_items": [
+          {
+            "id": 314004,
+            "name": "가두 연꽃",
+            "count": 276
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "清月果": {
+        "kr_name": "맑은 달 열매 (임시 번역)",
+        "status": "descriptive_node_not_item_name",
+        "matched_points": 218,
+        "visible_points": 218,
+        "fan_output_items": [
+          {
+            "id": 317001,
+            "name": "섬유",
+            "count": 218
+          }
+        ]
+      },
+      "闪锡矿": {
+        "kr_name": "빛주석 광석",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 113,
+        "visible_points": 113,
+        "fan_output_items": [
+          {
+            "id": 303001,
+            "name": "빛주석 광석",
+            "count": 113
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json"
+        ]
+      },
+      "星辉矿": {
+        "kr_name": "부서진 스타링크의 빛",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 170,
+        "visible_points": 170,
+        "fan_output_items": [
+          {
+            "id": 312001,
+            "name": "부서진 스타링크의 빛",
+            "count": 170
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "薰影草": {
+        "kr_name": "다크섀도우",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 81,
+        "visible_points": 81,
+        "fan_output_items": [
+          {
+            "id": 307008,
+            "name": "다크섀도우",
+            "count": 81
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "尘石": {
+        "kr_name": "먼지바위",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 316,
+        "visible_points": 316,
+        "fan_output_items": [
+          {
+            "id": 301000,
+            "name": "먼지바위",
+            "count": 316
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "月麻": {
+        "kr_name": "달빛삼베",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 327,
+        "visible_points": 327,
+        "fan_output_items": [
+          {
+            "id": 305901,
+            "name": "달빛삼베",
+            "count": 327
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "晶幽莓": {
+        "kr_name": "크리스탈베리",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 53,
+        "visible_points": 53,
+        "fan_output_items": [
+          {
+            "id": 602003,
+            "name": "크리스탈베리",
+            "count": 53
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json"
+        ]
+      },
+      "雾荧蕈": {
+        "kr_name": "안개 형광 버섯",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 32,
+        "visible_points": 32,
+        "fan_output_items": [
+          {
+            "id": 602001,
+            "name": "안개 형광 버섯",
+            "count": 32
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json"
+        ]
+      },
+      "鹰咬豆": {
+        "kr_name": "호크닙콩",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 90,
+        "visible_points": 90,
+        "fan_output_items": [
+          {
+            "id": 306012,
+            "name": "호크닙콩",
+            "count": 90
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json"
+        ]
+      },
+      "水灵瓜": {
+        "kr_name": "평범한 수박",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 95,
+        "visible_points": 95,
+        "fan_output_items": [
+          {
+            "id": 400801,
+            "name": "평범한 수박",
+            "count": 95
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "灌木": {
+        "kr_name": "관목",
+        "status": "descriptive_node_not_item_name",
+        "matched_points": 0,
+        "visible_points": 3524,
+        "fan_output_items": []
+      },
+      "香蒲绒": {
+        "kr_name": "부들털",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 12,
+        "visible_points": 12,
+        "fan_output_items": [
+          {
+            "id": null,
+            "name": "부들털",
+            "count": 12
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/100.json",
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "坚岩": {
+        "kr_name": "단단한 바위",
+        "status": "descriptive_node_not_item_name",
+        "matched_points": 129,
+        "visible_points": 129,
+        "fan_output_items": [
+          {
+            "id": null,
+            "name": "바위",
+            "count": 129
+          }
+        ]
+      },
+      "闪硝矿": {
+        "kr_name": "섬초석 광석",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 43,
+        "visible_points": 43,
+        "fan_output_items": [
+          {
+            "id": 303008,
+            "name": "섬초석 광석",
+            "count": 43
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "苍火黄矿": {
+        "kr_name": "창염유황 광석",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 51,
+        "visible_points": 51,
+        "fan_output_items": [
+          {
+            "id": 303005,
+            "name": "창염유황 광석",
+            "count": 51
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "镜铁矿": {
+        "kr_name": "거울쇠 광석",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 25,
+        "visible_points": 25,
+        "fan_output_items": [
+          {
+            "id": 303004,
+            "name": "거울쇠 광석",
+            "count": 25
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "空铁矿": {
+        "kr_name": "하늘쇠 광석",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 73,
+        "visible_points": 73,
+        "fan_output_items": [
+          {
+            "id": 303007,
+            "name": "하늘쇠 광석",
+            "count": 51
+          },
+          {
+            "id": null,
+            "name": "하늘쇠 광석",
+            "count": 22
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "白英石": {
+        "kr_name": "백색 바위 (바위 채집)",
+        "status": "descriptive_node_not_item_name",
+        "matched_points": 78,
+        "visible_points": 78,
+        "fan_output_items": [
+          {
+            "id": 301001,
+            "name": "바위",
+            "count": 78
+          }
+        ]
+      },
+      "秋橡树": {
+        "kr_name": "가을 참나무 (단단한 나무 채집)",
+        "status": "descriptive_node_not_item_name",
+        "matched_points": 58,
+        "visible_points": 58,
+        "fan_output_items": [
+          {
+            "id": 300001,
+            "name": "단단한 나무",
+            "count": 58
+          }
+        ]
+      },
+      "欣叶树": {
+        "kr_name": "잎나무 (단단한 나무 채집)",
+        "status": "descriptive_node_not_item_name",
+        "matched_points": 64,
+        "visible_points": 161,
+        "fan_output_items": [
+          {
+            "id": 300001,
+            "name": "단단한 나무",
+            "count": 64
+          }
+        ]
+      },
+      "薰风树": {
+        "kr_name": "산들바람 나무 (단단한 나무 채집)",
+        "status": "descriptive_node_not_item_name",
+        "matched_points": 157,
+        "visible_points": 158,
+        "fan_output_items": [
+          {
+            "id": 300001,
+            "name": "단단한 나무",
+            "count": 157
+          }
+        ]
+      },
+      "云棉": {
+        "kr_name": "구름솜",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 136,
+        "visible_points": 136,
+        "fan_output_items": [
+          {
+            "id": 305902,
+            "name": "구름솜",
+            "count": 117
+          },
+          {
+            "id": null,
+            "name": "구름솜",
+            "count": 19
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "派派树": {
+        "kr_name": "파파이나무 (단단한 나무 채집)",
+        "status": "descriptive_node_not_item_name",
+        "matched_points": 91,
+        "visible_points": 91,
+        "fan_output_items": [
+          {
+            "id": 300001,
+            "name": "단단한 나무",
+            "count": 91
+          }
+        ]
+      },
+      "金沙南瓜": {
+        "kr_name": "평범한 포슬 단호박",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 191,
+        "visible_points": 191,
+        "fan_output_items": [
+          {
+            "id": 400901,
+            "name": "평범한 포슬 단호박",
+            "count": 191
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      },
+      "派派树杆": {
+        "kr_name": "파파이나무막대",
+        "status": "third_party_exact_point_harvest_label",
+        "matched_points": 91,
+        "visible_points": 91,
+        "fan_output_items": [
+          {
+            "id": null,
+            "name": "파파이나무막대",
+            "count": 91
+          }
+        ],
+        "source_urls": [
+          "https://promiliadex.com/ko/map-data/101.json"
+        ]
+      }
+    },
+    "chest": {
+      "金质宝箱": {
+        "kr_name": "금빛 보물상자",
+        "status": "third_party_exact_point_consistent_type",
+        "source": "PromiliaDex exact point ID/XYZ and consistent Chinese tier name"
+      },
+      "木质宝箱": {
+        "kr_name": "나무 보물상자",
+        "status": "third_party_exact_point_consistent_type",
+        "source": "PromiliaDex exact point ID/XYZ and consistent Chinese tier name"
+      },
+      "铁质宝箱": {
+        "kr_name": "무쇠 보물상자",
+        "status": "third_party_exact_point_consistent_type",
+        "source": "PromiliaDex exact point ID/XYZ and consistent Chinese tier name"
+      },
+      "神圣宝箱": {
+        "kr_name": "신성 보물상자",
+        "status": "third_party_korean_term",
+        "source": "https://www.playforum.net/news/articleView.html?idxno=635964"
+      }
+    },
+    "teleport": {
+      "夏露露村": {
+        "kr_name": "샤루루 마을",
+        "status": "confirmed_prior_area_labels",
+        "source": "StarAtlas raw source label"
+      },
+      "新芽山谷": {
+        "kr_name": "새싹 골짜기",
+        "status": "confirmed_prior_area_labels",
+        "source": "StarAtlas raw source label"
+      }
+    },
+    "wumi": {
+      "乌咪": {
+        "kr_name": "우미",
+        "status": "third_party_korean_term",
+        "source": "https://begchi.com/17184"
+      }
+    },
+    "astraxiom": {
+      "星律": {
+        "kr_name": "별의 선율",
+        "status": "third_party_korean_term_105_points",
+        "source": "https://badagyeol.kr/guide/star-melody-map/"
+      }
+    },
+    "daily_chest": {
+      "宝箱（刷新点）": {
+        "kr_name": "보물상자 (재출현 후보)",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      }
+    },
+    "refresh_egg": {
+      "奇波蛋": {
+        "kr_name": "키보 알",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      }
+    },
+    "egg": {
+      "普通的恩赞奇波蛋": {
+        "kr_name": "일반 키보 알",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "普通奇波蛋-火花雀(普通非随机）": {
+        "kr_name": "일반 키보 알 · 불티새 (고정형)",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "普通奇波蛋-柔风鹰(普通非随机）": {
+        "kr_name": "일반 키보 알 · 브리즈 호크 (고정형)",
+        "status": "descriptive_translation_not_official",
+        "source": "Verified capture name 500064 브리즈 호크; generic remainder descriptive"
+      }
+    },
+    "kibo_puzzle": {
+      "空洞石碑": {
+        "kr_name": "빈 구멍 석비",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "碎裂雕像": {
+        "kr_name": "부서진 조각상",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "菜鸡喷泉": {
+        "kr_name": "배추닭 분수",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "花苞": {
+        "kr_name": "꽃봉오리",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "风属性灌木": {
+        "kr_name": "바람 속성 관목",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "缠绕石碑": {
+        "kr_name": "덩굴에 감긴 석비",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "木桩息灵": {
+        "kr_name": "나무 그루터기 정령",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "石壶嫩苗": {
+        "kr_name": "돌 항아리의 새싹",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "烛台景观": {
+        "kr_name": "촛대 장식",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "地属性机关": {
+        "kr_name": "땅 속성 장치",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "流水神龛": {
+        "kr_name": "흐르는 물의 사당",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "地解谜 · 碎裂岩石": {
+        "kr_name": "땅 퍼즐 · 부서진 바위",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "许愿池": {
+        "kr_name": "소원 연못",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "缺损壁画": {
+        "kr_name": "훼손된 벽화",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "石堆息灵": {
+        "kr_name": "돌무더기 정령",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "金币树": {
+        "kr_name": "금화 나무",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      }
+    },
+    "challenge": {
+      "指路草引路": {
+        "kr_name": "길 안내 풀 따라가기",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "坐骑挑战": {
+        "kr_name": "탈것 도전",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "奇波群落": {
+        "kr_name": "키보 무리",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "息灵的游戏": {
+        "kr_name": "정령의 놀이",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "净化苏亚化污染源": {
+        "kr_name": "오염원 정화",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "锁芯校准": {
+        "kr_name": "자물쇠 장치 맞추기",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "解救奇波": {
+        "kr_name": "키보 구출",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "祭火之坛": {
+        "kr_name": "불의 제단",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "嘟噜回巢": {
+        "kr_name": "뚜루의 둥지 귀환",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "寻觅潜影": {
+        "kr_name": "숨은 그림자 찾기",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "守护稻草人": {
+        "kr_name": "허수아비 지키기",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "列序石柱": {
+        "kr_name": "석기둥 순서 맞추기",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "传送石门": {
+        "kr_name": "전송 석문",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "遗碑方阵": {
+        "kr_name": "유적 석비 배열",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "巡灵踏板": {
+        "kr_name": "정령 순환 발판",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "辉印祭坛": {
+        "kr_name": "빛의 인장 제단",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "变身菜鸡": {
+        "kr_name": "배추닭으로 변신",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "祖赞卡之梯": {
+        "kr_name": "사다리 오르기 (임시 번역)",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "涌现的息灵": {
+        "kr_name": "나타나는 정령",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "保龄球小游戏": {
+        "kr_name": "볼링 미니 게임",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "深藏器中·乌咪": {
+        "kr_name": "물건 속에 숨은 우미",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "奇波好伙伴": {
+        "kr_name": "키보 친구",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "数浮云": {
+        "kr_name": "떠 있는 구름 세기",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "石柱顺序解谜": {
+        "kr_name": "석기둥 순서 퍼즐",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "挑战": {
+        "kr_name": "도전",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      }
+    },
+    "playable": {
+      "守卫宝箱机关": {
+        "kr_name": "보물상자 수호 장치",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "场景玩法": {
+        "kr_name": "필드 기믹",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "传送石门": {
+        "kr_name": "전송 석문",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "寻觅潜影": {
+        "kr_name": "숨은 그림자 찾기",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      }
+    },
+    "exploration_challenge": {
+      "探索挑战": {
+        "kr_name": "탐험 도전",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      }
+    },
+    "puzzle_thunder": {
+      "传送石门": {
+        "kr_name": "전송 석문",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      }
+    },
+    "letter": {
+      "信件": {
+        "kr_name": "편지",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      }
+    },
+    "fine_book": {
+      "龙人调查物": {
+        "kr_name": "용인 조사 자료",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "泥板书": {
+        "kr_name": "점토판 문서",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      }
+    },
+    "commission": {
+      "委托·弗利斯城邦": {
+        "kr_name": "의뢰 · 플리스 성방",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "委托·夏露露村": {
+        "kr_name": "의뢰 · 샤루루 마을",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      }
+    },
+    "reading": {
+      "卷一": {
+        "kr_name": "제1권",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "卷二": {
+        "kr_name": "제2권",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "卷三": {
+        "kr_name": "제3권",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "狼神传说": {
+        "kr_name": "늑대 신의 전설",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "对奇波中存在的特殊个体讨论及研究": {
+        "kr_name": "키보 특수 개체에 대한 논의와 연구",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "吓人节邀请函": {
+        "kr_name": "공포 축제 초대장",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "卓拉的信件": {
+        "kr_name": "편지 (보낸 이 명칭 미확인)",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "为萨满献出力量吧！！！": {
+        "kr_name": "주술사에게 힘을 바치자!",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "前哨站的留言板": {
+        "kr_name": "전초기지 게시판",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "赤红、碧蓝与新绿的传说": {
+        "kr_name": "붉은빛, 푸른빛, 새싹빛의 전설",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "训鹰人手记": {
+        "kr_name": "매 조련사의 수기",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "来自高庭的回信": {
+        "kr_name": "고위 기관에서 온 답장",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "弗利斯田园童谣集": {
+        "kr_name": "플리스 전원 동요집",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "孤独大陆·弗利斯篇": {
+        "kr_name": "고독한 대륙 · 플리스 편",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "梅梅齐肯旅店的宣传广告": {
+        "kr_name": "여관 홍보 광고 (여관 명칭 미확인)",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "金穗之家来访记录": {
+        "kr_name": "황금 이삭의 집 방문 기록",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "学者艾妲的手帐": {
+        "kr_name": "학자의 수첩 (인명 미확인)",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "新芽山谷特产矿石手册": {
+        "kr_name": "새싹 골짜기 특산 광석 안내서",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "秦时的信": {
+        "kr_name": "편지 (인명 미확인)",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "破旧的药方": {
+        "kr_name": "낡은 처방전",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "一则被剪切下来的新闻": {
+        "kr_name": "오려낸 신문 기사",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "艾妲的记账本：4000尤尼购物挑战": {
+        "kr_name": "가계부 · 유니 4,000 쇼핑 도전",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "辰王朝玉石器专场拍卖图录书": {
+        "kr_name": "왕조 옥석기 경매 도록",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "我变成了粒粒大王": {
+        "kr_name": "나는 알갱이 대왕이 되었다",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "葡萄栽培一本通": {
+        "kr_name": "포도 재배 안내서",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "卡尔侬疗养院留言簿": {
+        "kr_name": "요양원 방명록 (시설명 미확인)",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "夏恩糖果屋店庆公告": {
+        "kr_name": "사탕 가게 개업 기념 공지",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "奇物保价专场拍卖图录书": {
+        "kr_name": "희귀 물품 경매 도록",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "守林人日志": {
+        "kr_name": "숲 지기의 일지",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "留在船上的告别信": {
+        "kr_name": "배에 남긴 작별 편지",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "「缤纷绮梦夜」宣传单": {
+        "kr_name": "화려한 꿈의 밤 전단지",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "领主府的今日事项": {
+        "kr_name": "영주관의 오늘 일정",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "「奇波对决」宣传海报": {
+        "kr_name": "키보 대결 홍보 포스터",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "麦田怪圈奇闻": {
+        "kr_name": "밀밭 원형 흔적에 관한 이야기",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "蓝夜影谈": {
+        "kr_name": "푸른 밤 그림자 이야기",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "矿洞作业安全守则": {
+        "kr_name": "광산 작업 안전 수칙",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "雷暴与不熄灭之心": {
+        "kr_name": "뇌우와 꺼지지 않는 마음",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "雪牙观察日记": {
+        "kr_name": "눈송곳니 관찰 일기",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "今天吃了啥": {
+        "kr_name": "오늘 뭐 먹었지",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      }
+    },
+    "sidequest": {
+      "贝壳怪谈": {
+        "kr_name": "조개껍데기 괴담",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "宝石之争": {
+        "kr_name": "보석 다툼",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "谜一般的村长": {
+        "kr_name": "수수께끼의 촌장",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "终极奥秘「恩赞石」": {
+        "kr_name": "최후의 비밀 · 신비한 돌 (명칭 미확인)",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "背负一族的荣光": {
+        "kr_name": "일족의 영광을 짊어지다",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "谁动了它的窝": {
+        "kr_name": "누가 둥지를 건드렸을까",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "软弱的鼻子": {
+        "kr_name": "약한 코",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "修补「雅尔哈穹顶」": {
+        "kr_name": "돔 복구 (시설명 미확인)",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "捕梦者": {
+        "kr_name": "꿈을 잡는 자",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "美梦与宝物": {
+        "kr_name": "좋은 꿈과 보물",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "传承意志": {
+        "kr_name": "의지의 계승",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "燃起篝火的准备": {
+        "kr_name": "모닥불 준비",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "咿欧咿欧": {
+        "kr_name": "이오 이오",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "糟糕！变菜鸡了！": {
+        "kr_name": "큰일! 배추닭이 되었어!",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "迎浪飞翔": {
+        "kr_name": "파도를 맞으며 날다",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "来一场奇波对决吧！": {
+        "kr_name": "키보 대결을 하자!",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "米蒂的成人礼": {
+        "kr_name": "성인식 (인명 미확인)",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "沿着飞翔的轨迹": {
+        "kr_name": "비행의 궤적을 따라서",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "吵闹的邻居": {
+        "kr_name": "시끄러운 이웃",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "奇波对决地区等级": {
+        "kr_name": "키보 대결 지역 레벨",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "新芽山谷强者对决·一": {
+        "kr_name": "새싹 골짜기 강자 대결 · 1",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "新芽山谷强者对决·二": {
+        "kr_name": "새싹 골짜기 강자 대결 · 2",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "新芽山谷强者对决·三": {
+        "kr_name": "새싹 골짜기 강자 대결 · 3",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "新芽山谷强者对决·四": {
+        "kr_name": "새싹 골짜기 강자 대결 · 4",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "新芽山谷强者对决·五": {
+        "kr_name": "새싹 골짜기 강자 대결 · 5",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "群星的试炼·二": {
+        "kr_name": "별들의 시련 · 2",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "群星的试炼·三": {
+        "kr_name": "별들의 시련 · 3",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "群星的试炼·四": {
+        "kr_name": "별들의 시련 · 4",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "群星的试炼·五": {
+        "kr_name": "별들의 시련 · 5",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "群星的试炼·六": {
+        "kr_name": "별들의 시련 · 6",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "神奇导游带我去": {
+        "kr_name": "신기한 안내자의 여행",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "美丽的秘密": {
+        "kr_name": "아름다움의 비밀",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "让我们一起唱首歌": {
+        "kr_name": "함께 노래하자",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "咩咩嗷嗷": {
+        "kr_name": "메에 야옹",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "导电回声": {
+        "kr_name": "전도성 메아리",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "火与浪的协奏曲": {
+        "kr_name": "불꽃과 파도의 협주곡",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "森林也需要护理": {
+        "kr_name": "숲에도 돌봄이 필요해",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "绒毛危机": {
+        "kr_name": "솜털의 위기",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "林间白影的守护": {
+        "kr_name": "숲속 흰 그림자의 수호",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "指鹿为友": {
+        "kr_name": "사슴과 친구 되기",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "秘密基地": {
+        "kr_name": "비밀 기지",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "驮驮龙大调查": {
+        "kr_name": "악소로드 대조사",
+        "status": "descriptive_translation_not_official",
+        "source": "Verified capture name 500206 악소로드; quest title descriptive"
+      },
+      "神秘的呼噜": {
+        "kr_name": "신비한 코골이",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "森林奇缘": {
+        "kr_name": "숲속의 특별한 인연",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "拜托了，请微笑": {
+        "kr_name": "부탁이야, 웃어 줘",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "尾巴的诱惑": {
+        "kr_name": "꼬리의 유혹",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "失传的炼金仪式": {
+        "kr_name": "잊혀진 연금 의식",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "甘泉的恩惠": {
+        "kr_name": "샘물의 은혜",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "洋馆诡影": {
+        "kr_name": "저택의 기묘한 그림자",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "缘结一会·一": {
+        "kr_name": "인연 맺기 · 1",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "缘结一会·二": {
+        "kr_name": "인연 맺기 · 2",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "缘结一会·三": {
+        "kr_name": "인연 맺기 · 3",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "花之舞": {
+        "kr_name": "꽃의 춤",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "骑士之宴·一": {
+        "kr_name": "기사의 연회 · 1",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "骑士之宴·二": {
+        "kr_name": "기사의 연회 · 2",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "骑士之宴·三": {
+        "kr_name": "기사의 연회 · 3",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "弗利斯强者对决·一": {
+        "kr_name": "플리스 강자 대결 · 1",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "弗利斯强者对决·二": {
+        "kr_name": "플리스 강자 대결 · 2",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "弗利斯强者对决·三": {
+        "kr_name": "플리스 강자 대결 · 3",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "弗利斯强者对决·四": {
+        "kr_name": "플리스 강자 대결 · 4",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "千丝系桃缘": {
+        "kr_name": "수많은 실로 맺은 인연",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "慌慌张张的送货之旅": {
+        "kr_name": "허둥대며 떠나는 배달 여행",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      },
+      "火祀美食": {
+        "kr_name": "불의 제사 음식",
+        "status": "descriptive_translation_not_official",
+        "source": "StarAtlas raw source label"
+      }
+    }
+  }
+}

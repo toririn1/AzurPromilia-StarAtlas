@@ -25,6 +25,8 @@ _UI_LABELS = {
     '采集物': '채집물',
 }
 
+_UI_LABELS.update({'星律': '별의 선율', '星脉节点': '성맥 노드', '乌咪': '우미', '可捕捉奇波': '포획 가능 키보', '挑战': '도전', '宝箱刷新候选': '보물상자 재출현 후보', '奇波蛋刷新候选': '키보 알 재출현 후보', '场景玩法': '필드 기믹', '支线任务': '서브 퀘스트', '阅读物': '읽을거리', '传送设施': '전송 시설', '地区首领': '지역 보스', '解谜(雷)': '번개 퍼즐', '观景点': '전망 지점', '奇波候选出生位置': '키보 출현 후보 위치', '探索挑战': '탐험 도전', '精装典籍': '고급 문서', '地区委托': '지역 의뢰', '传送点': '전송 지점', '信件': '편지', '作物': '농작물', '木材': '목재', '灌木': '관목', '石材': '석재', '矿石': '광석', '花卉': '꽃', '药草': '약초', '野果': '열매', '其他': '기타', '光': '빛', '冰': '얼음', '地': '땅', '暗': '어둠', '木': '나무', '水': '물', '火': '불', '雷': '번개', '风': '바람'})
+
 @lru_cache(maxsize=1)
 def _catalog() -> dict[str, Any]:
     """One bounded local read; absent/malformed data fails closed to raw labels."""
@@ -161,3 +163,45 @@ def subregion_label(area_id: int, region_id: int | str | None, raw_name: str) ->
             or record.get('status') != 'third_party_unique_viewpoint_coordinate_join'):
         return raw_name
     return _valid_display_label(record, raw_name)
+
+_EXHAUSTIVE_FILE = _CATALOG_FILE.with_name("localized_exhaustive_map_ko.json")
+
+@lru_cache(maxsize=1)
+def _exhaustive_catalog() -> dict[str, Any]:
+    try:
+        if _EXHAUSTIVE_FILE.stat().st_size > 512 * 1024:
+            return {}
+        result = json.loads(_EXHAUSTIVE_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return {}
+    if not isinstance(result, dict) or result.get("schema") != "staratlas.ko.exhaustive-map-labels.v1":
+        return {}
+    return result
+
+def map_display_label(category: str, raw_name: str) -> str:
+    """Display-only, exact category and original label; not a search-key rewrite."""
+    aliases = _exhaustive_catalog().get("aliases", {})
+    if not isinstance(aliases, dict):
+        return raw_name
+    group = aliases.get(category, {})
+    return _valid_display_label(group.get(raw_name) if isinstance(group, dict) else None, raw_name)
+
+def subtitle_display_label(raw: str) -> str:
+    """Localize only recognized subtitle tokens while retaining probabilities."""
+    parts = []
+    for part in raw.split(" · "):
+        m = re.fullmatch(r"候选池 (\d+) 选 (\d+)", part)
+        if m:
+            parts.append(f"후보 {m.group(1)}개 중 {m.group(2)}개 선택")
+        elif part == "动态刷新点":
+            parts.append("동적 재출현 지점")
+        else:
+            q = re.fullmatch(r"昼 ([\d.]+%) / 夜 ([\d.]+%)（组内出现）", part)
+            r = re.fullmatch(r"昼 ([\d.]+%) / 夜 ([\d.]+%)（图鉴展示，每池选(\d+)）", part)
+            if q:
+                parts.append(f"낮 {q.group(1)} / 밤 {q.group(2)} (그룹 내 출현)")
+            elif r:
+                parts.append(f"낮 {r.group(1)} / 밤 {r.group(2)} (도감 표기, 후보군당 {r.group(3)}개 선택)")
+            else:
+                parts.append(part)
+    return " · ".join(parts)

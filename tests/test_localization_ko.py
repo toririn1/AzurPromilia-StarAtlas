@@ -15,7 +15,7 @@ import typing
 import unittest
 
 ROOT = pathlib.Path(os.environ.get('STARATLAS_TEST_ROOT', pathlib.Path(__file__).resolve().parent.parent))
-APP = ROOT / 'ap_map_overlay'
+APP = pathlib.Path(os.environ.get('STARATLAS_TEST_STAGE',ROOT / 'ap_map_overlay'))
 STATIC = APP / 'static'
 
 def read(path):
@@ -35,14 +35,15 @@ class KoreanPresentationTest(unittest.TestCase):
     def setUpClass(cls):
         cls.mod = runpy.run_path(str(APP / 'localization_ko.py'))
         cls.catalog = read(STATIC / 'localized_names_ko.json')
-        cls.records = read(STATIC / 'assets/kibo_pixels/manifest.json')
+        cls.records = read(ROOT / 'ap_map_overlay/static/assets/kibo_pixels/manifest.json')
         cls.poi_catalog = read(STATIC / 'localized_poi_names_ko.json')
         cls.functions = actual_functions(
             {'_kibo_species_info','kibo_display_label','_build_visible_pois_unlocked'},
-            {'Any':typing.Any,'re':re,'KIBO_PIXEL_DIR':STATIC/'assets/kibo_pixels',
+            {'Any':typing.Any,'re':re,'KIBO_PIXEL_DIR':ROOT/'ap_map_overlay/static/assets/kibo_pixels',
              'RAW_APBM_DIR':ROOT/'raw_apbm','kibo_label':cls.mod['kibo_label'],
              'category_label':cls.mod['category_label'],
-             'kibo_source_label':cls.mod['kibo_source_label']},
+             'kibo_source_label':cls.mod['kibo_source_label'],
+             'subtitle_display_label':cls.mod['subtitle_display_label']},
         )
         cls.info = {zh:cls.functions['_kibo_species_info'](zh, record) for zh,record in cls.records.items()}
 
@@ -99,8 +100,8 @@ class KoreanPresentationTest(unittest.TestCase):
         self.assertEqual(label('宝箱'),'보물상자')
         self.assertEqual(label('乌咪'),'우미')
         self.assertEqual(label('花卉'),'꽃')
-        self.assertEqual(label('星律'),'星律')
-        self.assertEqual(label('星脉节点'),'星脉节点')
+        self.assertEqual(label('星律'),'별의 선율')  # 105-point Korean guide corroborates terminology
+        self.assertEqual(label('星脉节点'),'성맥 노드')  # exact public map labels corroborate terminology
 
     def fixture(self, query='', selected=(), hide_done=False, done=None, verified=None):
         names=('三角蜥','乐乐蛙')
@@ -170,6 +171,18 @@ class KoreanPresentationTest(unittest.TestCase):
             self.assertEqual(self.poi_catalog['source_aliases'][raw]['pet_id'],capture_id)
             self.assertEqual(self.mod['kibo_label'](icon_id,raw),raw)
             self.assertEqual(self.mod['kibo_source_label'](raw),kr)
+
+    def test_exhaustive_display_alias_unknown_fallback(self):
+        label=self.mod['map_display_label']
+        self.assertEqual(label('collect','红茄'),'평범한 토마토')
+        self.assertEqual(label('collect','云棉'),'구름솜')
+        self.assertNotEqual(label('collect','红果'),'부드러운 나무')
+        self.assertEqual(label('chest','神圣宝箱'),'신성 보물상자')
+        self.assertEqual(label('boss','神圣宝箱'),'神圣宝箱')
+        self.assertEqual(label('collect','future raw label'),'future raw label')
+        self.assertEqual(self.mod['category_label']('星律'),'별의 선율')
+        self.assertEqual(self.mod['category_label']('星脉节点'),'성맥 노드')
+        self.assertEqual(self.mod['subtitle_display_label']('昼 10% / 夜 10%（图鉴展示，每池选1） · 候选池 3 选 2 · 动态刷新点'),'낮 10% / 밤 10% (도감 표기, 후보군당 1개 선택) · 후보 3개 중 2개 선택 · 동적 재출현 지점')
 
     def test_unknown_source_is_not_translated(self):
         self.assertEqual(self.mod['kibo_source_label']('arbitrary fake label'),'arbitrary fake label')
