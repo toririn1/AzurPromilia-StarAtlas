@@ -472,6 +472,8 @@ def main(argv=None):
     parser.add_argument("--no-vision-loop", action="store_true", help="오프라인 지도만 사용")
     parser.add_argument("--open-browser", action="store_true", help="웹 지도도 함께 열기")
     parser.add_argument("--record-demo", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--capture-visibility", choices=("pc", "moonlight"), default=None,
+                        help="화면 공유 방식 직접 지정 (생략: 저장된 설정)")
     args = parser.parse_args(argv)
     _enable_per_monitor_dpi_awareness()
     explicit_port = args.port is not None
@@ -621,6 +623,10 @@ def main(argv=None):
 
         _write_active_instance(args.port, ui_plan["mode"])
         with listener:
+            from ap_map_overlay.capture_visibility import CaptureVisibilityPreference, FILENAME
+            capture_preference = CaptureVisibilityPreference(
+                state_dir() / FILENAME, record_demo=args.record_demo, override=args.capture_visibility,
+            )
             db = MapDatabase()
             gps = GpsNavigator(db, state_dir() / "gps_route.json")
             ctrl, gpu_status = {}, {}
@@ -637,7 +643,7 @@ def main(argv=None):
                 from ap_map_overlay.control_hub_window import ControlHubWindow
                 hub = ControlHubWindow(
                     db, None, gps, web_port=args.port, gpu_info=lambda: gpu_status,
-                    compat_ui=ui_plan["compat_ui"],
+                    compat_ui=ui_plan["compat_ui"], capture_preference=capture_preference,
                     on_restore_normal_ui=lambda: _clear_ui_guard(guard_path),
                 )
                 log.info("准备显示主控台窗口 (compat_ui=%s)", ui_plan["compat_ui"])
@@ -665,7 +671,7 @@ def main(argv=None):
             if qt and not args.no_vision_loop:
                 from ap_map_overlay.gpu_overlay_controller import D3D11FrameLockedOverlay
                 overlay = D3D11FrameLockedOverlay(
-                    db, engine, web_port=args.port, gps=gps, allow_capture=args.record_demo
+                    db, engine, web_port=args.port, gps=gps, allow_capture=capture_preference.allow_capture
                 )
                 if overlay.start():
                     ctrl.update(get_interactive=lambda: overlay.interactive, get_gps_draw=lambda: overlay.gps_draw_mode,

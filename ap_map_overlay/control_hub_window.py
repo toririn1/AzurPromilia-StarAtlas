@@ -851,7 +851,8 @@ class ReleaseNotesDialog(QDialog):
 
 class ControlHubWindow(QWidget):
     def __init__(self, db, engine, gps, *, web_port=18765, gpu_info=None, tray_enabled=True,
-                 show_startup_notes=None, compat_ui=False, on_restore_normal_ui=None):
+                 show_startup_notes=None, compat_ui=False, on_restore_normal_ui=None,
+                 capture_preference=None):
         # Use Qt.WindowType.Dialog (wtype=3) on a parentless QWidget so Qt 6's
         # qwindows.dll calcPosition (which checks w->type() == Qt::Window == 1)
         # skips Direct3DCreate9 / d3d9on12 probing on Intel Xe iGPUs while keeping
@@ -872,6 +873,7 @@ class ControlHubWindow(QWidget):
             )
         super().__init__(None, flags)
         self.db, self.engine, self.gps = db, engine, gps
+        self.capture_preference = capture_preference
         self.compat_ui = bool(compat_ui)
         self.web_url = QUrl(f"http://127.0.0.1:{web_port}/")
         self.workshop_url = QUrl(f"http://127.0.0.1:{web_port}/?tab=workshop")
@@ -1770,6 +1772,35 @@ class ControlHubWindow(QWidget):
         self.capture_hint.setWordWrap(True)
         col.addWidget(self.capture_hint)
 
+        # Local screen-sharing policy; not the account's target-window binding.
+        if self.capture_preference is not None:
+            col.addWidget(label("화면 공유 방식 (이 PC)", "section"))
+            share_row = box(horizontal=True, spacing=6)
+            self.capture_visibility_select = combo("화면 공유 방식")
+            self.capture_visibility_select.addItem("PC용 DXGI", "pc")
+            self.capture_visibility_select.addItem("문라이트용 WGC", "moonlight")
+            self.capture_visibility_select.setItemData(
+                0, "기존 방식: Windows 10에서는 DXGI, 오버레이가 화면 공유에서 제외됩니다.",
+                Qt.ItemDataRole.ToolTipRole,
+            )
+            self.capture_visibility_select.setItemData(
+                1, "게임 창만 WGC로 인식하고 오버레이는 원격 화면에 표시합니다. Windows 10의 노란 테두리는 정상입니다.",
+                Qt.ItemDataRole.ToolTipRole,
+            )
+            self.capture_visibility_select.setToolTip(
+                "이 PC에 저장됩니다. 변경 후 재시작 필요. Windows 10의 WGC 노란 테두리는 정상입니다."
+            )
+            self.capture_visibility_select.setCurrentIndex(
+                self.capture_visibility_select.findData(self.capture_preference.selected_mode)
+            )
+            self.capture_visibility_hint = label("", "quiet")
+            self.capture_visibility_hint.setWordWrap(True)
+            share_row.addWidget(self.capture_visibility_select)
+            share_row.addWidget(self.capture_visibility_hint, 1)
+            col.addLayout(share_row)
+            self._refresh_capture_visibility_hint()
+            self.capture_visibility_select.activated[int].connect(self._select_capture_visibility)
+
         tip = label("안내: 클라우드 게임은 1080P 화질과 F11 전체 화면을 권장합니다. 전체 화면 원격 데스크톱은 「3초 뒤 현재 활성 창 지정」을 사용할 수 있습니다.", "gold")
         tip.setWordWrap(True)
         col.addWidget(tip)
@@ -1781,6 +1812,31 @@ class ControlHubWindow(QWidget):
         self._pick_fg_timer.setInterval(1000)
         self._pick_fg_timer.timeout.connect(self._tick_pick_foreground)
         return page
+
+    def _refresh_capture_visibility_hint(self):
+        pref = self.capture_preference
+        current = "문라이트용 WGC" if pref.allow_capture else "PC용 DXGI"
+        text = f"현재: {current}"
+        if pref.restart_required:
+            text += " · 변경 후 재시작 필요"
+        if pref.explicit_mode is not None:
+            text += " · 현재 실행은 직접 지정됨; 일반 실행으로 저장 설정 적용"
+        self.capture_visibility_hint.setText(text)
+
+    def _select_capture_visibility(self, idx):
+        pref = self.capture_preference
+        mode = self.capture_visibility_select.itemData(idx)
+        try:
+            pref.select(mode)
+        except (OSError, ValueError):
+            blocker = QSignalBlocker(self.capture_visibility_select)
+            self.capture_visibility_select.setCurrentIndex(
+                self.capture_visibility_select.findData(pref.selected_mode)
+            )
+            del blocker
+            self.capture_visibility_hint.setText("설정 저장 실패 · 기존 설정 유지")
+            return
+        self._refresh_capture_visibility_hint()
 
     # =========================================================================
     # Tab 6: 关于 (Version, Author, Anti-Resale, Privacy & Diagnostics)
