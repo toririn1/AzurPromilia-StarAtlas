@@ -1192,32 +1192,40 @@ class ControlHubWindow(QWidget):
         return page, box(pane, spacing=spacing)
 
     @staticmethod
-    def page_header(title_text: str, subtitle_text: str = "", right_widgets=()):
+    def page_header(title_text: str, subtitle_text: str = "", right_widgets=(), *, tooltip_text: str = ""):
         row = box(horizontal=True, spacing=8)
         row.addWidget(label(title_text, "title"))
         if subtitle_text:
-            row.addWidget(label(subtitle_text, "quiet"), 0, Qt.AlignmentFlag.AlignVCenter)
+            sub_lbl = label(subtitle_text, "quiet")
+            if tooltip_text:
+                sub_lbl.setToolTip(tooltip_text)
+            row.addWidget(sub_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
         row.addStretch()
         for w in right_widgets:
             row.addWidget(w)
         return row
 
-    def switch_row(self, key: str, title_text: str, subtitle_text: str = "", extra_widgets=()):
+    def switch_row(self, key: str, title_text: str, subtitle_text: str = "", extra_widgets=(), *, tooltip_text: str = ""):
         wrap = QWidget()
         wrap.setObjectName("flat_row")
         wrap.setFixedHeight(28)
         row = box(wrap, horizontal=True, margins=(6, 0, 6, 0), spacing=8)
         name_lbl = label(title_text, "row_name")
+        if tooltip_text:
+            wrap.setToolTip(tooltip_text)
+            name_lbl.setToolTip(tooltip_text)
         row.addWidget(name_lbl)
         if subtitle_text:
             sub_lbl = label(subtitle_text, "quiet")
+            if tooltip_text:
+                sub_lbl.setToolTip(tooltip_text)
             row.addWidget(sub_lbl)
         row.addStretch()
         for w in extra_widgets:
             row.addWidget(w)
         sw = self.make_switch(key, title_text)
-        if subtitle_text:
-            sw.setToolTip(f"{title_text}：{subtitle_text}")
+        if subtitle_text or tooltip_text:
+            sw.setToolTip(tooltip_text or f"{title_text}：{subtitle_text}")
         row.addWidget(sw)
         return wrap
 
@@ -1254,14 +1262,14 @@ class ControlHubWindow(QWidget):
                 for i, stroke in enumerate(strokes):
                     text = str(stroke["label"] or i + 1)
                     if daily:
-                        text = f"일일 보물상자 후보  ·  {len(stroke['points_native'])}개 지점(중국 시각 04:00 무작위 갱신)     안내 시작 →"
+                        text = f"일일 보물상자 후보 · {len(stroke['points_native'])}개 지점 · 안내 시작 →"
                     elif len(strokes) == 1:
                         text = title
                     elif len(strokes) <= 3:
                         text = f"{text}번 경로"
                     key = (aid, index, i)
                     btn = button(text, partial(self.activate_preset, key), "daily" if daily else "segment")
-                    btn.setToolTip(f"{route['name']} · {stroke['label']}")
+                    btn.setToolTip(f"{route['name']} · {stroke['label']}\n일일 보물상자 후보 {len(stroke['points_native'])}개 지점(중국 시각 04:00 무작위 갱신)" if daily else f"{route['name']} · {stroke['label']}")
                     btn.setAccessibleName(btn.toolTip())
                     btn.setFixedHeight(32 if daily else 27)
                     self.preset_buttons[key] = btn
@@ -1305,8 +1313,10 @@ class ControlHubWindow(QWidget):
         col.addLayout(picker_line)
 
         actions = box(horizontal=True, spacing=5)
-        self.skip = button("현재 경유 지점 건너뛰기", lambda: self.route_action(skip_with_toast, self.gps, self.engine))
-        self.restart = button("현재 경로 처음부터 안내", partial(self.route_action, self.gps.restart_route))
+        self.skip = button("건너뛰기", lambda: self.route_action(skip_with_toast, self.gps, self.engine))
+        self.skip.setToolTip("현재 경유 지점 건너뛰기")
+        self.restart = button("다시 안내", partial(self.route_action, self.gps.restart_route))
+        self.restart.setToolTip("현재 경로 처음부터 안내")
         self.replay = self.restart
         for b in (self.skip, self.restart):
             b.setFixedHeight(28)
@@ -1325,7 +1335,8 @@ class ControlHubWindow(QWidget):
         self.new_route_btn.setFixedHeight(28)
         actions.addWidget(self.new_route_btn)
         actions.addStretch()
-        self.delete = button("현재 경로 삭제", self.confirm_delete, "danger_btn")
+        self.delete = button("경로 삭제", self.confirm_delete, "danger_btn")
+        self.delete.setToolTip("현재 경로 삭제")
         self.delete.setFixedHeight(28)
         actions.addWidget(self.delete)
         col.addLayout(actions)
@@ -1384,7 +1395,7 @@ class ControlHubWindow(QWidget):
         )
         for b in (btn_core, btn_all, btn_none):
             b.setFixedHeight(24)
-        col.addLayout(self.page_header("지도 레이어", "퀘스트 지점과 갱신 가능한 지점 포함", (btn_core, btn_all, btn_none)))
+        col.addLayout(self.page_header("지도 레이어", "퀘스트·갱신 지점 포함", (btn_core, btn_all, btn_none), tooltip_text="퀘스트 지점과 갱신 가능한 지점 포함"))
 
         areas = box(horizontal=True, spacing=5)
         for aid in (None, *self.db.pois_by_area):
@@ -1483,16 +1494,18 @@ class ControlHubWindow(QWidget):
         col.addLayout(self.page_header("완료 체크", "완료 상태 자동 인식 및 로컬 진행 기록 관리"))
 
         col.addWidget(label("자동 완료 체크 규칙", "section"))
-        col.addWidget(self.switch_row("auto_verify_kibo_puzzle", "키보 퍼즐 / 도전 자동 완료 체크", "완료 후 해당 지점 주변을 벗어나면 자동으로 체크합니다."))
-        col.addWidget(self.switch_row("auto_verify_chest_wumi", "보물상자 / 우미 정지 시 자동 완료 체크", "지점 가까이에서 잠시 멈춘 뒤 상호작용이 끝났다고 인식하면 자동으로 체크합니다."))
-        col.addWidget(self.switch_row("auto_verify_astraxiom", "星律路过自动核销", "가까이 지나갈 때 별도 반응이 없으면 수집 완료로 체크합니다."))
+        col.addWidget(self.switch_row("auto_verify_kibo_puzzle", "키보 퍼즐 / 도전 자동 체크", "완료 지점에서 벗어나면 체크", tooltip_text="키보 퍼즐 / 도전 자동 완료 체크: 완료 후 해당 지점 주변을 벗어나면 자동으로 체크합니다."))
+        col.addWidget(self.switch_row("auto_verify_chest_wumi", "보물상자 / 우미 자동 체크", "정지 후 상호작용 종료 인식", tooltip_text="보물상자 / 우미 정지 시 자동 완료 체크: 지점 가까이에서 잠시 멈춘 뒤 상호작용이 끝났다고 인식하면 자동으로 체크합니다."))
+        col.addWidget(self.switch_row("auto_verify_astraxiom", "星律 자동 체크", "통과 시 반응이 없으면 체크", tooltip_text="星律 통과 시 자동 완료 체크: 가까이 지나갈 때 별도 반응이 없으면 수집 완료로 체크합니다."))
 
         col.addSpacing(6)
         col.addWidget(label("완료 체크 기록 및 진행 초기화", "section"))
         progress = box(horizontal=True, spacing=8)
         self.undo = button("최근 완료 체크 취소", self.undo_auto)
-        self.reset_daily = button("일일 보물상자 기록 초기화", self.confirm_reset_daily)
-        self.reset_all_btn = button("모든 지도 진행 기록 초기화", self.confirm_reset_progress, "danger_btn")
+        self.reset_daily = button("일일 상자 초기화", self.confirm_reset_daily)
+        self.reset_daily.setToolTip("일일 보물상자 기록 초기화")
+        self.reset_all_btn = button("전체 기록 초기화", self.confirm_reset_progress, "danger_btn")
+        self.reset_all_btn.setToolTip("모든 지도 진행 기록 초기화")
         for b in (self.undo, self.reset_daily, self.reset_all_btn):
             b.setFixedHeight(30)
             progress.addWidget(b, 1)
@@ -1517,8 +1530,8 @@ class ControlHubWindow(QWidget):
 
         # Group 1: 地图显示
         col.addWidget(label("지도 표시", "section"))
-        col.addWidget(self.switch_row("overlay_bigmap_enabled", "큰 지도 지점 실시간 표시", "M 키로 큰 지도를 열면 선택한 필터의 지점을 표시합니다."))
-        col.addWidget(self.switch_row("overlay_minimap_gps_enabled", "미니맵 경로 안내 화살표", "왼쪽 위 미니맵의 화살표로 다음 경유 지점을 안내합니다."))
+        col.addWidget(self.switch_row("overlay_bigmap_enabled", "큰 지도 지점 실시간 표시", "M 키로 선택 지점 표시", tooltip_text="M 키로 큰 지도를 열면 선택한 필터의 지점을 표시합니다."))
+        col.addWidget(self.switch_row("overlay_minimap_gps_enabled", "미니맵 경로 안내 화살표", "다음 경유 지점 안내", tooltip_text="왼쪽 위 미니맵의 화살표로 다음 경유 지점을 안내합니다."))
 
         self.lane_opacity_slider = slider = QSlider(Qt.Orientation.Horizontal)
         slider.setObjectName("minimap_lane_opacity")
@@ -1537,8 +1550,9 @@ class ControlHubWindow(QWidget):
             self.switch_row(
                 "minimap_lane_enabled",
                 "미니맵 경로 가이드선",
-                "미니맵에 평행한 경로 점선 표시",
+                "평행 경로 점선",
                 extra_widgets=(slider, self.lane_opacity_value),
+                tooltip_text="미니맵에 평행한 경로 점선 표시",
             )
         )
         col.addWidget(self.switch_row("show_routes", "기본 탐색 경로 표시", "큰 지도에 기본 탐색 경로를 표시합니다."))
@@ -1578,7 +1592,7 @@ class ControlHubWindow(QWidget):
                 sub_row.addWidget(val)
             col.addWidget(sub_wrap)
 
-        kibo_row = self.switch_row("special_kibo_radar_enabled", "특수 키보 방향 알림", "특수 키보의 방향과 거리를 표시하고 작은 알림음을 재생합니다.")
+        kibo_row = self.switch_row("special_kibo_radar_enabled", "특수 키보 방향 알림", "방향·거리 표시 및 알림음", tooltip_text="특수 키보의 방향과 거리를 표시하고 작은 알림음을 재생합니다.")
         self.switches["special_kibo_radar_enabled"].setToolTip("위치 인식이 안정되면 키보의 방향과 거리를 표시하고 최초 감지 시 작은 알림음을 재생합니다.")
         col.addWidget(kibo_row)
 
@@ -1606,9 +1620,10 @@ class ControlHubWindow(QWidget):
                 col.addWidget(
                     self.switch_row(
                         "sweep_footprint_enabled",
-                        "탐색 이동 기록 표시",
-                        "지나간 지역을 자동으로 색칠합니다.",
+                        "이동 기록 표시",
+                        "지나간 곳 색칠",
                         extra_widgets=(self.sweep_radius, self.clear_sweep),
+                        tooltip_text="탐색 이동 기록 표시: 지나간 지역을 자동으로 색칠합니다.",
                     )
                 )
             if has_quiet:
@@ -1689,9 +1704,12 @@ class ControlHubWindow(QWidget):
         manage = box(horizontal=True, spacing=6)
         self.create_account = button("새로 만들기", partial(self.edit_profile, False))
         self.rename_account = button("이름 변경", partial(self.edit_profile, True))
-        self.delete_account = button("로컬 프로필 삭제", self.delete_profile, "danger_btn")
-        self.export_account = button("현재 프로필 내보내기", self.export_profile)
-        self.import_account = button("프로필 가져오기…", self.import_profile)
+        self.delete_account = button("삭제", self.delete_profile, "danger_btn")
+        self.delete_account.setToolTip("로컬 프로필 삭제")
+        self.export_account = button("내보내기", self.export_profile)
+        self.export_account.setToolTip("현재 프로필 내보내기")
+        self.import_account = button("가져오기…", self.import_profile)
+        self.import_account.setToolTip("프로필 가져오기")
         for b in (self.create_account, self.rename_account, self.export_account, self.import_account, self.delete_account):
             b.setFixedHeight(28)
             manage.addWidget(b)
@@ -1705,8 +1723,11 @@ class ControlHubWindow(QWidget):
         col.addWidget(label("대상 창(로컬 클라이언트 / 클라우드 게임 / 원격 데스크톱)", "section"))
         modes = box(horizontal=True, spacing=6)
         self.capture_mode = combo("대상 창 선택 방식")
-        self.capture_mode.addItem("로컬 클라이언트 · 자동 인식", "auto")
-        self.capture_mode.addItem("클라우드 게임 / 원격 데스크톱 · 수동 선택", "manual")
+        self.capture_mode.addItem("로컬 자동 인식", "auto")
+        self.capture_mode.setItemData(0, "로컬 클라이언트 · 자동 인식", Qt.ItemDataRole.ToolTipRole)
+        self.capture_mode.addItem("원격 수동 선택", "manual")
+        self.capture_mode.setItemData(1, "클라우드 게임 / 원격 데스크톱 · 수동 선택", Qt.ItemDataRole.ToolTipRole)
+        self.capture_mode.setToolTip("로컬 클라이언트 자동 인식 또는 클라우드 게임 / 원격 데스크톱 수동 선택")
         self.capture_mode.activated[int].connect(self.select_mode)
         self.refresh_windows = button("창 목록 새로 고침", self.enumerate_windows)
         self.refresh_windows.setFixedHeight(28)
