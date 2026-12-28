@@ -1265,7 +1265,9 @@ class ControlHubWindow(QWidget):
 
         self.preset_area = combo("안내 지역 선택")
         self.preset_area.setFixedWidth(136)
-        col.addLayout(self.page_header("경로 안내", "경로를 선택하고 미니맵 화살표를 따라가세요", (self.preset_area,)))
+        catalog_button = button("공유 경로 목록", self.open_public_route_catalog)
+        catalog_button.setToolTip("로컬 index.json을 열어 공유 경로를 검색하고 미리봅니다. 안내 시작은 별도 확인합니다.")
+        col.addLayout(self.page_header("경로 안내", "경로를 선택하고 미니맵 화살표를 따라가세요", (catalog_button, self.preset_area,)))
 
         self.preset_pages = QStackedWidget()
         self.preset_buttons = {}
@@ -2101,6 +2103,18 @@ class ControlHubWindow(QWidget):
         except (OSError, ValueError, TypeError) as error:
             QMessageBox.warning(self, "지역 탐험 기록 가져오기", str(error))
         self.refresh()
+
+    def open_public_route_catalog(self):
+        from .public_route_catalog_dialog import PublicRouteCatalogDialog
+        def exact_preset_alias(route_id, name):
+            record = _PRESET_LABELS_KO.get(route_id)
+            return record[2] if record is not None and name == record[0] else name
+        def imported(snapshot):
+            self.last_version = -1
+            self.refresh()
+        dialog = PublicRouteCatalogDialog(self, preset_alias=exact_preset_alias,
+                                          gps=self.gps, on_imported=imported)
+        dialog.exec()
 
     def open_vibe_import(self):
         from .vibe_import_dialog import VibeImportDialog
