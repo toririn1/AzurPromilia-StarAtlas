@@ -301,7 +301,7 @@
       requestRender();
     };
     for (const button of toggles) {
-      button.title = `小地图探测半径 ${state.detectRadiusM} 米 · 航道总宽 ${2 * state.laneHalfWidthM} 米`;
+      button.title = `미니맵 탐색 반경 ${state.detectRadiusM}m · 경로 전체 폭 ${2 * state.laneHalfWidthM}m`;
       button.onclick = () => {
         state.showDetectRange = !state.showDetectRange;
         try { localStorage.setItem(key, state.showDetectRange ? "on" : "off"); } catch { /* Session still works. */ }
@@ -1396,7 +1396,7 @@
           }
           drawHaloText(`#${i + 1} ${wp.label}${distTxt}`, sx, sy - rWp - 11, "#6CF7D2");
         } else if (state.gps.completed && i === 0) {
-          drawHaloText("↺ #1 起点 (点击重跑)", sx, sy - rWp - 10, "#FFE29A");
+          drawHaloText("↺ #1 시작 지점 (클릭하여 처음부터 안내)", sx, sy - rWp - 10, "#FFE29A");
         }
       }
     }
@@ -1406,7 +1406,7 @@
     if (state.viewMode === "overlay") {
       ctx.save();
       ctx.font = "500 12.5px 'HarmonyOS Sans SC', 'Microsoft YaHei UI', sans-serif";
-      const hint = "桌面 165Hz 显卡锁相预览 · 实机开 M 大地图按 F6 直接画 GPS，跑图时左上角小地图实时渲染领航线";
+      const hint = "데스크톱 165Hz 동기화 미리보기 · 게임에서 M으로 큰 지도를 열고 F6을 눌러 GPS 경로를 그리세요. 탐색 중 왼쪽 위 미니맵에 경로 안내선이 실시간으로 표시됩니다";
       const tw = ctx.measureText(hint).width;
       const bx = Math.max(348, (w + 316 - tw) * 0.5 - 14);
       const by = h - 42;
@@ -1581,7 +1581,7 @@
       }
       if (!state.dragMoved && e.altKey) {
         const after_index = hitTestGpsLine(e.clientX, e.clientY);
-        if (after_index < 0) return showToast({ title: "未插入", detail: "按住 Alt 点击两站之间的连线" });
+        if (after_index < 0) return showToast({ title: "지점 삽입 실패", detail: "Alt를 누른 채 두 지점을 잇는 선을 클릭하세요" });
         return changeRoute("waypoint/insert", { after_index, npx, npy, snap: e.shiftKey, gps_version: state.knownGpsVersion });
       }
     }
@@ -1654,19 +1654,19 @@
     const statusText =
       poi.status === "done"
         ? poi.done_source === "auto_minimap"
-          ? "已完成（小地图自动核销）"
-          : "已完成"
+          ? "완료 (미니맵 자동 완료 체크)"
+          : "완료"
         : poi.status === "verified_undone"
-        ? "小地图雷达确认未做"
-        : "未完成";
+        ? "미니맵 인식 결과 미완료"
+        : "미완료";
     document.getElementById("cardCategory").textContent = `${poi.category_label} · ${statusText}`;
     byId("cardSubtitle").textContent = [poi.species?.length > 1 ? poi.species.join("、") : "", poi.subtitle]
       .filter(Boolean).join(" · ");
-    document.getElementById("cardCoords").textContent = `世界坐标 (${poi.wx}, ${poi.wy}, ${poi.wz})`;
+    document.getElementById("cardCoords").textContent = `월드 좌표 (${poi.wx}, ${poi.wy}, ${poi.wz})`;
 
     const btn = document.getElementById("cardToggleBtn");
     const isDone = poi.status === "done";
-    btn.textContent = isDone ? "恢复为未完成" : "标为已完成";
+    btn.textContent = isDone ? "미완료로 되돌리기" : "완료로 표시";
     btn.classList.toggle("is-done", isDone);
     btn.onclick = () => togglePoiDone(poi.id, !isDone);
 
@@ -1706,10 +1706,10 @@
         body: JSON.stringify(values),
       });
       if (response.status === 409) {
-        showToast({ title: "账号已切换", detail: "旧操作未执行，请确认账号后重试" });
+        showToast({ title: "로컬 프로필이 전환되었습니다", detail: "이전 작업은 실행되지 않았습니다. 로컬 프로필을 확인한 후 다시 시도하세요" });
       } else if (!response.ok) throw new Error("save");
     } catch {
-      showToast({ title: "保存失败", detail: "请检查本地服务和存档目录的写入权限" });
+      showToast({ title: "저장 실패", detail: "로컬 서비스와 저장 폴더의 쓰기 권한을 확인하세요" });
     }
     state.knownVersion = -1;
     await refreshLive();
@@ -1729,9 +1729,9 @@
   }
 
   const FOLLOW_HINTS = {
-    strict: "精准踩点 · 10.5 m",
-    relaxed: "宽松过站 · 32 m",
-    free: "自由浏览 · 常驻整条参考线",
+    strict: "정밀 · 10.5m",
+    relaxed: "여유 · 32m",
+    free: "자유 · 전체 경로 안내선 항상 표시",
   };
 
   function syncFollowSeg(val) {
@@ -1795,7 +1795,7 @@
   async function refreshFootprint(data) {
     const area = data.area_id, revision = data.profile_revision;
     if (!state.featureModules?.sweep_footprint || area !== state.currentAreaId) return;
-    byId("sweepStats").textContent = `本区 ${data.footprint_cells} 格 · ${data.footprint_kibo_count} 标`;
+    byId("sweepStats").textContent = `현재 지역 ${data.footprint_cells}칸 · 키보 표식 ${data.footprint_kibo_count}개`;
     if (!data.filters.sweep_footprint_enabled || (!data.footprint_cells && !data.footprint_kibo_count)) {
       footprint = sweepRequest = null;
       return;
@@ -1856,7 +1856,7 @@
         body: JSON.stringify({ enabled, client_id: drawingTab }),
       });
       if (!response.ok || !(await response.json()).ok) throw new Error();
-    }).catch(() => showToast({ title: "画线状态未同步", detail: "请检查本地星图连接" }));
+    }).catch(() => showToast({ title: "경로 그리기 상태 동기화 실패", detail: "StarAtlas 로컬 연결을 확인하세요" }));
   }
 
   function setGpsDrawMode(on) {
@@ -1872,11 +1872,11 @@
     const btnSide = document.getElementById("btnGpsDrawSide");
     if (btnTop) {
       btnTop.classList.toggle("active", state.gpsDrawMode);
-      btnTop.textContent = state.gpsDrawMode ? "完成 GPS 画线" : "GPS 画线领航";
+      btnTop.textContent = state.gpsDrawMode ? "GPS 경로 그리기 완료" : "GPS 경로 그리기";
     }
     if (btnSide) {
       btnSide.classList.toggle("active", state.gpsDrawMode);
-      btnSide.textContent = state.gpsDrawMode ? "完成" : "画线";
+      btnSide.textContent = state.gpsDrawMode ? "완료" : "경로 그리기";
     }
     if (state.gpsDrawMode) {
       state.guideOpen = false;
@@ -1898,7 +1898,7 @@
       body: JSON.stringify(payload),
     });
     const data = await resp.json();
-    if (!resp.ok) return showToast({ title: "加站失败", detail: data.detail || "请检查地图区域" });
+    if (!resp.ok) return showToast({ title: "경유 지점 추가 실패", detail: data.detail || "지도 지역을 확인하세요" });
     if (data.ok && data.gps) {
       state.gps = data.gps;
       state.knownGpsVersion = data.gps.gps_version;
@@ -1937,7 +1937,7 @@
     }
     const resp = await fetch("/api/gps/" + action, options);
     const data = await resp.json();
-    if (!resp.ok) throw new Error(typeof data.detail === "string" ? data.detail : "GPS 操作失败");
+    if (!resp.ok) throw new Error(typeof data.detail === "string" ? data.detail : "GPS 작업 실패");
     if (data.gps && data.gps.gps_version >= state.knownGpsVersion) {
       state.gps = data.gps;
       state.knownGpsVersion = data.gps.gps_version;
@@ -1950,7 +1950,7 @@
     try {
       await runGpsAction(action, payload);
     } catch (error) {
-      showToast({ title: "路线操作未完成", detail: error.message });
+      showToast({ title: "경로 작업을 완료하지 못했습니다", detail: error.message });
       requestRender();
     }
   }
@@ -2013,11 +2013,11 @@
     const area = state.areaMap[state.currentAreaId];
     const routes = (area && area.routes) || [];
     closePresetSegments();
-    sel.innerHTML = `<option value="">载入内置扫图路线为 GPS…</option>`;
+    sel.innerHTML = `<option value="">기본 탐색 경로를 GPS로 불러오기…</option>`;
     routes.forEach((rt, idx) => {
       const opt = document.createElement("option");
       opt.value = String(idx);
-      opt.textContent = rt.name || "推荐探索线";
+      opt.textContent = rt.name || "추천 탐색 경로";
       sel.appendChild(opt);
     });
     sel.style.display = routes.length > 0 ? "block" : "none";
@@ -2047,9 +2047,9 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ area_id: areaId, route_index: routeIndex, stroke_index: strokeIndex }),
       });
-      if (!resp.ok) throw new Error("载入失败");
+      if (!resp.ok) throw new Error("불러오기 실패");
       const data = await resp.json();
-      if (!data.ok || !data.gps?.waypoints.length) throw new Error("路径没有航点");
+      if (!data.ok || !data.gps?.waypoints.length) throw new Error("경로에 경유 지점이 없습니다");
       state.gps = data.gps;
       state.knownGpsVersion = data.gps.gps_version;
       importedStrokes.set(stroke, data.gps.waypoints[0].uid);
@@ -2058,7 +2058,7 @@
         framePreset(stroke.points_native, true);
       }
       requestRender();
-    }).catch(() => showToast({ title: "路径载入失败", detail: "请重新点选这条路径" }));
+    }).catch(() => showToast({ title: "경로 불러오기 실패", detail: "경로를 다시 선택하세요" }));
   }
 
   function choosePreset(value) {
@@ -2076,7 +2076,7 @@
     state.previewRoute = route;
     const count = route.strokes.length;
     document.getElementById("gpsSegmentHint").textContent =
-      `该套系共 ${count} 条独立路径，点选单条载入（悬停地图高亮）：`;
+      `이 경로 세트는 ${count}개의 독립 경로로 구성됩니다. 하나를 선택해 불러오세요 (마우스를 올리면 지도에서 강조):`;
     const grid = document.getElementById("gpsSegmentGrid");
     grid.classList.toggle("dense", count > 6);
     function highlight(index) {
@@ -2088,8 +2088,8 @@
       const pill = document.createElement("button");
       pill.type = "button";
       pill.className = "segment-pill";
-      pill.textContent = count <= 6 && /^\d+$/.test(label) ? `第 ${label} 条` : label;
-      pill.title = `${pill.textContent} · ${stroke.points_native.length} 个点`;
+      pill.textContent = count <= 6 && /^\d+$/.test(label) ? `경로 ${label}` : label;
+      pill.title = `${pill.textContent} · 지점 ${stroke.points_native.length}개`;
       pill.style.setProperty("--stroke-color", stroke.color || "#E5B85C");
       pill.onmouseenter = pill.onfocus = () => highlight(i);
       pill.onmouseleave = pill.onblur = () => highlight(null);
@@ -2172,7 +2172,7 @@
     if (undoBtn) undoBtn.disabled = !hasAny;
     if (clearBtn) {
       clearBtn.disabled = !hasAny;
-      clearBtn.textContent = routes.length >= 2 ? "删本线" : "清空";
+      clearBtn.textContent = routes.length >= 2 ? "현재 경로 삭제" : "비우기";
     }
 
     if (routeSel) {
@@ -2180,7 +2180,7 @@
       if (!hasAny && !hasSaved) {
         const opt = document.createElement("option");
         opt.value = "";
-        opt.textContent = `${(g && g.route_name) || "路线 1"}（空）`;
+        opt.textContent = `${(g && g.route_name) || "경로 1"} (비어 있음)`;
         routeSel.appendChild(opt);
         routeSel.disabled = true;
       } else {
@@ -2188,7 +2188,7 @@
         if (!hasAny && g) {
           const curEmpty = document.createElement("option");
           curEmpty.value = g.route_id || "";
-          curEmpty.textContent = `★ ${g.route_name || "新路线"}（空白待打点）`;
+          curEmpty.textContent = `★ ${g.route_name || "새 경로"} (지점 추가 대기 중)`;
           curEmpty.selected = true;
           routeSel.appendChild(curEmpty);
         }
@@ -2197,8 +2197,8 @@
           opt.value = rt.route_id;
           const aObj = state.areaMap[rt.area_id];
           const aShort = aObj ? aObj.name : "";
-          const prog = rt.completed ? "已跑完" : `第${(rt.active_idx || 0) + 1}/${rt.total_count}站`;
-          opt.textContent = `${rt.is_current ? "★ " : ""}${rt.name}${aShort ? " · " + aShort : ""} (${rt.total_count}站·${prog})`;
+          const prog = rt.completed ? "안내 완료" : `${(rt.active_idx || 0) + 1}/${rt.total_count} 지점`;
+          opt.textContent = `${rt.is_current ? "★ " : ""}${rt.name}${aShort ? " · " + aShort : ""} (${rt.total_count}개 지점 · ${prog})`;
           if (rt.is_current && hasAny) opt.selected = true;
           routeSel.appendChild(opt);
         });
@@ -2206,18 +2206,18 @@
     }
 
     if (!hasAny) {
-      statusEl.textContent = hasSaved ? `${g.route_name || "新路线"} · 待设#1站` : "未设路线";
-      listEl.innerHTML = `<div class="feed-empty">游戏内按 F6 或点上方「画线」设 #1 起点；跑完可点「重跑」或「＋新线」独立开线</div>`;
+      statusEl.textContent = hasSaved ? `${g.route_name || "새 경로"} · #1 지점 설정 대기` : "설정된 경로 없음";
+      listEl.innerHTML = `<div class="feed-empty">게임에서 F6을 누르거나 위의 「경로 그리기」를 클릭해 #1 시작 지점을 설정하세요. 안내 완료 후 「처음부터 안내」 또는 「＋새 경로」를 선택할 수 있습니다</div>`;
       return;
     }
 
     const areaInfo = state.areaMap[g.area_id];
     const areaPrefix = g.area_id !== state.currentAreaId && areaInfo ? `${areaInfo.name} · ` : "";
     if (g.completed) {
-      statusEl.textContent = `${areaPrefix}已跑完 (${wps.length}站) · 点重跑再出发`;
+      statusEl.textContent = `${areaPrefix}안내 완료 (${wps.length}개 지점) · 처음부터 안내를 눌러 다시 시작`;
     } else {
-      const remTxt = g.remaining_m > 0 ? ` · 余 ${Math.round(g.remaining_m)}m` : "";
-      statusEl.textContent = `${areaPrefix}第 ${(g.active_idx || 0) + 1}/${wps.length} 站${remTxt}`;
+      const remTxt = g.remaining_m > 0 ? ` · 남은 거리 ${Math.round(g.remaining_m)}m` : "";
+      statusEl.textContent = `${areaPrefix}${(g.active_idx || 0) + 1}/${wps.length} 지점${remTxt}`;
     }
 
     const actIdx = g.completed ? wps.length : Math.min(g.active_idx || 0, wps.length - 1);
@@ -2228,7 +2228,7 @@
       const isAct = idx === actIdx && !g.completed;
       row.className = `gps-wp-item ${isAct ? "active" : ""} ${isDone ? "done" : ""}`;
 
-      let rightMeta = isDone ? "已过" : isAct ? "领航中" : "待前往";
+      let rightMeta = isDone ? "통과" : isAct ? "안내 중" : "이동 대기";
       if (isAct && state.vision && state.vision.player_known && state.vision.active_area_id === g.area_id) {
         const dm = Math.hypot(wp.wx - state.vision.player_wx, wp.wz - state.vision.player_wz);
         rightMeta = `${Math.round(dm)}m`;
@@ -2242,7 +2242,7 @@
       numBadge.className = "gps-wp-num";
       numBadge.textContent = isDone ? "✓" : String(idx + 1);
       leftSpan.appendChild(numBadge);
-      leftSpan.appendChild(document.createTextNode(wp.label || `检查点 ${idx + 1}`));
+      leftSpan.appendChild(document.createTextNode(wp.label || `경유 지점 ${idx + 1}`));
 
       const metaSpan = document.createElement("span");
       metaSpan.style.color = isAct ? "#6CF7D2" : "var(--ink-muted)";
@@ -2259,7 +2259,7 @@
   function renderRouteSegments(g) {
     const split = byId("btnGpsBreak");
     split.disabled = !g?.waypoints.length;
-    split.textContent = g?.segment_break_pending ? "取消分段" : "＋传送分段";
+    split.textContent = g?.segment_break_pending ? "구간 나누기 취소" : "＋순간이동 구간 추가";
     split.setAttribute("aria-pressed", String(Boolean(g?.segment_break_pending)));
     const bar = byId("gpsRouteSegments");
     if (bar.dataset.version === String(g?.gps_version)) return;
@@ -2273,8 +2273,8 @@
       button.className = "segment-pill";
       button.style.setProperty("--stroke-color", color);
       button.setAttribute("aria-pressed", String(g.waypoints[g.active_idx]?.segment_id === segment_id));
-      button.textContent = `第 ${segment_id + 1} 段 (${count}站)`;
-      button.title = `从 #${start_index + 1} 起跑`;
+      button.textContent = `구간 ${segment_id + 1} (${count}개 지점)`;
+      button.title = `#${start_index + 1} 지점부터 안내`;
       button.onclick = () => {
         if (state.previewRoute) closePresetSegments();
         return changeRoute("segment/select", { segment_id, gps_version: g.gps_version });
@@ -2366,7 +2366,7 @@
       else groups.delete("capturable_kibo");
       const patch = { selected_kibo_species: [...selected], active_groups: [...groups] };
       await updateProfile("/api/filters", patch, revision);
-    }).catch(() => showToast({ title: "物种筛选未保存", detail: "请检查本地星图连接" }));
+    }).catch(() => showToast({ title: "키보 필터 저장 실패", detail: "StarAtlas 로컬 연결을 확인하세요" }));
   }
 
   function renderKiboBrowser() {
@@ -2375,7 +2375,7 @@
     const countEl = byId("kiboBrowseCount");
     const hasSelected = selected.size > 0;
     browse.classList.toggle("on", hasSelected);
-    if (countEl) countEl.textContent = hasSelected ? `已选 ${selected.size} 种` : "未选";
+    if (countEl) countEl.textContent = hasSelected ? `${selected.size}종 선택` : "선택 안 함";
     if (byId("kiboPanel").hidden) return;
     const grid = byId("kiboCards");
     const cards = kibo.byArea[state.currentAreaId] || [];
@@ -2385,7 +2385,7 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "kibo-card";
-        btn.setAttribute("aria-label", `${card.name}，${card.count} 处栖息地`);
+        btn.setAttribute("aria-label", `${card.name}, 서식지 ${card.count}곳`);
         btn.title = [card.name, card.no, [card.e1, card.e2].filter(Boolean).join(" / ")].filter(Boolean).join(" · ");
         const img = new Image();
         img.alt = "";
@@ -2430,7 +2430,7 @@
       renderKiboBrowser();
     };
     for (const element of ["", "水", "火", "风", "木", "地", "雷", "冰", "光", "暗"]) {
-      const btn = chip(byId("kiboElements"), element || "全部", !element, () => {
+      const btn = chip(byId("kiboElements"), element || "전체", !element, () => {
         kibo.element = element;
         renderKiboBrowser();
       });
@@ -2461,7 +2461,7 @@
       else groups.delete("collect");
       const patch = { selected_collect_items: [...selected], active_groups: [...groups] };
       await updateProfile("/api/filters", patch, revision);
-    }).catch(() => showToast({ title: "采集物筛选未保存", detail: "请检查本地星图连接" }));
+    }).catch(() => showToast({ title: "채집물 필터 저장 실패", detail: "StarAtlas 로컬 연결을 확인하세요" }));
   }
 
   function renderCollectBrowser() {
@@ -2473,8 +2473,8 @@
     browse.classList.toggle("on", hasSelected);
     if (countEl) {
       countEl.textContent = hasSelected
-        ? (mode === "zones" ? `已选 ${selected.size} 种 · 片区` : `已选 ${selected.size} 种`)
-        : (mode === "zones" ? "未选 · 片区" : "未选");
+        ? (mode === "zones" ? `${selected.size}종 선택 · 밀집 구역` : `${selected.size}종 선택`)
+        : (mode === "zones" ? "선택 안 함 · 밀집 구역" : "선택 안 함");
     }
     const btnPoints = byId("collectModePoints");
     const btnZones = byId("collectModeZones");
@@ -2489,8 +2489,8 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "kibo-card";
-        btn.setAttribute("aria-label", `${card.name}，${card.count} 处采集点`);
-        btn.title = `${card.name} · ${card.cat} · ${card.count} 处`;
+        btn.setAttribute("aria-label", `${card.name}, 채집 지점 ${card.count}곳`);
+        btn.title = `${card.name} · ${card.cat} · ${card.count}곳`;
         const img = new Image();
         img.alt = "";
         img.loading = "lazy";
@@ -2534,7 +2534,7 @@
       renderCollectBrowser();
     };
     for (const cat of ["", "花卉", "野果", "作物", "药草", "矿石", "石材", "木材", "灌木"]) {
-      const btn = chip(byId("collectCats"), cat || "全部", !cat, () => {
+      const btn = chip(byId("collectCats"), cat || "전체", !cat, () => {
         collect.cat = cat;
         renderCollectBrowser();
       });
@@ -2562,14 +2562,14 @@
   function renderAutoFeed() {
     const stats = state.stats;
     if (!stats) return;
-    document.getElementById("autoCountText").textContent = `自动核销 ${stats.total_auto_done} 项`;
+    document.getElementById("autoCountText").textContent = `자동 완료 체크 ${stats.total_auto_done}개`;
     const recent = stats.recent_auto || [];
     const undoBtn = document.getElementById("btnUndoAuto");
     undoBtn.disabled = recent.length === 0;
 
     const feed = document.getElementById("autoFeed");
     if (recent.length === 0) {
-      feed.innerHTML = `<div class="feed-empty">跑图路过已做奇波解谜（12~43m 无反应或 ✓ 对勾）自动核销</div>`;
+      feed.innerHTML = `<div class="feed-empty">탐색 중 이미 완료한 키보 퍼즐을 지나갈 때 자동 완료 체크 (12~43m에서 반응 없음 또는 ✓ 표시)</div>`;
       return;
     }
     feed.replaceChildren();
@@ -2580,7 +2580,7 @@
       name.textContent = "✓ " + r.name;
       const info = document.createElement("span");
       info.style.color = "var(--ink-muted)";
-      info.textContent = (r.source === "manual_hotkey" ? "快捷键" : "自动")
+      info.textContent = (r.source === "manual_hotkey" ? "단축키" : "자동")
         + (r.distance_m != null ? " · " + r.distance_m + "m" : "");
       item.append(name, info);
       feed.append(item);
@@ -2697,25 +2697,25 @@
       const modeTxt = document.getElementById("liveModeText");
       if (!state.filters.overlay_enabled) {
         badge.className = "live-badge idle";
-        modeTxt.textContent = "点位投影层已暂停";
+        modeTxt.textContent = "지도 지점 표시 일시 정지";
       } else if (!v.window_found) {
         badge.className = "live-badge idle";
-        modeTxt.textContent = "等待《蓝色星原》游戏窗口";
+        modeTxt.textContent = "아주르 프로밀리아 게임 창 대기 중";
       } else if (v.mode === "big_map") {
         badge.className = "live-badge bigmap";
-        modeTxt.textContent = v.big_map_view && v.big_map_view.is_moving ? "大地图丝滑跟随中" : "大地图零抖锁定中";
+        modeTxt.textContent = v.big_map_view && v.big_map_view.is_moving ? "큰 지도 부드럽게 추적 중" : "큰 지도 위치 고정 중";
       } else if (v.mode === "overworld") {
         badge.className = "live-badge";
-        modeTxt.textContent = "小地图雷达巡航中";
+        modeTxt.textContent = "미니맵 화면 인식 중";
       } else {
         badge.className = "live-badge idle";
-        modeTxt.textContent = "桌面游戏已连接";
+        modeTxt.textContent = "데스크톱 게임 창 연결됨";
       }
 
       const areaObj = state.areaMap[state.currentAreaId];
       document.getElementById("telemetryArea").textContent = areaObj ? areaObj.name : "";
       if (v.player_known && v.active_area_id === state.currentAreaId) {
-        document.getElementById("telemetryCoord").textContent = `角色 (${v.player_wx}, ${v.player_wz})`;
+        document.getElementById("telemetryCoord").textContent = `캐릭터 (${v.player_wx}, ${v.player_wz})`;
       }
 
       for (const t of v.recent_toasts || []) {
@@ -2746,8 +2746,8 @@
         .split("\n")
         .map((s) => s.replace(/^[•\-*\s]+/, "").trim())
         .find(Boolean);
-      document.getElementById("webUpdateTitle").textContent = `★ 发现新版本 ${info.version}`;
-      document.getElementById("webUpdateHint").textContent = firstLine || "点击查看更新内容并获取最新版";
+      document.getElementById("webUpdateTitle").textContent = `★ 새 버전 발견 ${info.version}`;
+      document.getElementById("webUpdateHint").textContent = firstLine || "클릭하여 업데이트 내용을 확인하고 최신 버전 받기";
       banner.hidden = false;
       if (!state.autoOpenedUpdateUrl && new URLSearchParams(window.location.search).get("update") === "1") {
         state.autoOpenedUpdateUrl = true;
@@ -2775,19 +2775,19 @@
     if (statusEl) statusEl.textContent = "";
 
     if (isUpdate) {
-      heading.textContent = `★ 发现新版本 ${info.version}`;
-      sub.textContent = `当前版本 ${state.appVersion || ""} · 建议升级以获取最新修复与功能`;
-      body.textContent = info.changelog || "新版本已发布，点击下方「前往下载新版」即可获取最新安装包。";
+      heading.textContent = `★ 새 버전 발견 ${info.version}`;
+      sub.textContent = `현재 버전 ${state.appVersion || ""} · 최신 수정 사항과 기능을 이용하려면 업데이트를 권장합니다`;
+      body.textContent = info.changelog || "새 버전이 출시되었습니다. 아래의 「새 버전 다운로드」를 클릭하세요.";
       dlBtn.href = info.download_url || "#";
       dlBtn.hidden = !info.download_url;
-      dismissBtn.textContent = "稍后再说";
+      dismissBtn.textContent = "나중에";
       checkBtn.hidden = true;
     } else {
-      heading.textContent = `更新日志（当前 ${state.appVersion || ""}）`;
-      sub.textContent = "离线内置版本记录 · 也可点击下方手动检查新版本";
-      body.textContent = state.releaseNotes || `${state.appVersion || ""} 暂无更新说明。`;
+      heading.textContent = `업데이트 기록 (현재 ${state.appVersion || ""})`;
+      sub.textContent = "오프라인 내장 버전 기록 · 아래에서 새 버전을 직접 확인할 수도 있습니다";
+      body.textContent = state.releaseNotes || `${state.appVersion || ""} 업데이트 설명이 아직 없습니다.`;
       dlBtn.hidden = true;
-      dismissBtn.textContent = "知道了";
+      dismissBtn.textContent = "확인";
       checkBtn.hidden = false;
     }
     backdrop.hidden = false;
@@ -2813,10 +2813,10 @@
       response = await fetch("/api/workshop/" + path, options);
       data = await response.json();
     } catch {
-      throw new Error("暂时连不上创意工坊，请检查本地服务和网络后重试");
+      throw new Error("창작마당에 연결할 수 없습니다. 로컬 서비스와 네트워크를 확인한 후 다시 시도하세요");
     }
     if (!response.ok || data.ok !== true) {
-      const error = new Error(data.error || (typeof data.detail === "string" && data.detail) || "工坊请求失败，请重试");
+      const error = new Error(data.error || (typeof data.detail === "string" && data.detail) || "창작마당 요청 실패. 다시 시도하세요");
       error.status = response.status;
       throw error;
     }
@@ -2849,7 +2849,7 @@
     const online = pane === "workshop";
     document.querySelector(".workspace").classList.toggle("workshop-mode", online);
     byId("controlRail").scrollTop = 0;
-    byId("railTitle").textContent = online ? "星图 · 路线创意工坊" : "蓝色星原领航台";
+    byId("railTitle").textContent = online ? "StarAtlas · 공유 경로 창작마당" : "StarAtlas";
     byId("filterPane").hidden = pane !== "filters";
     document.querySelector(".auto-box").hidden = pane !== "filters";
     byId("gpsPanel").hidden = pane !== "routes";
@@ -2892,9 +2892,9 @@
       });
     }
     const areas = byId("wsAreas"), tags = byId("wsTags");
-    addFilter(areas, "全图", "area", "all");
+    addFilter(areas, "전체 지도", "area", "all");
     for (const area of state.areas) addFilter(areas, area.name, "area", String(area.area_id));
-    addFilter(tags, "全部", "tag", "all");
+    addFilter(tags, "전체", "tag", "all");
     for (const tag of workshop.rules.tags) addFilter(tags, tag, "tag", tag);
   }
 
@@ -2920,10 +2920,10 @@
     const bottom = document.createElement("div");
     bottom.className = "ws-card-bottom";
     const meta = document.createElement("small");
-    meta.textContent = [route.area_name, route.stop_count + " 站", route.author,
-      Number(route.downloads).toLocaleString("zh-CN") + " 次下载"].join(" · ");
+    meta.textContent = [route.area_name, route.stop_count + "개 지점", route.author,
+      Number(route.downloads).toLocaleString("zh-CN") + "회 다운로드"].join(" · ");
     const load = document.createElement("button");
-    load.type = "button"; load.className = "ws-secondary"; load.textContent = "载入领航";
+    load.type = "button"; load.className = "ws-secondary"; load.textContent = "경로 안내 불러오기";
     load.disabled = workshop.loadingId !== null;
     load.onclick = event => { event.stopPropagation(); loadWorkshopRoute(id); };
     card.onclick = () => previewWorkshopRoute(id);
@@ -2945,7 +2945,7 @@
     }
     const page = append ? workshop.page + 1 : 1;
     byId("wsMore").hidden = true;
-    listStatus("正在读取工坊路线…");
+    listStatus("창작마당 경로 불러오는 중…");
     const query = new URLSearchParams({ area: workshop.area, tag: workshop.tag, q: byId("wsSearch").value.trim(),
       sort: byId("wsSort").value, page, limit: 20 });
     try {
@@ -2953,7 +2953,7 @@
       if (seq !== workshop.listRequest) return;
       data.items.forEach(addRouteCard);
       workshop.page = page;
-      listStatus(byId("wsCards").childElementCount ? "" : "没有找到路线，试试其他区域、标签或关键词。");
+      listStatus(byId("wsCards").childElementCount ? "" : "경로를 찾지 못했습니다. 다른 지역, 태그 또는 검색어를 이용해 보세요.");
       byId("wsMore").hidden = !data.has_more;
     } catch (error) {
       if (seq === workshop.listRequest) listStatus(error.message, () => readWorkshopList(append));
@@ -2962,7 +2962,7 @@
 
   async function previewWorkshopRoute(id) {
     const seq = ++workshop.detailRequest;
-    listStatus("正在读取路线详情…");
+    listStatus("경로 상세 정보 불러오는 중…");
     try {
       const { route } = await workshopApi("routes/" + encodeURIComponent(id));
       if (seq !== workshop.detailRequest) return;
@@ -2973,7 +2973,7 @@
       switchArea(route.area_id, true);
       state.followVisionArea = false;
       workshop.preview = route;
-      byId("wsPreviewTitle").textContent = "正在预览：" + route.title + "（" + route.stops.length + " 站）";
+      byId("wsPreviewTitle").textContent = "미리보기: " + route.title + " (" + route.stops.length + "개 지점)";
       byId("wsPreviewBar").hidden = false;
       document.querySelectorAll(".ws-card").forEach(card => card.classList.toggle("selected", card.dataset.id === id));
       framePreset(route.stops.map(p => [p.x, p.y]), false, true);
@@ -3004,9 +3004,9 @@
         framePreset(result.gps.waypoints.map(p => [p.npx, p.npy]));
       }
       renderGpsPanel();
-      showToast({ title: "已载入小地图", detail: result.gps.route_name + " · 从第 1 站开始领航" });
+      showToast({ title: "미니맵 경로 불러오기 완료", detail: result.gps.route_name + " · 첫 지점부터 안내" });
     } catch (error) {
-      showToast({ title: "路线载入失败", detail: error.message });
+      showToast({ title: "경로 불러오기 실패", detail: error.message });
       if (workshop.pane === "workshop") listStatus(error.message, () => loadWorkshopRoute(id));
     } finally {
       workshop.loadingId = null;
@@ -3045,17 +3045,17 @@
       if (message) break;
       const value = fields[name], length = Array.from(value).length;
       if (length < min || length > max) {
-        message = label + "须为 " + min + "～" + max + " 字";
+        message = label + "은(는) " + min + "～" + max + "자여야 합니다";
         break;
       }
       const compact = value.normalize("NFKC").toLowerCase().replace(/。/g, ".").replace(/[\s\p{Cf}]/gu, "");
       const rule = workshop.rules.content.find(([pattern]) => pattern.test(compact));
       if (rule) message = label + "：" + rule[1];
-      else if (/[\p{Cc}\p{Cf}\p{Cs}]/u.test(value.replace(/\n/g, ""))) message = label + "含有不可见字符";
+      else if (/[\p{Cc}\p{Cf}\p{Cs}]/u.test(value.replace(/\n/g, ""))) message = label + "에 보이지 않는 문자가 포함되어 있습니다";
     }
-    if (!message && workshop.quota?.remaining === 0) message = "今日上传次数已用完，请明天再来";
+    if (!message && workshop.quota?.remaining === 0) message = "오늘 업로드 가능 횟수를 모두 사용했습니다. 내일 다시 시도하세요";
     message = draft.error || message;
-    byId("wsValidation").textContent = message || "✓ 自动边界校验 · 敏感词与外链已过滤";
+    byId("wsValidation").textContent = message || "✓ 지도 경계 자동 검증 · 금칙어와 외부 링크 필터링 완료";
     byId("wsValidation").classList.toggle("error", Boolean(message));
     byId("wsPublish").disabled = Boolean(message) || !workshop.quota || workshop.publishing;
     return !byId("wsPublish").disabled;
@@ -3066,17 +3066,17 @@
     if (!draft) return;
     draft.error = "";
     workshop.quota = null;
-    byId("wsQuota").textContent = "正在读取今日额度…";
+    byId("wsQuota").textContent = "오늘 업로드 가능 횟수 확인 중…";
     byId("retryQuota").hidden = true;
     validateUpload();
     try {
       const quota = await workshopApi("quota");
       if (workshop.draft !== draft) return;
       workshop.quota = quota;
-      byId("wsQuota").textContent = "今日余 " + quota.remaining + "/" + quota.daily_limit + " 次";
+      byId("wsQuota").textContent = "오늘 남은 횟수 " + quota.remaining + "/" + quota.daily_limit + "회";
     } catch (error) {
       if (workshop.draft !== draft) return;
-      byId("wsQuota").textContent = "额度暂不可用";
+      byId("wsQuota").textContent = "업로드 가능 횟수를 확인할 수 없습니다";
       byId("retryQuota").hidden = false;
       draft.error = error.message;
     }
@@ -3094,14 +3094,14 @@
     const gps = state.gps;
     if (!gps || gps.waypoints.length < 2 || gps.preset_origin || gps.route_name.startsWith("预设·") || gps.route_id.startsWith("workshop_")) {
       setPane("routes");
-      showToast({ title: "先规划一条自己的路线", detail: "在「我的路线」点「画线」，添加至少 2 站后即可上传" });
+      showToast({ title: "먼저 내 경로를 만들어 주세요", detail: "「내 경로」에서 「경로 그리기」를 클릭하고 지점을 2개 이상 추가하면 업로드할 수 있습니다" });
       return;
     }
     const stops = gps.waypoints.map(p => ({ x: p.native_px, y: p.native_py }));
     const area = state.areaMap[gps.area_id];
     const outside = stops.findIndex(p => !insideWorkshopMap(area, p));
     workshop.draft = { source_route_id: gps.route_id, area_id: gps.area_id, stops, revision: state.profileRevision,
-      boundaryError: stops.length > 200 ? "路线最多可发布 200 站" : outside >= 0 ? "第 " + (outside + 1) + " 站超出地图边界" : "" };
+      boundaryError: stops.length > 200 ? "경로는 최대 200개 지점까지 게시할 수 있습니다" : outside >= 0 ? "" + (outside + 1) + "번 지점이 지도 경계를 벗어났습니다" : "" };
     byId("uploadForm").reset();
     byId("wsTitle").value = gps.route_name;
     try { byId("wsAuthor").value = localStorage.getItem("workshopNickname") || ""; } catch { /* Optional local storage. */ }
@@ -3124,25 +3124,25 @@
     if (!validateUpload()) return;
     const draft = workshop.draft, fields = uploadFields();
     workshop.publishing = true;
-    byId("wsPublish").textContent = "正在发布…";
+    byId("wsPublish").textContent = "게시 중…";
     validateUpload();
     try {
       await workshopApi("routes?profile_revision=" + draft.revision, "POST",
         { ...fields, source_route_id: draft.source_route_id, area_id: draft.area_id, stops: draft.stops });
       if (workshop.draft === draft) closeUpload();
-      showToast({ title: "路线已发布", detail: fields.title });
+      showToast({ title: "경로 게시 완료", detail: fields.title });
       if (workshop.pane === "workshop") readWorkshopList();
     } catch (error) {
       if (workshop.draft !== draft) return;
       draft.error = error.message;
       if (error.status === 429) {
         workshop.quota.remaining = 0;
-        byId("wsQuota").textContent = "今日余 0/" + workshop.quota.daily_limit + " 次";
+        byId("wsQuota").textContent = "오늘 남은 횟수 0/" + workshop.quota.daily_limit + "회";
       }
       byId("retryQuota").hidden = false;
     } finally {
       workshop.publishing = false;
-      byId("wsPublish").textContent = "发布上线";
+      byId("wsPublish").textContent = "게시하기";
       validateUpload();
     }
   }
@@ -3218,13 +3218,13 @@
       byId("btnGpsRename").hidden = false;
       byId("btnGpsRename").onclick = () => {
         const gps_version = state.knownGpsVersion;
-        const name = window.prompt("路线名（1–30 个字符）", state.gps.route_name);
+        const name = window.prompt("경로 이름 (1~30자)", state.gps.route_name);
         if (name !== null) return changeRoute("rename", { name, gps_version });
       };
       byId("gpsDrawStatus").querySelector("span").textContent =
-        "左键加站 · 拖动移站 · 右键删站，空白处撤回 · Alt 点连线插站 · 按住 Shift 吸附";
+        "좌클릭: 지점 추가 · 드래그: 지점 이동 · 우클릭: 지점 삭제, 빈 곳에서 되돌리기 · Alt+연결선 클릭: 지점 삽입 · Shift 누르기: 위치 맞춤";
       byId("gpsGuideBanner").querySelector("span").textContent =
-        "选好点位后点「画线」，在地图上连点加站。点「完成画线」后，切回游戏跟随小地图领航。";
+        "지점을 고른 후 「경로 그리기」를 클릭하고 지도에 경유 지점을 추가하세요. 「경로 그리기 완료」를 클릭한 후 게임으로 돌아가 미니맵 안내선을 따라가세요.";
       setInterval(() => { if (state.gpsDrawMode && !document.hidden) syncDrawing(true); }, 10000);
       document.addEventListener("visibilitychange", () => {
         if (state.gpsDrawMode) syncDrawing(!document.hidden);
@@ -3371,7 +3371,7 @@
       manualCheckBtn.onclick = async () => {
         const statusEl = document.getElementById("webCheckStatus");
         manualCheckBtn.disabled = true;
-        if (statusEl) statusEl.textContent = "正在检查新版本…";
+        if (statusEl) statusEl.textContent = "새 버전 확인 중…";
         try {
           const resp = await fetch("/api/update/check", { method: "POST", cache: "no-store" });
           const res = await resp.json();
@@ -3379,14 +3379,14 @@
           if (res.status === "available" && res.update_available) {
             openWebUpdateModal("update");
           } else if (res.status === "current") {
-            if (statusEl) statusEl.textContent = `已是最新版本 ${res.current_version || state.appVersion}`;
+            if (statusEl) statusEl.textContent = `최신 버전입니다 (${res.current_version || state.appVersion})`;
           } else if (res.status === "disabled") {
-            if (statusEl) statusEl.textContent = "已在设置中关闭更新检查";
+            if (statusEl) statusEl.textContent = "설정에서 업데이트 확인이 꺼져 있습니다";
           } else {
-            if (statusEl) statusEl.textContent = "检查失败，请稍后重试";
+            if (statusEl) statusEl.textContent = "확인 실패. 잠시 후 다시 시도하세요";
           }
         } catch {
-          if (statusEl) statusEl.textContent = "检查失败，请检查网络连接";
+          if (statusEl) statusEl.textContent = "확인 실패. 네트워크 연결을 확인하세요";
         } finally {
           manualCheckBtn.disabled = false;
         }
@@ -3429,7 +3429,7 @@
       const btn = e.currentTarget;
       btn.disabled = true;
       try { await runGpsAction("skip"); }
-      catch { showToast({ title: "跳站失败", detail: "请检查本地服务" }); }
+      catch { showToast({ title: "경유 지점 건너뛰기 실패", detail: "로컬 서비스를 확인하세요" }); }
       finally { btn.disabled = !state.gps?.active; }
     };
     const btnGpsNew = document.getElementById("btnGpsNew");

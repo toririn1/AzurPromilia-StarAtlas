@@ -53,29 +53,29 @@ from .vision_engine import DesktopGameWindowCapture
 
 # Retained public tuple of the 10 baseline filter switches for bidirectional sync suites.
 CORE = (
-    ("overlay_bigmap_enabled", "大地图点位实时投影"),
-    ("overlay_minimap_gps_enabled", "小地图领航箭头"),
-    ("minimap_lane_enabled", "星图航道"),
-    ("star_compass_enabled", "星弧罗盘"),
-    ("special_kibo_radar_enabled", "特殊奇波方向提示"),
-    ("auto_verify_kibo_puzzle", "奇波解谜 / 挑战自动核销"),
-    ("auto_verify_chest_wumi", "宝箱 / 乌咪停步核销"),
+    ("overlay_bigmap_enabled", "큰 지도 지점 실시간 표시"),
+    ("overlay_minimap_gps_enabled", "미니맵 경로 안내 화살표"),
+    ("minimap_lane_enabled", "미니맵 경로 가이드선"),
+    ("star_compass_enabled", "캐릭터 주변 방향 안내"),
+    ("special_kibo_radar_enabled", "특수 키보 방향 알림"),
+    ("auto_verify_kibo_puzzle", "키보 퍼즐 / 도전 자동 완료 체크"),
+    ("auto_verify_chest_wumi", "보물상자 / 우미 정지 시 자동 완료 체크"),
     ("auto_verify_astraxiom", "星律路过自动核销"),
-    ("hide_done", "隐藏已完成点位"),
-    ("show_routes", "内置扫图参考线"),
+    ("hide_done", "완료된 지점 숨기기"),
+    ("show_routes", "기본 탐색 경로 표시"),
 )
 
 KEYS = (
-    ("M", "开关大地图自动跟图"),
-    ("F6", "大地图画自建路线"),
-    ("F8", "大地图鼠标点选 / 筛选"),
-    ("F9", "打开网页独立星图"),
-    ("R", "回到第 1 站重跑本线"),
-    ("N", "新开一条空白自建路线"),
-    ("Tab", "切换已保存的自建路线"),
+    ("M", "큰 지도 자동 추적 켜기/끄기"),
+    ("F6", "큰 지도에서 내 경로 그리기"),
+    ("F8", "큰 지도 마우스 선택 / 필터"),
+    ("F9", "웹 지도 열기"),
+    ("R", "첫 지점부터 다시 안내"),
+    ("N", "빈 내 경로 만들기"),
+    ("Tab", "저장한 내 경로 전환"),
 )
 
-TABS = ("领航", "图层", "核销", "画面", "按键", "档案与窗口", "关于")
+TABS = ("경로 안내", "지도 레이어", "완료 체크", "화면", "단축키", "프로필 및 창", "정보")
 SIDEBAR_WIDTH = 168
 PANEL_INSET = 16
 PANEL_WIDTH = 472
@@ -151,8 +151,8 @@ class HotkeyButton(QPushButton):
 
     def _record(self, checked):
         self.setFocus()
-        self.setText("请按组合键…" if checked else getattr(self.hub.db, self.field))
-        self.hub.key_hint.setText("按 Esc 取消录制，F6、F8、F9 和地图操作键保留")
+        self.setText("조합키를 눌러 주세요…" if checked else getattr(self.hub.db, self.field))
+        self.hub.key_hint.setText("Esc로 입력을 취소할 수 있습니다. F6, F8, F9 및 지도 조작키는 예약된 키입니다.")
 
     def focusOutEvent(self, event):
         self.restore()
@@ -183,10 +183,10 @@ class HotkeyButton(QPushButton):
         keys.append(name or QKeySequence(key).toString(QKeySequence.SequenceFormat.PortableText))
         try:
             if mods & (Qt.KeyboardModifier.MetaModifier | Qt.KeyboardModifier.KeypadModifier):
-                raise ValueError("请使用主键盘和 Ctrl、Alt、Shift 修饰键")
+                raise ValueError("기본 키보드 영역의 키와 Ctrl, Alt, Shift 조합키를 사용하세요.")
             value = normalize_hotkey("+".join(keys))
             self.hub.db.update_filters(**{self.field: value})
-            self.hub.key_hint.setText(f"{value} 已生效，切回游戏即可使用")
+            self.hub.key_hint.setText(f"{value} 적용 완료. 게임 화면으로 돌아가면 사용할 수 있습니다.")
         except (ValueError, OSError) as error:
             self.hub.key_hint.setText(str(error))
         self.restore()
@@ -229,7 +229,7 @@ class LayerTile(QPushButton):
         self.setObjectName("layer_tile")
         self.setCheckable(True)
         self.setAccessibleName(title)
-        self.setToolTip(f"点击开启或隐藏「{title}」点位图层")
+        self.setToolTip(f"「{title}」 지점 레이어 표시/숨기기")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(30)
 
@@ -728,13 +728,13 @@ class ReleaseNotesDialog(QDialog):
         actions.addStretch()
         self.download_btn = None
         if mode == "update_available":
-            self.close_btn = button("稍后再说", self.reject, "dialog_secondary")
-            self.download_btn = button("前往下载", self._handle_download, "dialog_primary")
+            self.close_btn = button("나중에", self.reject, "dialog_secondary")
+            self.download_btn = button("다운로드 페이지 열기", self._handle_download, "dialog_primary")
             actions.addWidget(self.close_btn)
             actions.addWidget(self.download_btn)
             self.download_btn.setDefault(True)
         else:
-            self.close_btn = button("知道了", self.accept, "dialog_primary")
+            self.close_btn = button("확인", self.accept, "dialog_primary")
             actions.addWidget(self.close_btn)
             self.close_btn.setDefault(True)
         root.addLayout(actions)
@@ -894,13 +894,13 @@ class ControlHubWindow(QWidget):
         bar.setFixedHeight(30)
         top = box(bar, True, (14, 0, 6, 0), 8)
         top.addStretch()
-        self.pin_btn = button("置顶", self.toggle_pin, "pin")
+        self.pin_btn = button("항상 위", self.toggle_pin, "pin")
         self.pin_btn.setCheckable(True)
-        self.pin_btn.setToolTip("保持领航台窗口置顶（配合无边框窗口可随时在游戏上方操作）")
+        self.pin_btn.setToolTip("StarAtlas 제어판을 항상 위에 표시합니다(테두리 없는 창 모드에서 게임 화면 위로 조작 가능).")
         self.pin_btn.setFixedHeight(22)
         top.addWidget(self.pin_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         if not self.compat_ui:
-            for glyph, name, action in (("−", "最小化", self.showMinimized), ("×", "关闭", self.close)):
+            for glyph, name, action in (("−", "최소화", self.showMinimized), ("×", "닫기", self.close)):
                 control = button(glyph, action, "chrome")
                 control.setAccessibleName(name)
                 control.setToolTip(name)
@@ -933,8 +933,8 @@ class ControlHubWindow(QWidget):
         brand_lbl.setWordWrap(True)
         brand.addWidget(brand_lbl, 1)
         side.addLayout(brand)
-        self.sidebar_ver_btn = button(f"{meta.APP_VERSION} · 更新日志", self.show_release_notes, "ver_pill")
-        self.sidebar_ver_btn.setToolTip("点击查看离线版本更新记录")
+        self.sidebar_ver_btn = button(f"{meta.APP_VERSION} · 업데이트 기록", self.show_release_notes, "ver_pill")
+        self.sidebar_ver_btn.setToolTip("내장된 버전별 업데이트 기록 보기")
         self.sidebar_ver_btn.setFixedHeight(22)
         side.addWidget(self.sidebar_ver_btn)
         side.addSpacing(8)
@@ -951,11 +951,11 @@ class ControlHubWindow(QWidget):
                 side.addSpacing(12)
 
         side.addStretch()
-        open_atlas = button("打开独立星图", lambda: QDesktopServices.openUrl(self.web_url), "primary")
-        open_atlas.setToolTip("在浏览器打开高清大地图，支持自由缩放、单选预设分段和精细画 GPS 路线（F9）")
+        open_atlas = button("웹 지도 열기", lambda: QDesktopServices.openUrl(self.web_url), "primary")
+        open_atlas.setToolTip("브라우저에서 고해상도 지도를 엽니다. 자유롭게 확대·축소하고 기본 경로 구간을 선택하거나 GPS 경로를 직접 그릴 수 있습니다(F9).")
         side.addWidget(open_atlas)
-        open_workshop = button("路线创意工坊 ↗", lambda: QDesktopServices.openUrl(self.workshop_url), "workshop")
-        open_workshop.setToolTip("直达在线路线创意工坊，浏览热门社区扫图路线或上传分享自己的手绘路线")
+        open_workshop = button("공유 경로 창작마당 ↗", lambda: QDesktopServices.openUrl(self.workshop_url), "workshop")
+        open_workshop.setToolTip("온라인 창작마당에서 인기 탐색 경로를 살펴보거나 직접 그린 경로를 업로드해 공유할 수 있습니다.")
         side.addWidget(open_workshop)
         body.addWidget(sidebar)
 
@@ -975,12 +975,12 @@ class ControlHubWindow(QWidget):
         self.signal = self.heading  # Unified compact status readout
         status_row.addWidget(self.badge)
         status_row.addWidget(self.heading, 1)
-        self.update_chip = button("发现新版", self.open_update, "release")
+        self.update_chip = button("새 버전 알림", self.open_update, "release")
         self.update_chip.setFixedHeight(24)
         self.update_chip.hide()
         status_row.addWidget(self.update_chip)
-        status_row.addWidget(label("悬浮层", "quiet"))
-        status_row.addWidget(self.make_switch("overlay_enabled", "一键暂停或恢复大地图与小地图悬浮层", True))
+        status_row.addWidget(label("오버레이", "quiet"))
+        status_row.addWidget(self.make_switch("overlay_enabled", "큰 지도와 미니맵 오버레이를 한 번에 일시정지하거나 다시 켭니다.", True))
         status_outer.addWidget(status_pane)
         status_outer.addStretch()
         main.addWidget(status_frame)
@@ -992,10 +992,10 @@ class ControlHubWindow(QWidget):
         banner_outer = box(self.update_banner, horizontal=True, margins=(PANEL_INSET, 0, 12, 0), spacing=8)
         self.banner_title = label("", "banner_title")
         self.banner_summary = label("", "banner_summary")
-        self.banner_cta = button("查看更新与下载 →", self.open_update, "banner_cta")
+        self.banner_cta = button("업데이트 내용 및 다운로드 →", self.open_update, "banner_cta")
         self.banner_cta.setFixedHeight(22)
         self.banner_dismiss_btn = button("×", self.update_banner.hide, "banner_close")
-        self.banner_dismiss_btn.setToolTip("暂时收起横幅（右上角发现新版按钮仍保留）")
+        self.banner_dismiss_btn.setToolTip("알림 배너를 숨깁니다(오른쪽 위 새 버전 버튼은 유지됩니다).")
         self.banner_dismiss_btn.setFixedSize(22, 22)
         banner_outer.addWidget(self.banner_title)
         banner_outer.addWidget(self.banner_summary, 1)
@@ -1008,7 +1008,7 @@ class ControlHubWindow(QWidget):
         main.addWidget(rule())
 
         foot = box(horizontal=True, margins=(14, 0, 14, 0))
-        foot.addWidget(label(f"作者：{meta.AUTHOR_NAME}  ·  免费开源严禁倒卖", "gold"))
+        foot.addWidget(label(f"제작자: {meta.AUTHOR_NAME}  ·  무료 오픈소스 · 재판매 금지", "gold"))
         foot.addStretch()
         foot.addWidget(label(meta.DATA_SOURCE_SUMMARY, "quiet"))
         footer = QWidget()
@@ -1046,21 +1046,21 @@ class ControlHubWindow(QWidget):
                     self.tray = QSystemTrayIcon(self.windowIcon(), self)
                     self.tray.setToolTip(meta.APP_NAME)
                     self.tray_menu = QMenu(self)
-                    self.tray_update_action = self.tray_menu.addAction("★ 发现新版本", self._open_update_from_tray)
+                    self.tray_update_action = self.tray_menu.addAction("★ 새 버전 출시", self._open_update_from_tray)
                     self.tray_update_action.setVisible(False)
                     self.tray_update_sep = self.tray_menu.addSeparator()
                     self.tray_update_sep.setVisible(False)
-                    self.tray_menu.addAction("显示主控台", self.restore)
-                    self.tray_menu.addAction("打开独立星图", lambda: QDesktopServices.openUrl(self.web_url))
-                    self.tray_menu.addAction("路线创意工坊", lambda: QDesktopServices.openUrl(self.workshop_url))
+                    self.tray_menu.addAction("제어판 표시", self.restore)
+                    self.tray_menu.addAction("웹 지도 열기", lambda: QDesktopServices.openUrl(self.web_url))
+                    self.tray_menu.addAction("공유 경로 창작마당", lambda: QDesktopServices.openUrl(self.workshop_url))
                     self.tray_menu.addSeparator()
-                    self.tray_menu.addAction("导出诊断日志", self.export_logs)
-                    self.tray_menu.addAction("打开日志目录", self.open_logs)
+                    self.tray_menu.addAction("진단 로그 내보내기", self.export_logs)
+                    self.tray_menu.addAction("로그 폴더 열기", self.open_logs)
                     if self.compat_ui and self._on_restore_normal_ui is not None:
                         self.tray_menu.addSeparator()
-                        self.tray_menu.addAction("恢复默认界面渲染（下次生效）", self._restore_normal_ui_mode)
+                        self.tray_menu.addAction("기본 UI 렌더링 복원(다음 실행부터)", self._restore_normal_ui_mode)
                     self.tray_menu.addSeparator()
-                    self.tray_menu.addAction("退出领航台", QApplication.instance().quit)
+                    self.tray_menu.addAction("StarAtlas 종료", QApplication.instance().quit)
                     self.tray.setContextMenu(self.tray_menu)
                     self.tray.activated.connect(
                         lambda reason: self.restore()
@@ -1082,7 +1082,7 @@ class ControlHubWindow(QWidget):
     def _restore_normal_ui_mode(self):
         if self._on_restore_normal_ui is not None:
             self._on_restore_normal_ui()
-            QMessageBox.information(self, meta.APP_NAME, "已重置界面兼容标记，下次重启领航台时将恢复默认界面渲染。")
+            QMessageBox.information(self, meta.APP_NAME, "UI 호환성 설정을 초기화했습니다. 다음 StarAtlas 실행 시 기본 렌더링 방식으로 돌아갑니다.")
 
     @property
     def hotkeys(self):
@@ -1116,7 +1116,7 @@ class ControlHubWindow(QWidget):
 
     def toggle_pin(self):
         pinned = self.pin_btn.isChecked()
-        self.pin_btn.setText("已置顶" if pinned else "置顶")
+        self.pin_btn.setText("항상 위 켜짐" if pinned else "항상 위")
         hwnd = int(self.winId())
         insert_after = -1 if pinned else -2
         ctypes.windll.user32.SetWindowPos(hwnd, insert_after, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
@@ -1226,9 +1226,9 @@ class ControlHubWindow(QWidget):
     def navigation_page(self):
         page, col = self.panel(spacing=5)
 
-        self.preset_area = combo("选择领航区域")
+        self.preset_area = combo("안내 지역 선택")
         self.preset_area.setFixedWidth(136)
-        col.addLayout(self.page_header("领航", "选一条路线，跟着小地图箭头出发", (self.preset_area,)))
+        col.addLayout(self.page_header("경로 안내", "경로를 선택하고 미니맵 화살표를 따라가세요", (self.preset_area,)))
 
         self.preset_pages = QStackedWidget()
         self.preset_buttons = {}
@@ -1253,11 +1253,11 @@ class ControlHubWindow(QWidget):
                 for i, stroke in enumerate(strokes):
                     text = str(stroke["label"] or i + 1)
                     if daily:
-                        text = f"每日宝箱候选  ·  {len(stroke['points_native'])} 站（04:00 随机刷新）     出发 →"
+                        text = f"일일 보물상자 후보  ·  {len(stroke['points_native'])}개 지점(중국 시각 04:00 무작위 갱신)     안내 시작 →"
                     elif len(strokes) == 1:
                         text = title
                     elif len(strokes) <= 3:
-                        text = f"{text} 号线"
+                        text = f"{text}번 경로"
                     key = (aid, index, i)
                     btn = button(text, partial(self.activate_preset, key), "daily" if daily else "segment")
                     btn.setToolTip(f"{route['name']} · {stroke['label']}")
@@ -1273,10 +1273,10 @@ class ControlHubWindow(QWidget):
 
         # Active route & Self-built routes unified control block
         now_head = box(horizontal=True, spacing=8)
-        now_head.addWidget(label("当前领航与自建路线", "section"))
+        now_head.addWidget(label("현재 안내 및 내 경로", "section"))
         now_head.addStretch()
         web_draw_btn = button(
-            "网页精细画线 ↗",
+            "웹 지도에서 경로 편집 ↗",
             lambda: QDesktopServices.openUrl(self.web_url.resolved(QUrl("?guide=gps"))),
             "ghost_link",
         )
@@ -1289,7 +1289,7 @@ class ControlHubWindow(QWidget):
         self.current_route.setTextFormat(Qt.TextFormat.PlainText)
         current.addWidget(self.current_route, 1)
         if is_enabled("route_segments"):
-            self.segment_select = combo("切换路线分段")
+            self.segment_select = combo("경로 구간 전환")
             self.segment_select.setFixedWidth(138)
             self.segment_select.activated[int].connect(self.select_segment)
             self.segment_select.hide()
@@ -1297,49 +1297,49 @@ class ControlHubWindow(QWidget):
         col.addLayout(current)
 
         picker_line = box(horizontal=True, spacing=8)
-        picker_line.addWidget(label("自建路线", "quiet"))
-        self.route_select = combo("切换自建路线")
+        picker_line.addWidget(label("내 경로", "quiet"))
+        self.route_select = combo("내 경로 전환")
         self.route_select.activated[int].connect(self.switch_route)
         picker_line.addWidget(self.route_select, 1)
         col.addLayout(picker_line)
 
         actions = box(horizontal=True, spacing=5)
-        self.skip = button("跳过本站", lambda: self.route_action(skip_with_toast, self.gps, self.engine))
-        self.restart = button("重跑本线", partial(self.route_action, self.gps.restart_route))
+        self.skip = button("현재 경유 지점 건너뛰기", lambda: self.route_action(skip_with_toast, self.gps, self.engine))
+        self.restart = button("현재 경로 처음부터 안내", partial(self.route_action, self.gps.restart_route))
         self.replay = self.restart
         for b in (self.skip, self.restart):
             b.setFixedHeight(28)
             actions.addWidget(b)
         if is_enabled("route_reverse"):
             from .modules.route_reverse import reverse_route_state
-            self.reverse_btn = button("反向", partial(self.route_action, reverse_route_state, self.gps))
-            self.reverse_btn.setToolTip("颠倒整条路线，从新的第 1 站领航")
+            self.reverse_btn = button("역방향", partial(self.route_action, reverse_route_state, self.gps))
+            self.reverse_btn.setToolTip("전체 경로의 순서를 뒤집고 새 첫 지점부터 안내합니다.")
             self.reverse_btn.setFixedHeight(28)
             actions.addWidget(self.reverse_btn)
         if is_enabled("route_editing"):
-            self.rename_btn = button("改名", self.rename_route)
+            self.rename_btn = button("이름 변경", self.rename_route)
             self.rename_btn.setFixedHeight(28)
             actions.addWidget(self.rename_btn)
-        self.new_route_btn = button("新开路线", partial(self.route_action, self.gps.start_new_route))
+        self.new_route_btn = button("새 경로", partial(self.route_action, self.gps.start_new_route))
         self.new_route_btn.setFixedHeight(28)
         actions.addWidget(self.new_route_btn)
         actions.addStretch()
-        self.delete = button("删除本线", self.confirm_delete, "danger_btn")
+        self.delete = button("현재 경로 삭제", self.confirm_delete, "danger_btn")
         self.delete.setFixedHeight(28)
         actions.addWidget(self.delete)
         col.addLayout(actions)
 
         if is_enabled("free_follow_compass"):
             follow_row = box(horizontal=True, spacing=6)
-            follow_row.addWidget(label("跟跑判定", "row_name"))
+            follow_row.addWidget(label("경유 지점 도달 판정", "row_name"))
             self.follow_detail = label("", "quiet")
             follow_row.addWidget(self.follow_detail)
             follow_row.addStretch()
             self.follow_buttons = {}
             descriptions = (
-                ("strict", "精准", "精准踩点 · 10.5 m"),
-                ("relaxed", "宽松", "宽松过站 · 32 m"),
-                ("free", "自由", "自由浏览 · 常驻整条线"),
+                ("strict", "정밀", "정밀 도달 · 10.5 m"),
+                ("relaxed", "여유", "여유 도달 · 32 m"),
+                ("free", "자유", "자유 탐색 · 전체 경로 계속 표시"),
             )
             for mode, title, detail in descriptions:
                 btn = button(title, partial(self.set_option, "gps_follow_mode", mode), "segment")
@@ -1361,12 +1361,12 @@ class ControlHubWindow(QWidget):
         page, col = self.panel(spacing=6)
 
         btn_core = button(
-            "核心探索",
+            "주요 탐색",
             partial(self.set_option, "active_groups", [g["id"] for g in FILTER_GROUPS if g["default_on"]]),
             "ghost_link",
         )
         btn_all = button(
-            "全开",
+            "모두 켜기",
             partial(
                 self.set_option,
                 "active_groups",
@@ -1375,7 +1375,7 @@ class ControlHubWindow(QWidget):
             "ghost_link",
         )
         btn_none = button(
-            "全关",
+            "모두 끄기",
             lambda: self.route_action(
                 self.db.update_filters, active_groups=[], selected_kibo_species=[], selected_collect_items=[]
             ),
@@ -1383,11 +1383,11 @@ class ControlHubWindow(QWidget):
         )
         for b in (btn_core, btn_all, btn_none):
             b.setFixedHeight(24)
-        col.addLayout(self.page_header("图层", "含任务节点与可刷新点", (btn_core, btn_all, btn_none)))
+        col.addLayout(self.page_header("지도 레이어", "퀘스트 지점과 갱신 가능한 지점 포함", (btn_core, btn_all, btn_none)))
 
         areas = box(horizontal=True, spacing=5)
         for aid in (None, *self.db.pois_by_area):
-            name = self.db.areas[aid].name if aid is not None else "全图三区"
+            name = self.db.areas[aid].name if aid is not None else "전체 3개 지역"
             chip = button(name, partial(self.select_stats_area, aid), "area")
             chip.setCheckable(True)
             chip.setAutoExclusive(True)
@@ -1435,34 +1435,34 @@ class ControlHubWindow(QWidget):
             icon_lbl.setPixmap(asset)
             row.addWidget(icon_lbl)
             if key == "capturable_kibo":
-                row.addWidget(label("按物种显示奇波", "row_name"))
+                row.addWidget(label("키보 종류별 표시", "row_name"))
                 row.addStretch()
-                self.kibo_status = label("未选", "quiet")
-                self.kibo_reset = button("清空", partial(self.set_option, "selected_kibo_species", []))
-                self.kibo_reset.setAccessibleName("重置奇波物种筛选")
+                self.kibo_status = label("선택 안 함", "quiet")
+                self.kibo_reset = button("선택 해제", partial(self.set_option, "selected_kibo_species", []))
+                self.kibo_reset.setAccessibleName("키보 종류 필터 초기화")
                 self.kibo_reset.setFixedHeight(23)
-                self.kibo_pick = button("去星图挑选 ↗", lambda: QDesktopServices.openUrl(self.web_url), "ghost_link")
+                self.kibo_pick = button("웹 지도에서 선택 ↗", lambda: QDesktopServices.openUrl(self.web_url), "ghost_link")
                 self.kibo_pick.setFixedHeight(23)
                 row.addWidget(self.kibo_status)
                 row.addWidget(self.kibo_reset)
                 row.addWidget(self.kibo_pick)
             else:
-                row.addWidget(label("按种类显示采集物", "row_name"))
+                row.addWidget(label("채집물 종류별 표시", "row_name"))
                 row.addStretch()
-                self.collect_status = label("未选", "quiet")
+                self.collect_status = label("선택 안 함", "quiet")
                 self.collect_mode_btn = button(
-                    "单个",
+                    "개별",
                     lambda: self.set_option(
                         "collect_display_mode",
                         "zones" if self.db.collect_display_mode != "zones" else "points",
                     ),
                 )
-                self.collect_mode_btn.setAccessibleName("切换采集物单个或片区显示")
+                self.collect_mode_btn.setAccessibleName("채집물 표시를 개별 지점 또는 밀집 구역으로 전환")
                 self.collect_mode_btn.setFixedHeight(23)
-                self.collect_reset = button("清空", partial(self.set_option, "selected_collect_items", []))
-                self.collect_reset.setAccessibleName("重置采集物种类筛选")
+                self.collect_reset = button("선택 해제", partial(self.set_option, "selected_collect_items", []))
+                self.collect_reset.setAccessibleName("채집물 종류 필터 초기화")
                 self.collect_reset.setFixedHeight(23)
-                self.collect_pick = button("去星图挑选 ↗", lambda: QDesktopServices.openUrl(self.web_url), "ghost_link")
+                self.collect_pick = button("웹 지도에서 선택 ↗", lambda: QDesktopServices.openUrl(self.web_url), "ghost_link")
                 self.collect_pick.setFixedHeight(23)
                 row.addWidget(self.collect_status)
                 row.addWidget(self.collect_mode_btn)
@@ -1470,7 +1470,7 @@ class ControlHubWindow(QWidget):
                 row.addWidget(self.collect_pick)
             col.addWidget(p_wrap)
 
-        col.addWidget(self.switch_row("hide_done", "隐藏已完成点位", "已核销的点位不再标在地图上"))
+        col.addWidget(self.switch_row("hide_done", "완료된 지점 숨기기", "완료 체크한 지점은 지도에 표시하지 않습니다."))
         col.addStretch()
         return page
 
@@ -1479,27 +1479,27 @@ class ControlHubWindow(QWidget):
     # =========================================================================
     def verify_page(self):
         page, col = self.panel(spacing=8)
-        col.addLayout(self.page_header("核销", "自动识别完成状态与存档进度管理"))
+        col.addLayout(self.page_header("완료 체크", "완료 상태 자동 인식 및 로컬 진행 기록 관리"))
 
-        col.addWidget(label("自动核销规则", "section"))
-        col.addWidget(self.switch_row("auto_verify_kibo_puzzle", "奇波解谜 / 挑战自动核销", "完成后离开附近自动标记"))
-        col.addWidget(self.switch_row("auto_verify_chest_wumi", "宝箱 / 乌咪停步核销", "贴近驻足开启后自动标记"))
-        col.addWidget(self.switch_row("auto_verify_astraxiom", "星律路过自动核销", "贴近路过无反应即记为已收"))
+        col.addWidget(label("자동 완료 체크 규칙", "section"))
+        col.addWidget(self.switch_row("auto_verify_kibo_puzzle", "키보 퍼즐 / 도전 자동 완료 체크", "완료 후 해당 지점 주변을 벗어나면 자동으로 체크합니다."))
+        col.addWidget(self.switch_row("auto_verify_chest_wumi", "보물상자 / 우미 정지 시 자동 완료 체크", "지점 가까이에서 잠시 멈춘 뒤 상호작용이 끝났다고 인식하면 자동으로 체크합니다."))
+        col.addWidget(self.switch_row("auto_verify_astraxiom", "星律路过自动核销", "가까이 지나갈 때 별도 반응이 없으면 수집 완료로 체크합니다."))
 
         col.addSpacing(6)
-        col.addWidget(label("核销记录与进度重置", "section"))
+        col.addWidget(label("완료 체크 기록 및 진행 초기화", "section"))
         progress = box(horizontal=True, spacing=8)
-        self.undo = button("撤销最近核销", self.undo_auto)
-        self.reset_daily = button("重置每日宝箱", self.confirm_reset_daily)
-        self.reset_all_btn = button("重置全部进度", self.confirm_reset_progress, "danger_btn")
+        self.undo = button("최근 완료 체크 취소", self.undo_auto)
+        self.reset_daily = button("일일 보물상자 기록 초기화", self.confirm_reset_daily)
+        self.reset_all_btn = button("모든 지도 진행 기록 초기화", self.confirm_reset_progress, "danger_btn")
         for b in (self.undo, self.reset_daily, self.reset_all_btn):
             b.setFixedHeight(30)
             progress.addWidget(b, 1)
         col.addLayout(progress)
 
         tip = label(
-            "说明：自动或快捷键核销仅针对已开启图层的未完成点位；撤销后离开该点前不会重复自动核销。\n"
-            "每日宝箱候选池会在每天北京时间 04:00 自动清空；重置进度不会删除自建路线与开关设置。",
+            "안내: 자동 또는 단축키 완료 체크는 켜진 레이어의 미완료 지점에만 적용됩니다. 체크를 취소하면 해당 지점을 벗어나기 전에는 다시 자동 체크하지 않습니다.\n"
+            "도구의 일일 보물상자 후보 기록은 매일 중국 표준시 04:00(한국 시각 05:00)에 자동으로 비워집니다. 진행 기록을 초기화해도 내 경로와 기능 설정은 유지됩니다.",
             "quiet",
         )
         tip.setWordWrap(True)
@@ -1512,17 +1512,17 @@ class ControlHubWindow(QWidget):
     # =========================================================================
     def display_page(self):
         page, col = self.panel(spacing=3)
-        col.addLayout(self.page_header("画面", "控制游戏屏幕上的悬浮提示与引导图层"))
+        col.addLayout(self.page_header("화면", "게임 화면에 표시할 오버레이 알림과 길 안내 레이어를 설정합니다."))
 
         # Group 1: 地图显示
-        col.addWidget(label("地图显示", "section"))
-        col.addWidget(self.switch_row("overlay_bigmap_enabled", "大地图点位实时投影", "按 M 开图时标出筛选点位"))
-        col.addWidget(self.switch_row("overlay_minimap_gps_enabled", "小地图领航箭头", "左上角小地图箭头引导下一站"))
+        col.addWidget(label("지도 표시", "section"))
+        col.addWidget(self.switch_row("overlay_bigmap_enabled", "큰 지도 지점 실시간 표시", "M 키로 큰 지도를 열면 선택한 필터의 지점을 표시합니다."))
+        col.addWidget(self.switch_row("overlay_minimap_gps_enabled", "미니맵 경로 안내 화살표", "왼쪽 위 미니맵의 화살표로 다음 경유 지점을 안내합니다."))
 
         self.lane_opacity_slider = slider = QSlider(Qt.Orientation.Horizontal)
         slider.setObjectName("minimap_lane_opacity")
-        slider.setAccessibleName("航道透明度")
-        slider.setToolTip("航道虚线透明度（15%～100%）")
+        slider.setAccessibleName("경로 점선 투명도")
+        slider.setToolTip("경로 점선의 투명도(15%~100%)")
         slider.setRange(15, 100)
         slider.setPageStep(5)
         slider.setFixedSize(96, 16)
@@ -1535,17 +1535,17 @@ class ControlHubWindow(QWidget):
         col.addWidget(
             self.switch_row(
                 "minimap_lane_enabled",
-                "星图航道",
-                "小地图平行虚线",
+                "미니맵 경로 가이드선",
+                "미니맵에 평행한 경로 점선 표시",
                 extra_widgets=(slider, self.lane_opacity_value),
             )
         )
-        col.addWidget(self.switch_row("show_routes", "内置扫图参考线", "大地图绘出内置参考路线"))
+        col.addWidget(self.switch_row("show_routes", "기본 탐색 경로 표시", "큰 지도에 기본 탐색 경로를 표시합니다."))
 
         # Group 2: 周身引导
         col.addSpacing(3)
-        col.addWidget(label("周身引导", "section"))
-        col.addWidget(self.switch_row("star_compass_enabled", "星弧罗盘", "角色身旁的方向引导圆环"))
+        col.addWidget(label("캐릭터 주변 안내", "section"))
+        col.addWidget(self.switch_row("star_compass_enabled", "캐릭터 주변 방향 안내", "캐릭터 주변에 방향 안내 고리를 표시합니다."))
 
         if is_enabled("free_follow_compass"):
             self.compass_sliders = {}
@@ -1553,13 +1553,13 @@ class ControlHubWindow(QWidget):
             sub_wrap.setFixedHeight(26)
             sub_row = box(sub_wrap, horizontal=True, margins=(20, 0, 6, 0), spacing=10)
             for key, title, lo, hi, suffix in (
-                ("star_compass_radius_scale", "大小", 70, 145, "%"),
-                ("star_compass_offset_y", "高低", -140, 140, " px"),
+                ("star_compass_radius_scale", "크기", 70, 145, "%"),
+                ("star_compass_offset_y", "높이", -140, 140, " px"),
             ):
                 sub_row.addWidget(label(title, "quiet"))
                 s = QSlider(Qt.Orientation.Horizontal)
                 s.setObjectName(key)
-                s.setAccessibleName(f"罗盘{title}")
+                s.setAccessibleName(f"나침반 {title}")
                 s.setRange(lo, hi)
                 s.setTracking(False)
                 s.setFixedHeight(16)
@@ -1577,21 +1577,21 @@ class ControlHubWindow(QWidget):
                 sub_row.addWidget(val)
             col.addWidget(sub_wrap)
 
-        kibo_row = self.switch_row("special_kibo_radar_enabled", "特殊奇波方向提示", "显示奇波方位与距离并轻声提醒")
-        self.switches["special_kibo_radar_enabled"].setToolTip("定位稳定后显示奇波方向与距离，首次发现时轻声提醒")
+        kibo_row = self.switch_row("special_kibo_radar_enabled", "특수 키보 방향 알림", "특수 키보의 방향과 거리를 표시하고 작은 알림음을 재생합니다.")
+        self.switches["special_kibo_radar_enabled"].setToolTip("위치 인식이 안정되면 키보의 방향과 거리를 표시하고 최초 감지 시 작은 알림음을 재생합니다.")
         col.addWidget(kibo_row)
 
         if is_enabled("free_follow_compass"):
-            col.addWidget(self.switch_row("kibo_center_alert_enabled", "特殊奇波居中提醒", "首次发现时屏幕上方柔和提示"))
+            col.addWidget(self.switch_row("kibo_center_alert_enabled", "특수 키보 화면 중앙 알림", "최초 감지 시 화면 상단에 알림을 표시합니다."))
 
         # Group 3: 跑图辅助 (Auto-hides completely if both optional modules are unplugged)
         has_sweep = is_enabled("sweep_footprint")
         has_quiet = is_enabled("quiet_hud")
         if has_sweep or has_quiet:
             col.addSpacing(3)
-            col.addWidget(label("跑图辅助", "section"))
+            col.addWidget(label("탐색 보조", "section"))
             if has_sweep:
-                self.sweep_radius = combo("扫图覆盖半径")
+                self.sweep_radius = combo("탐색 반경")
                 self.sweep_radius.setObjectName("sweep_footprint_radius_m")
                 self.sweep_radius.setFixedSize(76, 24)
                 for radius in (50, 100):
@@ -1599,19 +1599,19 @@ class ControlHubWindow(QWidget):
                 self.sweep_radius.activated[int].connect(
                     lambda i: self.set_option("sweep_footprint_radius_m", self.sweep_radius.itemData(i))
                 )
-                self.clear_sweep = button("清空足迹", self._clear_sweep, "ghost_link")
+                self.clear_sweep = button("이동 기록 초기화", self._clear_sweep, "ghost_link")
                 self.clear_sweep.setFixedHeight(24)
-                self.clear_sweep.setToolTip("清空当前账号本趟所有区域的足迹与回溯标")
+                self.clear_sweep.setToolTip("현재 로컬 프로필의 이번 탐색에서 기록한 모든 지역의 이동 기록과 복귀 표시를 지웁니다.")
                 col.addWidget(
                     self.switch_row(
                         "sweep_footprint_enabled",
-                        "扫图足迹覆盖层",
-                        "走过的区域自动涂色",
+                        "탐색 이동 기록 표시",
+                        "지나간 지역을 자동으로 색칠합니다.",
                         extra_widgets=(self.sweep_radius, self.clear_sweep),
                     )
                 )
             if has_quiet:
-                col.addWidget(self.switch_row("quiet_hud_enabled", "静默纯净", "隐藏屏幕顶部边缘状态提示条"))
+                col.addWidget(self.switch_row("quiet_hud_enabled", "간결한 HUD", "화면 위쪽 가장자리의 상태 표시줄을 숨깁니다."))
 
         col.addStretch()
         return page
@@ -1621,18 +1621,18 @@ class ControlHubWindow(QWidget):
     # =========================================================================
     def hotkey_page(self):
         page, col = self.panel(spacing=6)
-        self.reset_keys = button("恢复默认", self.restore_keys)
+        self.reset_keys = button("기본값 복원", self.restore_keys)
         self.reset_keys.setFixedHeight(26)
-        col.addLayout(self.page_header("按键", "游戏前台快捷键", (self.reset_keys,)))
+        col.addLayout(self.page_header("단축키", "게임 창 활성 상태에서 사용하는 단축키", (self.reset_keys,)))
 
-        self.key_hint = label("点击右侧按键开始录制，切回游戏立即生效", "quiet")
+        self.key_hint = label("오른쪽 버튼을 눌러 키 입력을 등록하세요. 게임 화면으로 돌아가면 즉시 적용됩니다.", "quiet")
         self.key_hint.setWordWrap(True)
         col.addWidget(self.key_hint)
 
         self.key_buttons = {}
         for field, title in zip(
             DEFAULT_HOTKEYS,
-            ("核销附近 30 米内最近点位", "撤销最近自动或快捷键核销", "跳过当前领航站点"),
+            ("30m 이내의 가장 가까운 지점 완료 체크", "최근 자동 또는 단축키 완료 체크 취소", "현재 안내 중인 경유 지점 건너뛰기"),
         ):
             row_w = QWidget()
             row_w.setObjectName("flat_row")
@@ -1646,7 +1646,7 @@ class ControlHubWindow(QWidget):
             col.addWidget(row_w)
 
         col.addSpacing(4)
-        col.addWidget(label("固定操作键位", "section"))
+        col.addWidget(label("고정 조작키", "section"))
         kgrid = QGridLayout()
         kgrid.setContentsMargins(6, 0, 6, 0)
         kgrid.setHorizontalSpacing(14)
@@ -1660,10 +1660,10 @@ class ControlHubWindow(QWidget):
         col.addLayout(kgrid)
 
         col.addSpacing(4)
-        col.addWidget(label("快速上手提示", "section"))
+        col.addWidget(label("빠른 사용 안내", "section"))
         guide = label(
-            "• 网页独立星图画线更清晰：按 F9 打开星图，可按类型筛选点位、单选一条扫图分段或点击「画线」连点加站，切回游戏后小地图用箭头实时领航。\n"
-            "• 游戏内交互：按 M 开大地图后，F6 可直接左键加站 / 右键撤回；F8 切换鼠标点选与图层胶囊，关图自动恢复穿透。",
+            "• 웹 지도에서 경로 그리기: F9로 웹 지도를 열고 지점 종류를 필터링하거나 탐색 경로 구간을 선택하세요. 「경로 그리기」를 눌러 지점을 차례대로 추가할 수도 있습니다. 게임 화면으로 돌아가면 미니맵 화살표가 실시간으로 길을 안내합니다.\n"
+            "• 게임 화면의 오버레이 조작: M으로 큰 지도를 연 후 F6을 누르면 왼쪽 클릭으로 지점을 추가하고 오른쪽 클릭으로 되돌릴 수 있습니다. F8은 마우스 선택 모드와 레이어 조작 항목을 전환합니다. 지도를 닫으면 클릭 통과 모드로 돌아갑니다.",
             "quiet",
         )
         guide.setWordWrap(True)
@@ -1676,48 +1676,48 @@ class ControlHubWindow(QWidget):
     # =========================================================================
     def profile_page(self):
         page, col = self.panel(spacing=7)
-        col.addLayout(self.page_header("档案与窗口", "多账号独立存档与目标游戏窗口绑定"))
+        col.addLayout(self.page_header("프로필 및 창", "로컬 프로필별 기록 관리 및 대상 게임 창 선택"))
 
-        col.addWidget(label("账号档案", "section"))
-        self.profile_select = combo("切换账号")
+        col.addWidget(label("로컬 프로필", "section"))
+        self.profile_select = combo("프로필 전환")
         self.profile_select.activated[int].connect(
             lambda idx: self.route_action(self.db.switch_profile, self.profile_select.itemData(idx))
         )
         col.addWidget(self.profile_select)
 
         manage = box(horizontal=True, spacing=6)
-        self.create_account = button("新建", partial(self.edit_profile, False))
-        self.rename_account = button("重命名", partial(self.edit_profile, True))
-        self.delete_account = button("删除账号", self.delete_profile, "danger_btn")
-        self.export_account = button("导出当前档案", self.export_profile)
-        self.import_account = button("导入档案…", self.import_profile)
+        self.create_account = button("새로 만들기", partial(self.edit_profile, False))
+        self.rename_account = button("이름 변경", partial(self.edit_profile, True))
+        self.delete_account = button("로컬 프로필 삭제", self.delete_profile, "danger_btn")
+        self.export_account = button("현재 프로필 내보내기", self.export_profile)
+        self.import_account = button("프로필 가져오기…", self.import_profile)
         for b in (self.create_account, self.rename_account, self.export_account, self.import_account, self.delete_account):
             b.setFixedHeight(28)
             manage.addWidget(b)
         col.addLayout(manage)
 
-        self.profile_hint = label("各账号独立保存点位进度和设置。自建路线由本机账号共用。", "quiet")
+        self.profile_hint = label("지점 진행 기록과 설정은 프로필별로 저장됩니다. 내 경로는 이 PC의 프로필들이 공통으로 사용합니다.", "quiet")
         self.profile_hint.setWordWrap(True)
         col.addWidget(self.profile_hint)
 
         col.addSpacing(6)
-        col.addWidget(label("目标窗口（本机客户端 / 云游戏 / 远程桌面）", "section"))
+        col.addWidget(label("대상 창(로컬 클라이언트 / 클라우드 게임 / 원격 데스크톱)", "section"))
         modes = box(horizontal=True, spacing=6)
-        self.capture_mode = combo("窗口绑定模式")
-        self.capture_mode.addItem("原生客户端 · 自动识别", "auto")
-        self.capture_mode.addItem("云游戏 / 远程桌面 · 手动选择", "manual")
+        self.capture_mode = combo("대상 창 선택 방식")
+        self.capture_mode.addItem("로컬 클라이언트 · 자동 인식", "auto")
+        self.capture_mode.addItem("클라우드 게임 / 원격 데스크톱 · 수동 선택", "manual")
         self.capture_mode.activated[int].connect(self.select_mode)
-        self.refresh_windows = button("刷新窗口", self.enumerate_windows)
+        self.refresh_windows = button("창 목록 새로 고침", self.enumerate_windows)
         self.refresh_windows.setFixedHeight(28)
-        self.pick_fg_btn = button("3秒锁定前台", self.start_pick_foreground)
+        self.pick_fg_btn = button("3초 뒤 현재 활성 창 지정", self.start_pick_foreground)
         self.pick_fg_btn.setFixedHeight(28)
-        self.pick_fg_btn.setToolTip("全屏远程桌面/云游戏切出会自动缩下去时，点此按钮后立刻切回全屏画面，3 秒后自动锁定。")
+        self.pick_fg_btn.setToolTip("전체 화면 원격 데스크톱이나 클라우드 게임에서 다른 창으로 전환할 때 화면이 최소화된다면, 이 버튼을 누른 뒤 바로 전체 화면으로 돌아가세요. 3초 후 활성 창을 대상으로 지정합니다.")
         modes.addWidget(self.capture_mode, 1)
         modes.addWidget(self.refresh_windows)
         modes.addWidget(self.pick_fg_btn)
         col.addLayout(modes)
 
-        self.window_select = combo("选择云游戏目标窗口")
+        self.window_select = combo("클라우드 게임 대상 창 선택")
         self.window_select.activated[int].connect(self.bind_window)
         col.addWidget(self.window_select)
 
@@ -1725,7 +1725,7 @@ class ControlHubWindow(QWidget):
         self.capture_hint.setWordWrap(True)
         col.addWidget(self.capture_hint)
 
-        tip = label("提示：云游戏建议开启 1080P 高清并按 F11 全屏；全屏远程桌面可直接点「3秒锁定前台」。", "gold")
+        tip = label("안내: 클라우드 게임은 1080P 화질과 F11 전체 화면을 권장합니다. 전체 화면 원격 데스크톱은 「3초 뒤 현재 활성 창 지정」을 사용할 수 있습니다.", "gold")
         tip.setWordWrap(True)
         col.addWidget(tip)
         col.addStretch()
@@ -1743,28 +1743,28 @@ class ControlHubWindow(QWidget):
     def about_page(self):
         page, col = self.panel(spacing=5)
         self.update_feedback = label("", "quiet")
-        col.addLayout(self.page_header("关于", "", (self.update_feedback,)))
+        col.addLayout(self.page_header("정보", "", (self.update_feedback,)))
 
         version = box(horizontal=True, spacing=6)
         self.version_label = label(f"{meta.APP_NAME} {meta.APP_VERSION}", "row_name")
-        self.version_label.setToolTip(f"引擎 {meta.ENGINE_VERSION}")
+        self.version_label.setToolTip(f"엔진 {meta.ENGINE_VERSION}")
         version.addWidget(self.version_label)
         version.addStretch()
-        self.changelog_btn = button("更新日志", self.show_release_notes, "update")
+        self.changelog_btn = button("업데이트 기록", self.show_release_notes, "update")
         self.changelog_btn.setFixedHeight(25)
         version.addWidget(self.changelog_btn)
-        self.update_btn = button("检查更新", self.check_update, "update")
+        self.update_btn = button("업데이트 확인", self.check_update, "update")
         self.update_btn.setFixedHeight(25)
         version.addWidget(self.update_btn)
         col.addLayout(version)
 
         col.addSpacing(2)
-        col.addWidget(label("作者与社区交流", "section"))
+        col.addWidget(label("제작자 및 커뮤니티", "section"))
         col.addWidget(label(f"{meta.AUTHOR_NAME}  ·  {meta.QQ_GROUP_NAME}", "quiet"))
         author_actions = box(horizontal=True, spacing=8)
-        bili_btn = button("访问 B 站主页", lambda: QDesktopServices.openUrl(QUrl(meta.RELEASE_URL)))
+        bili_btn = button("Bilibili 제작자 페이지 열기", lambda: QDesktopServices.openUrl(QUrl(meta.RELEASE_URL)))
         bili_btn.setFixedHeight(27)
-        self._copy_qq_btn = button(f"复制群号 {meta.QQ_GROUP_NUMBER}", self._copy_qq_group)
+        self._copy_qq_btn = button(f"커뮤니티 그룹 번호 복사 {meta.QQ_GROUP_NUMBER}", self._copy_qq_group)
         self._copy_qq_btn.setFixedHeight(27)
         author_actions.addWidget(bili_btn, 1)
         author_actions.addWidget(self._copy_qq_btn, 1)
@@ -1776,7 +1776,7 @@ class ControlHubWindow(QWidget):
         col.addWidget(warn)
 
         col.addSpacing(2)
-        col.addWidget(label("数据来源与安全说明", "section"))
+        col.addWidget(label("데이터 출처 및 안전 안내", "section"))
         src_lbl = label(meta.DATA_SOURCE_DETAIL, "quiet")
         src_lbl.setWordWrap(True)
         col.addWidget(src_lbl)
@@ -1785,12 +1785,12 @@ class ControlHubWindow(QWidget):
         col.addWidget(cap_lbl)
 
         col.addSpacing(2)
-        col.addWidget(label("故障诊断与日志", "section"))
+        col.addWidget(label("문제 진단 및 로그", "section"))
         choices = box(horizontal=True, spacing=8)
         for key, title in (
-            ("debug_verbose_log", "详细调试日志"),
-            ("debug_attach_crops", "附带脱敏识别小图"),
-            ("auto_check_update", "启动时检查更新"),
+            ("debug_verbose_log", "상세 디버그 로그"),
+            ("debug_attach_crops", "민감정보를 가린 인식 이미지 첨부"),
+            ("auto_check_update", "시작 시 업데이트 확인"),
         ):
             check = DiagnosticCheck(title)
             check.setProperty("diagnostic", True)
@@ -1801,14 +1801,14 @@ class ControlHubWindow(QWidget):
             choices.addWidget(check)
         choices.addStretch()
         self.switches["auto_check_update"].setToolTip(
-            "启动后仅向轻量版本检查服务发送版本号和本机随机匿名编号，用于提示新版本。取消勾选即关闭更新检查。"
+            "실행 후 새 버전을 알리기 위해 버전 확인 서비스에 버전 번호와 이 PC에서 생성한 무작위 익명 식별 번호만 보냅니다. 체크를 해제하면 업데이트 확인을 끕니다."
         )
         col.addLayout(choices)
 
         logs = box(horizontal=True, spacing=8)
-        self.export_btn = button("导出诊断日志", self.export_logs)
+        self.export_btn = button("진단 로그 내보내기", self.export_logs)
         self.export_btn.setFixedHeight(28)
-        open_log_btn = button("打开日志目录", self.open_logs)
+        open_log_btn = button("로그 폴더 열기", self.open_logs)
         open_log_btn.setFixedHeight(28)
         logs.addWidget(self.export_btn, 1)
         logs.addWidget(open_log_btn, 1)
@@ -1847,7 +1847,7 @@ class ControlHubWindow(QWidget):
         try:
             self.db.flush_lane_opacity()
         except OSError as error:
-            QMessageBox.warning(self, "航道透明度保存失败", str(error))
+            QMessageBox.warning(self, "경로 점선 투명도 저장 실패", str(error))
 
     def make_switch(self, key, title, large=False):
         widget = Switch(title, large)
@@ -1862,7 +1862,7 @@ class ControlHubWindow(QWidget):
                 if key not in MODULE_DEFAULTS or self._displayed_revision == self.db.profile_revision:
                     self.db.update_filters(**{key: value})
         except OSError as error:
-            QMessageBox.warning(self, "存档写入失败", str(error))
+            QMessageBox.warning(self, "로컬 기록 저장 실패", str(error))
         self.last_version = -1
         self.refresh()
 
@@ -1884,7 +1884,7 @@ class ControlHubWindow(QWidget):
         try:
             action(*args, **kwargs)
         except (OSError, ValueError, IndexError) as error:
-            QMessageBox.warning(self, "操作未完成", str(error))
+            QMessageBox.warning(self, "작업을 완료하지 못했습니다.", str(error))
             self.last_version = -1
         self.refresh()
 
@@ -1895,8 +1895,8 @@ class ControlHubWindow(QWidget):
         if (
             QMessageBox.question(
                 self,
-                "删除本线",
-                f"删除「{self.gps.get_snapshot().route_name}」的全部航点？",
+                "현재 경로 삭제",
+                f"「{self.gps.get_snapshot().route_name}」의 모든 경유 지점을 삭제할까요?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
                 QMessageBox.StandardButton.Cancel,
             )
@@ -1908,7 +1908,7 @@ class ControlHubWindow(QWidget):
         try:
             rec = self.db.undo_last_auto()
         except OSError as error:
-            QMessageBox.warning(self, "存档写入失败", str(error))
+            QMessageBox.warning(self, "로컬 기록 저장 실패", str(error))
             return
         if rec and self.engine:
             self.engine.notify_undo(rec["poi_id"])
@@ -1918,8 +1918,8 @@ class ControlHubWindow(QWidget):
         if (
             QMessageBox.question(
                 self,
-                "重置每日宝箱",
-                "仅清空当前账号三区的每日宝箱记录？其他进度将保留。",
+                "일일 보물상자 기록 초기화",
+                "현재 로컬 프로필의 3개 지역 일일 보물상자 기록만 초기화할까요? 다른 진행 기록은 유지됩니다.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
                 QMessageBox.StandardButton.Cancel,
             )
@@ -1930,9 +1930,9 @@ class ControlHubWindow(QWidget):
     def confirm_reset_progress(self):
         answer = QMessageBox.question(
             self,
-            "重置全部进度",
-            "清空当前账号全部区域的点位完成记录、未完成标记和核销历史？\n"
-            "此操作无法撤销。图层设置、功能开关和自建路线将保留。",
+            "모든 지도 진행 기록 초기화",
+            "현재 로컬 프로필의 모든 지역 지점 완료 기록, 미완료 표시, 완료 체크 이력을 초기화할까요?\n"
+            "이 작업은 되돌릴 수 없습니다. 레이어 설정, 기능 스위치, 내 경로는 유지됩니다.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
@@ -1942,7 +1942,7 @@ class ControlHubWindow(QWidget):
     def restore_keys(self):
         try:
             self.db.update_filters(**DEFAULT_HOTKEYS)
-            self.key_hint.setText("三组快捷键已恢复默认")
+            self.key_hint.setText("단축키 3종을 기본 설정으로 복원했습니다.")
         except OSError as error:
             self.key_hint.setText(str(error))
         self.refresh()
@@ -1950,7 +1950,7 @@ class ControlHubWindow(QWidget):
     def rename_route(self):
         from .modules.route_editing import rename_route
         current = self.gps.get_snapshot()
-        value, ok = QInputDialog.getText(self, "路线改名", "路线名（1–30 个字符）", text=current.route_name)
+        value, ok = QInputDialog.getText(self, "경로 이름 변경", "경로 이름(1~30자)", text=current.route_name)
         if ok:
             self.route_action(rename_route, self.gps, value, gps_version=current.gps_version)
 
@@ -1962,13 +1962,13 @@ class ControlHubWindow(QWidget):
         def activate():
             state = self.gps.load_preset_route(*key)
             if self.engine:
-                self.engine.push_toast("已开启领航", f"{state.route_name} · {len(state.waypoints)} 站", kind="gps_step")
+                self.engine.push_toast("길 안내 시작", f"{state.route_name} · {len(state.waypoints)}개 지점", kind="gps_step")
         self.route_action(activate)
 
     def edit_profile(self, rename):
-        title = "重命名账号" if rename else "新建账号"
+        title = "로컬 프로필 이름 변경" if rename else "새 로컬 프로필"
         value, ok = QInputDialog.getText(
-            self, title, "账号名（最多 32 个字符）", text=self.profile_select.currentText() if rename else ""
+            self, title, "프로필 이름(최대 32자)", text=self.profile_select.currentText() if rename else ""
         )
         if ok:
             if rename:
@@ -1980,8 +1980,8 @@ class ControlHubWindow(QWidget):
         if (
             QMessageBox.question(
                 self,
-                "删除账号",
-                f"确定删除「{self.profile_select.currentText()}」的进度和设置？",
+                "로컬 프로필 삭제",
+                f"정말 「{self.profile_select.currentText()}」의 진행 기록과 설정을 삭제할까요?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
                 QMessageBox.StandardButton.Cancel,
             )
@@ -1990,23 +1990,23 @@ class ControlHubWindow(QWidget):
             self.route_action(self.db.delete_profile, self.db.active_profile_id)
 
     def export_profile(self):
-        path, _ = QFileDialog.getSaveFileName(self, "导出当前档案", "星图账号.json", "JSON 档案 (*.json)")
+        path, _ = QFileDialog.getSaveFileName(self, "현재 프로필 내보내기", "星图账号.json", "JSON 프로필 (*.json)")
         if path:
             try:
                 self.db.export_profile_bundle(path)
-                self.profile_hint.setText("已导出当前账号的进度和设置。请妥善保管档案。")
+                self.profile_hint.setText("현재 로컬 프로필의 진행 기록과 설정을 내보냈습니다. 파일을 안전하게 보관하세요.")
             except (ValueError, OSError) as error:
-                QMessageBox.warning(self, "导出失败", str(error))
+                QMessageBox.warning(self, "내보내기 실패", str(error))
 
     def import_profile(self):
-        path, _ = QFileDialog.getOpenFileName(self, "导入档案", "", "JSON 档案 (*.json)")
+        path, _ = QFileDialog.getOpenFileName(self, "프로필 가져오기", "", "JSON 프로필 (*.json)")
         if not path:
             return
         dialog = QMessageBox(self)
-        dialog.setWindowTitle("导入档案")
-        dialog.setText(f"导入为独立账号，或覆盖「{self.profile_select.currentText()}」的进度和设置？")
-        new = dialog.addButton("导入为新账号", QMessageBox.ButtonRole.AcceptRole)
-        overwrite = dialog.addButton("覆盖当前账号", QMessageBox.ButtonRole.DestructiveRole)
+        dialog.setWindowTitle("프로필 가져오기")
+        dialog.setText(f"새 프로필로 가져올까요, 아니면 「{self.profile_select.currentText()}」의 진행 기록과 설정을 덮어쓸까요?")
+        new = dialog.addButton("새 프로필로 가져오기", QMessageBox.ButtonRole.AcceptRole)
+        overwrite = dialog.addButton("현재 프로필 덮어쓰기", QMessageBox.ButtonRole.DestructiveRole)
         dialog.addButton(QMessageBox.StandardButton.Cancel)
         dialog.setDefaultButton(new)
         dialog.exec()
@@ -2021,7 +2021,7 @@ class ControlHubWindow(QWidget):
             for item in items:
                 self.profile_select.addItem(item["name"], item["id"])
             self.delete_account.setEnabled(len(items) > 1)
-            self.profile_hint.setText("各账号独立保存点位进度和设置。自建路线由本机账号共用。")
+            self.profile_hint.setText("지점 진행 기록과 설정은 프로필별로 저장됩니다. 내 경로는 이 PC의 프로필들이 공통으로 사용합니다.")
         self.profile_select.setCurrentIndex(self.profile_select.findData(self.db.active_profile_id))
         binding = self.db.capture_binding()
         if binding != self._capture_state:
@@ -2032,10 +2032,10 @@ class ControlHubWindow(QWidget):
             self.pick_fg_btn.setEnabled(True)
             self.window_select.setEnabled(manual)
             self.window_select.clear()
-            self.window_select.addItem(binding[1] if manual else "自动匹配游戏客户端")
+            self.window_select.addItem(binding[1] if manual else "게임 클라이언트 자동 선택")
             self.window_select.setToolTip(binding[1] if manual else "")
             self.capture_hint.setText(
-                "窗口关闭或同名窗口无法区分时，请刷新后重选。" if manual else "自动模式仅跟随本机原生游戏窗口。"
+                "창이 닫혔거나 제목이 같은 창을 구분할 수 없다면 목록을 새로 고침한 뒤 다시 선택하세요." if manual else "자동 모드는 이 PC의 로컬 게임 창만 인식합니다."
             )
 
     def select_mode(self, idx):
@@ -2059,43 +2059,43 @@ class ControlHubWindow(QWidget):
         self.window_select.setEnabled(True)
         self.refresh_windows.setEnabled(True)
         self.window_select.clear()
-        self.window_select.addItem("选择窗口后生效…")
+        self.window_select.addItem("대상 창을 선택하면 적용됩니다…")
         for w in DesktopGameWindowCapture.list_candidate_windows(include_minimized=True):
-            tag = "已最小化 · " if w.get("minimized") else ""
+            tag = "최소화됨 · " if w.get("minimized") else ""
             caption = f"{w['title']}  ·  {tag}{w['width']}×{w['height']}  ·  #{w['hwnd']}"
             self.window_select.addItem(caption, w)
             self.window_select.setItemData(self.window_select.count() - 1, caption, Qt.ItemDataRole.ToolTipRole)
         self.capture_hint.setText(
-            "请选择游戏或远程桌面窗口（已最小化的全屏窗口也可直接选，切回画面即生效）。"
+            "게임 또는 원격 데스크톱 창을 선택하세요. 최소화된 전체 화면 창도 선택할 수 있으며, 해당 화면으로 돌아가면 적용됩니다."
             if self.window_select.count() > 1
-            else "暂无可用窗口，请先打开目标窗口后刷新，或点击「3秒锁定前台」。"
+            else "선택 가능한 창이 없습니다. 대상 창을 연 뒤 목록을 새로 고침하거나 「3초 뒤 현재 활성 창 지정」을 누르세요."
         )
 
     def _stop_pick_foreground(self):
         if self._pick_fg_timer.isActive():
             self._pick_fg_timer.stop()
         self._pick_fg_remaining = 0
-        self.pick_fg_btn.setText("3秒锁定前台")
+        self.pick_fg_btn.setText("3초 뒤 현재 활성 창 지정")
 
     def start_pick_foreground(self):
         if self._pick_fg_timer.isActive():
             self._stop_pick_foreground()
-            self.capture_hint.setText("已取消前台锁定。")
+            self.capture_hint.setText("활성 창 지정을 취소했습니다.")
             return
         self._pick_fg_remaining = 3
-        self.pick_fg_btn.setText("请切回画面 3s")
-        self.capture_hint.setText("请立刻切到全屏远程桌面或云游戏窗口，3 秒后自动锁定当前前台窗口…")
+        self.pick_fg_btn.setText("대상 화면으로 돌아가세요 (3초)")
+        self.capture_hint.setText("지금 전체 화면 원격 데스크톱 또는 클라우드 게임으로 돌아가세요. 3초 후 당시 활성 창을 지정합니다…")
         self._pick_fg_timer.start()
 
     def _tick_pick_foreground(self):
         self._pick_fg_remaining -= 1
         if self._pick_fg_remaining > 0:
-            self.pick_fg_btn.setText(f"请切回画面 {self._pick_fg_remaining}s")
+            self.pick_fg_btn.setText(f"대상 화면으로 돌아가세요 · {self._pick_fg_remaining}s")
             return
         self._stop_pick_foreground()
         item = DesktopGameWindowCapture.capture_foreground_candidate()
         if not item:
-            self.capture_hint.setText("未检测到可用的前台窗口（请确保 3 秒内切到了游戏或远程桌面窗口）。")
+            self.capture_hint.setText("선택 가능한 활성 창을 감지하지 못했습니다(3초 안에 게임 또는 원격 데스크톱 창으로 돌아갔는지 확인하세요).")
             return
         self._capture_state = None
         self.last_version = -1
@@ -2109,8 +2109,8 @@ class ControlHubWindow(QWidget):
             )
         )
         if self.engine is not None:
-            self.engine.push_toast("已锁定目标窗口", item["title"], kind="info")
-        self.capture_hint.setText(f"已锁定窗口：{item['title']}")
+            self.engine.push_toast("대상 창 지정 완료", item["title"], kind="info")
+        self.capture_hint.setText(f"지정된 창: {item['title']}")
 
     def bind_window(self, idx):
         self._stop_pick_foreground()
@@ -2185,8 +2185,8 @@ class ControlHubWindow(QWidget):
             parts = [str(entry.get("date", "")).strip(), str(entry.get("title", "")).strip()]
             subtitle = " · ".join(p for p in parts if p)
         return self._open_release_dialog(
-            window_title=f"{meta.APP_NAME} {meta.APP_VERSION} 更新公告",
-            heading=f"{meta.APP_NAME} 已更新至 {meta.APP_VERSION}",
+            window_title=f"{meta.APP_NAME} {meta.APP_VERSION} 업데이트 안내",
+            heading=f"{meta.APP_NAME} 업데이트 완료: {meta.APP_VERSION}",
             subtitle=subtitle,
             body=body,
             mode="whats_new",
@@ -2195,12 +2195,12 @@ class ControlHubWindow(QWidget):
 
     def show_release_notes(self):
         self.startup_notes_timer.stop()
-        body = meta.format_release_notes() or f"{meta.APP_VERSION} 暂无更新说明。"
+        body = meta.format_release_notes() or f"{meta.APP_VERSION} 업데이트 설명 없음."
         on_dismiss = self._mark_current_notes_seen if self.db.should_show_release_notes(meta.APP_VERSION) else None
         return self._open_release_dialog(
-            window_title=f"{meta.APP_NAME} 更新日志",
-            heading=f"更新日志（当前 {meta.APP_VERSION}）",
-            subtitle="按版本倒序展示离线内置更新记录",
+            window_title=f"{meta.APP_NAME} 업데이트 기록",
+            heading=f"업데이트 기록（현재 버전 {meta.APP_VERSION}）",
+            subtitle="내장된 업데이트 기록을 최신 버전부터 표시합니다.",
             body=body,
             mode="history",
             on_dismiss=on_dismiss,
@@ -2213,12 +2213,12 @@ class ControlHubWindow(QWidget):
     def show_update_available_dialog(self):
         if not (self.download_url and self.db.auto_check_update):
             return None
-        version = self.available_version or "新版本"
-        body = self.available_changelog or "新版本已发布，点击下方「前往下载」获取最新安装包。"
+        version = self.available_version or "새 버전"
+        body = self.available_changelog or "새 버전이 출시되었습니다. 아래 「다운로드 페이지 열기」에서 최신 배포본을 받으세요."
         return self._open_release_dialog(
-            window_title=f"发现新版本 {version}",
-            heading=f"发现新版本 {version}",
-            subtitle=f"当前版本 {meta.APP_VERSION}",
+            window_title=f"새 버전 출시: {version}",
+            heading=f"새 버전 출시: {version}",
+            subtitle=f"현재 버전 {meta.APP_VERSION}",
             body=body,
             mode="update_available",
             on_download=self._open_download_url,
@@ -2232,7 +2232,7 @@ class ControlHubWindow(QWidget):
             self.startup_check.stop()
         if not self.db.auto_check_update:
             if not automatic:
-                self.update_feedback.setText("更新检查已关闭")
+                self.update_feedback.setText("업데이트 확인 꺼짐")
             return
         if self.download_url:
             if not automatic:
@@ -2240,7 +2240,7 @@ class ControlHubWindow(QWidget):
             return
         if not automatic:
             self.update_manual = True
-            self.update_feedback.setText("正在检查更新…")
+            self.update_feedback.setText("업데이트 확인 중…")
         if not self.update_busy:
             self.update_busy = True
             update_checker.start_check(self.db, self.update_results.put, automatic=automatic)
@@ -2255,7 +2255,7 @@ class ControlHubWindow(QWidget):
             self.download_url = result.download_url
             self.available_version = result.version
             self.available_changelog = result.changelog
-            caption = f"发现新版 {result.version}"
+            caption = f"새 버전 출시: {result.version}"
             text_width = (
                 PANEL_WIDTH
                 - self.version_label.sizeHint().width()
@@ -2268,59 +2268,59 @@ class ControlHubWindow(QWidget):
             self.update_btn.setObjectName("release")
             self.update_btn.setToolTip(caption)
             self.update_btn.style().polish(self.update_btn)
-            self.update_chip.setText(f"★ 新版 {result.version}")
-            self.update_chip.setToolTip(f"{caption} · 点击查看更新内容并下载")
+            self.update_chip.setText(f"★ 새 버전 {result.version}")
+            self.update_chip.setToolTip(f"{caption} · 업데이트 내용 및 다운로드 보기")
             self.update_chip.show()
             first_note = next(
                 (ln.lstrip("•- ").strip() for ln in (result.changelog or "").splitlines() if ln.strip()),
-                "点击右侧按钮查看更新说明并获取安装包",
+                "오른쪽 버튼에서 업데이트 설명을 확인하고 배포본을 받으세요.",
             )
-            self.banner_title.setText(f"★ 发现新版本 {result.version}")
+            self.banner_title.setText(f"★ 새 버전 출시: {result.version}")
             self.banner_summary.setText(
                 self.banner_summary.fontMetrics().elidedText(first_note, Qt.TextElideMode.ElideRight, 260)
             )
             self.banner_summary.setToolTip(first_note)
             self.update_banner.show()
             if len(self.nav) > 6:
-                self.nav[6].setText("关于   ● 新版")
+                self.nav[6].setText("정보   ● 새 버전")
             if getattr(self, "tray_update_action", None) is not None:
-                self.tray_update_action.setText(f"★ 发现新版本 {result.version}（查看与下载）")
+                self.tray_update_action.setText(f"★ 새 버전 출시: {result.version} (내용 및 다운로드)")
                 self.tray_update_action.setVisible(True)
                 self.tray_update_sep.setVisible(True)
             self.update_feedback.clear()
         elif self.update_manual:
-            message = {"current": f"已是最新版本 {meta.APP_VERSION}", "disabled": "更新检查已关闭"}
-            self.update_feedback.setText(message.get(result.status, "检查失败，请稍后重试"))
+            message = {"current": f"최신 버전 사용 중: {meta.APP_VERSION}", "disabled": "업데이트 확인 꺼짐"}
+            self.update_feedback.setText(message.get(result.status, "확인하지 못했습니다. 잠시 후 다시 시도하세요."))
         self.update_manual = False
 
     def export_logs(self):
         try:
             path = diagnostics.export_diagnostics_zip()
         except (OSError, RuntimeError) as error:
-            QMessageBox.warning(self, "诊断日志导出失败", str(error))
+            QMessageBox.warning(self, "진단 로그 내보내기 실패", str(error))
             return
-        self.export_btn.setText("已导出诊断包 ✓")
-        QTimer.singleShot(2400, lambda: self.export_btn.setText("导出诊断日志"))
+        self.export_btn.setText("진단 파일 내보내기 완료 ✓")
+        QTimer.singleShot(2400, lambda: self.export_btn.setText("진단 로그 내보내기"))
         if self.tray is not None and not self.isVisible():
-            self.tray.showMessage(meta.APP_NAME, f"已导出 {path.name}")
+            self.tray.showMessage(meta.APP_NAME, f"내보내기 완료: {path.name}")
         try:
             diagnostics.reveal_zip(path)
         except OSError:
-            QMessageBox.information(self, "诊断包已保存", str(path))
+            QMessageBox.information(self, "진단 파일 저장 완료", str(path))
 
     def open_logs(self):
         try:
             diagnostics.open_log_directory()
         except OSError as error:
-            QMessageBox.warning(self, "打开日志目录失败", str(error))
+            QMessageBox.warning(self, "로그 폴더를 열지 못했습니다.", str(error))
 
     def _copy_qq_group(self):
         cb = QApplication.clipboard()
         if cb is not None:
             cb.setText(meta.QQ_GROUP_NUMBER)
         if getattr(self, "_copy_qq_btn", None) is not None:
-            self._copy_qq_btn.setText("已复制群号 ✓")
-            QTimer.singleShot(1800, lambda: self._copy_qq_btn.setText(f"复制群号 {meta.QQ_GROUP_NUMBER}"))
+            self._copy_qq_btn.setText("커뮤니티 그룹 번호 복사 완료 ✓")
+            QTimer.singleShot(1800, lambda: self._copy_qq_btn.setText(f"커뮤니티 그룹 번호 복사 {meta.QQ_GROUP_NUMBER}"))
 
     def refresh(self):
         self.db.poll_daily_reset()
@@ -2370,7 +2370,7 @@ class ControlHubWindow(QWidget):
                 self.available_changelog = ""
                 if self.release_dialog is not None and self.release_dialog.mode == "update_available":
                     self.release_dialog.close()
-                self.update_chip.setText("发现新版")
+                self.update_chip.setText("새 버전 알림")
                 self.update_chip.hide()
                 self.update_banner.hide()
                 if len(self.nav) > 6:
@@ -2378,7 +2378,7 @@ class ControlHubWindow(QWidget):
                 if getattr(self, "tray_update_action", None) is not None:
                     self.tray_update_action.setVisible(False)
                     self.tray_update_sep.setVisible(False)
-                self.update_btn.setText("检查更新")
+                self.update_btn.setText("업데이트 확인")
                 self.update_btn.setToolTip("")
                 self.update_btn.setObjectName("update")
                 self.update_btn.style().polish(self.update_btn)
@@ -2386,18 +2386,18 @@ class ControlHubWindow(QWidget):
             for key, toggle in self.groups.items():
                 toggle.setChecked(key in filters["active_groups"])
             species = filters["selected_kibo_species"]
-            self.kibo_status.setText(f"已选 {len(species)} 种" if species else "未选")
-            self.kibo_status.setToolTip("、".join(species) if species else "在网页星图按物种挑选奇波")
+            self.kibo_status.setText(f"선택: {len(species)}종" if species else "선택 안 함")
+            self.kibo_status.setToolTip("、".join(species) if species else "웹 지도에서 키보 종류를 선택하세요.")
             self.kibo_status.setVisible(True)
             self.kibo_reset.setVisible(bool(species))
             collect_items = filters.get("selected_collect_items", [])
             collect_mode = filters.get("collect_display_mode", "points")
-            self.collect_status.setText(f"已选 {len(collect_items)} 种" if collect_items else "未选")
-            self.collect_status.setToolTip("、".join(collect_items) if collect_items else "在网页星图按种类挑选采集物")
+            self.collect_status.setText(f"선택: {len(collect_items)}종" if collect_items else "선택 안 함")
+            self.collect_status.setToolTip("、".join(collect_items) if collect_items else "웹 지도에서 채집물 종류를 선택하세요.")
             self.collect_status.setVisible(True)
-            self.collect_mode_btn.setText("片区" if collect_mode == "zones" else "单个")
+            self.collect_mode_btn.setText("밀집 구역" if collect_mode == "zones" else "개별")
             self.collect_mode_btn.setToolTip(
-                "当前：密集片区（点击切回单个点位）" if collect_mode == "zones" else "当前：单个点位（点击切换密集片区）"
+                "현재: 밀집 구역(누르면 개별 지점으로 전환)" if collect_mode == "zones" else "현재: 개별 지점(누르면 밀집 구역으로 전환)"
             )
             self.collect_reset.setVisible(bool(collect_items))
             self.refresh_counts()
@@ -2410,7 +2410,7 @@ class ControlHubWindow(QWidget):
             routes = [(gps.route_id, gps.route_name, len(gps.waypoints))]
             routes.extend((r.route_id, r.name, len(r.waypoints)) for r in gps.saved_routes)
             for route_id, name, count in routes:
-                self.route_select.addItem(f"{name}    ·    {count} 站", route_id)
+                self.route_select.addItem(f"{name}    ·    {count}개 지점", route_id)
             has_wp = bool(gps.waypoints)
             self.restart.setEnabled(has_wp)
             self.skip.setEnabled(gps.active)
@@ -2418,12 +2418,12 @@ class ControlHubWindow(QWidget):
             count = len(gps.waypoints)
             if hasattr(self, "rename_btn"):
                 self.rename_btn.setEnabled(count > 0)
-            status = "已完成" if gps.completed else f"第 {gps.active_idx + 1}/{count} 站"
+            status = "완료" if gps.completed else f"진행: {gps.active_idx + 1}/{count} 지점"
             if hasattr(self, "reverse_btn"):
                 self.reverse_btn.setEnabled(count >= 2)
                 if gps.route_reversed:
-                    status += " · 反向"
-            text = f"{gps.route_name}  ·  {status}" if count else "尚未领航，点选上方路线或自建路线即可出发"
+                    status += " · 역방향"
+            text = f"{gps.route_name}  ·  {status}" if count else "안내 중인 경로가 없습니다. 위에서 기본 경로나 내 경로를 선택하세요."
             width = PANEL_WIDTH - 16
             if hasattr(self, "segment_select"):
                 self.segment_select.setVisible(gps.segmented)
@@ -2432,7 +2432,7 @@ class ControlHubWindow(QWidget):
                     from .modules.route_segments import segment_summaries
                     for section in segment_summaries(gps.waypoints):
                         sid = section["segment_id"]
-                        self.segment_select.addItem(f"第 {sid + 1} 段 ({section['count']}站)", sid)
+                        self.segment_select.addItem(f"{sid + 1}번 구간({section['count']}개 지점)", sid)
                     self.segment_select.setCurrentIndex((gps.target or gps.waypoints[-1]).segment_id)
                     width -= self.segment_select.width() + 8
             self.current_route.setText(
@@ -2453,20 +2453,20 @@ class ControlHubWindow(QWidget):
             self.badge.style().polish(self.badge)
 
         if not self.db.overlay_enabled:
-            self.badge.setText("◌ 悬浮层已暂停")
-            self.heading.setText("重新开启右侧总开关即可恢复跟随")
+            self.badge.setText("◌ 오버레이 일시정지")
+            self.heading.setText("오른쪽 전체 스위치를 켜면 다시 추적합니다.")
         elif info.get("error"):
-            self.badge.setText("◌ 叠加层异常")
-            self.heading.setText("显卡叠加层未启动 · 可继续使用独立星图")
+            self.badge.setText("◌ 오버레이 오류")
+            self.heading.setText("GPU 오버레이가 시작되지 않았습니다 · 웹 지도는 계속 사용할 수 있습니다.")
             self.heading.setToolTip(str(info["error"]))
         elif locked:
             fps = info.get("fps", 0)
             fps_txt = f" · {fps:.0f} FPS" if fps else ""
-            self.badge.setText(f"● 已锁定：{snap.active_area_name}")
-            self.heading.setText(("远程桌面/云游戏跟随中" if manual else "本机客户端 · 165Hz 实时跟随") + fps_txt)
+            self.badge.setText(f"● 지역 인식 완료: {snap.active_area_name}")
+            self.heading.setText(("원격 데스크톱 / 클라우드 게임 추적 중" if manual else "로컬 클라이언트 · 165Hz 실시간 추적") + fps_txt)
         elif bound:
-            self.badge.setText("● 已连上游戏")
-            self.heading.setText("远程桌面/云游戏已绑定 · 等待地图画面" if manual else "本机客户端已绑定 · 正在识别地图")
+            self.badge.setText("● 게임 창 연결됨")
+            self.heading.setText("원격 데스크톱 / 클라우드 게임 창 지정됨 · 지도 화면 대기" if manual else "로컬 클라이언트 창 지정됨 · 지도 인식 중")
         else:
-            self.badge.setText("◌ 等待目标窗口" if manual else "◌ 等待游戏窗口")
-            self.heading.setText("云游戏/远程桌面手动绑定" if manual else "本机客户端自动识别 · D3D11 165Hz")
+            self.badge.setText("◌ 대상 창 대기 중" if manual else "◌ 게임 창 대기 중")
+            self.heading.setText("클라우드 게임 / 원격 데스크톱 수동 창 지정" if manual else "로컬 클라이언트 자동 인식 · D3D11 165Hz")
