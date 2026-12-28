@@ -17,6 +17,7 @@ from .modules import detect_radius as detect_radius_mod
 from .modules import workshop_author as workshop_author_mod
 from .database import FILTER_GROUPS, MapDatabase, RAW_APBM_DIR
 from .localization_ko import area_label, category_label
+from .route_labels_ko import snapshot_route_label
 from .gps_router import GpsNavigator
 from .hotkeys import skip_with_toast
 from .profiles import MODULE_SETTINGS
@@ -560,7 +561,7 @@ def create_web_app(
             )
         if previous.completed and req.fork_if_completed and gps_nav.get_snapshot().route_id != previous.route_id:
             cur_s = gps_nav.get_snapshot()
-            engine.push_toast(f"已开启独立新线 · {cur_s.route_name}", "上一条完赛路线已自动保存，可随时切回重跑", kind="gps_step")
+            engine.push_toast(f"새 경로 시작 · {snapshot_route_label(cur_s)}", "완료한 이전 경로는 자동 저장되었습니다. 언제든 돌아가 다시 시작할 수 있습니다.", kind="gps_step")
         return JSONResponse({"ok": wp is not None, "gps": gps_nav.to_api_dict()})
 
     @app.post("/api/gps/skip")
@@ -573,14 +574,14 @@ def create_web_app(
         ok = gps_nav.restart_route()
         if ok:
             cur_s = gps_nav.get_snapshot()
-            engine.push_toast(f"已从 #1 起点重跑 · {cur_s.route_name}", f"共 {len(cur_s.waypoints)} 站领航已重新激活", kind="gps_step")
+            engine.push_toast(f"#1 시작 지점부터 다시 안내 · {snapshot_route_label(cur_s)}", f"총 {len(cur_s.waypoints)}개 지점 안내 재개", kind="gps_step")
         return JSONResponse({"ok": ok, "gps": gps_nav.to_api_dict()})
 
     @app.post("/api/gps/new")
     async def api_gps_new(req: GpsNewRouteReq | None = None) -> JSONResponse:
         rname = req.name if req is not None else ""
         gs = gps_nav.start_new_route(rname)
-        engine.push_toast(f"已新建独立路线 · {gs.route_name}", "旧路线已独立保留，请点击地图添加 #1 起点", kind="gps_step")
+        engine.push_toast(f"새 경로 생성 · {snapshot_route_label(gs)}", "이전 경로는 별도로 보관됩니다. 지도를 클릭해 #1 시작 지점을 추가하세요.", kind="gps_step")
         return JSONResponse({"ok": True, "gps": gps_nav.to_api_dict()})
 
     @app.post("/api/gps/switch")

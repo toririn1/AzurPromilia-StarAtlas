@@ -60,6 +60,7 @@ from .d3d11_compositor import (
 from .app_meta import OVERLAY_TITLE, OVERLAY_DISPLAY_TITLE
 from .database import FILTER_GROUPS, GROUP_META, MapDatabase, RAW_APBM_DIR
 from .localization_ko import area_label
+from .route_labels_ko import snapshot_route_label, snapshot_waypoint_label
 from .feature_modules import is_enabled
 from .gps_router import GpsNavigator
 from .hotkeys import ForegroundHotkeys, run_hotkey
@@ -1068,7 +1069,7 @@ class D3D11FrameLockedOverlay:
         if self.gps is not None and self.gps.restart_route():
             gs = self.gps.get_snapshot()
             self.engine.push_toast(
-                f"첫 지점부터 다시 안내 · {gs.route_name}",
+                f"첫 지점부터 다시 안내 · {snapshot_route_label(gs)}",
                 f"총 {len(gs.waypoints)}개 지점 경로 안내 재개",
                 kind="gps_step",
             )
@@ -1078,7 +1079,7 @@ class D3D11FrameLockedOverlay:
         if self.gps is not None:
             gs = self.gps.start_new_route()
             self.engine.push_toast(
-                f"새 내 경로 생성 · {gs.route_name}",
+                f"새 내 경로 생성 · {snapshot_route_label(gs)}",
                 "이전 경로는 별도로 유지됩니다. 경로 버튼 또는 Tab으로 돌아갈 수 있습니다.",
                 kind="gps_step",
             )
@@ -1089,7 +1090,7 @@ class D3D11FrameLockedOverlay:
             gs = self.gps.get_snapshot()
             st_txt = "완료 · 다시 안내" if gs.completed else f"진행: {gs.active_idx + 1}/{len(gs.waypoints)} 지점"
             self.engine.push_toast(
-                f"경로 변경 · {gs.route_name}",
+                f"경로 변경 · {snapshot_route_label(gs)}",
                 f"총 {len(gs.waypoints)}개 지점（{st_txt}）",
                 kind="gps_step",
             )
@@ -1141,10 +1142,10 @@ class D3D11FrameLockedOverlay:
                         self._trigger_gps_restart()
                     elif self.gps.set_active_index(wp_idx):
                         gs = self.gps.get_snapshot()
-                        wp_lbl = gs.waypoints[wp_idx].label or f"경유 지점 {wp_idx + 1}"
+                        wp_lbl = snapshot_waypoint_label(gs, gs.waypoints[wp_idx].label) or f"경유 지점 {wp_idx + 1}"
                         self.engine.push_toast(
                             f"안내 지점 변경 #{wp_idx + 1}",
-                            f"{gs.route_name} · {wp_lbl}",
+                            f"{snapshot_route_label(gs)} · {wp_lbl}",
                             kind="gps_step",
                         )
                         self._ui_dirty = True
@@ -1172,7 +1173,7 @@ class D3D11FrameLockedOverlay:
                 if previous.completed and self.gps.get_snapshot().route_id != previous.route_id:
                     gs_new = self.gps.get_snapshot()
                     self.engine.push_toast(
-                        f"새 내 경로 시작 · {gs_new.route_name}",
+                        f"새 내 경로 시작 · {snapshot_route_label(gs_new)}",
                         "완료한 이전 경로는 별도로 저장했습니다(경로 버튼 또는 Tab으로 전환).",
                         kind="gps_step",
                     )
@@ -1680,7 +1681,7 @@ class D3D11FrameLockedOverlay:
                 if snap.player_known and snap.active_area_id == view.area_id:
                     dm = math.hypot(wp.wx - snap.player_wx, wp.wz - snap.player_wz)
                     dist_str = f" · {dm:.0f}m"
-                wp_title = wp.label or f"경유 지점 {idx + 1}"
+                wp_title = snapshot_waypoint_label(gs, wp.label) or f"경유 지점 {idx + 1}"
                 lbl_txt = f"#{idx + 1} {wp_title}{dist_str}"
                 lu0, lv0, lu1, lv1, lw, lh = baker.get_label(lbl_txt, "gps_active", font_px, pill_card=True)
                 lx = (sx - lw * 0.5) if subpx else round(sx - lw * 0.5)
@@ -1855,7 +1856,7 @@ class D3D11FrameLockedOverlay:
         if has_active_gps and gps_snap is not None:
             act_i = min(gps_snap.active_idx, len(gps_snap.waypoints) - 1)
             wp = gps_snap.waypoints[act_i]
-            wp_lbl = wp.label or f"경유 지점 {act_i + 1}"
+            wp_lbl = snapshot_waypoint_label(gps_snap, wp.label) or f"경유 지점 {act_i + 1}"
             dm = math.hypot(wp.wx - snap.player_wx, wp.wz - snap.player_wz)
             rem_txt = f" · 전체 남은 거리 {gps_snap.remaining_m:.0f}m" if len(gps_snap.waypoints) - gps_snap.active_idx > 1 else ""
             label = f"GPS #{gps_snap.active_idx + 1}/{len(gps_snap.waypoints)} · {wp_lbl} {dm:.0f}m{rem_txt}"
@@ -1918,7 +1919,7 @@ class D3D11FrameLockedOverlay:
         gps_cnt = len(gs_cur.waypoints) if gs_cur is not None else 0
         gps_done = bool(gs_cur.completed) if gs_cur is not None else False
         gps_api = gs_cur.to_api_dict() if gs_cur is not None else {}
-        r_name = str(gps_api.get("route_name") or "경로 1")
+        r_name = snapshot_route_label(gs_cur) if gs_cur is not None else "경로 1"
         r_slot_i = int(gps_api.get("route_slot_index") or 1)
         r_slot_n = int(gps_api.get("route_slot_count") or 1)
 

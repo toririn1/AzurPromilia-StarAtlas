@@ -47,6 +47,7 @@ from PyQt6.QtWidgets import (
 from . import app_meta as meta, diagnostics, update_checker
 from .database import FILTER_GROUPS, RAW_APBM_DIR
 from .localization_ko import area_label, category_label
+from .route_labels_ko import route_display_label as runtime_route_label, snapshot_route_label
 from .feature_modules import is_enabled
 from .hotkeys import DEFAULT_HOTKEYS, KEYS as KEY_CODES, normalize_hotkey, skip_with_toast
 from .profiles import MODULE_DEFAULTS
@@ -61,7 +62,7 @@ CORE = (
     ("special_kibo_radar_enabled", "특수 키보 방향 알림"),
     ("auto_verify_kibo_puzzle", "키보 퍼즐 / 도전 자동 완료 체크"),
     ("auto_verify_chest_wumi", "보물상자 / 우미 정지 시 자동 완료 체크"),
-    ("auto_verify_astraxiom", "星律路过自动核销"),
+    ("auto_verify_astraxiom", "별의 선율 통과 시 자동 완료 체크"),
     ("hide_done", "완료된 지점 숨기기"),
     ("show_routes", "기본 탐색 경로 표시"),
 )
@@ -1516,8 +1517,8 @@ class ControlHubWindow(QWidget):
 
         col.addWidget(label("자동 완료 체크 규칙", "section"))
         col.addWidget(self.switch_row("auto_verify_kibo_puzzle", "키보 퍼즐 / 도전 자동 체크", "완료 지점에서 벗어나면 체크", tooltip_text="키보 퍼즐 / 도전 자동 완료 체크: 완료 후 해당 지점 주변을 벗어나면 자동으로 체크합니다."))
-        col.addWidget(self.switch_row("auto_verify_chest_wumi", "보물상자 / 우미 자동 체크", "정지 후 상호작용 종료 인식", tooltip_text="보물상자 / 우미 정지 시 자동 완료 체크: 지점 가까이에서 잠시 멈춘 뒤 상호작용이 끝났다고 인식하면 자동으로 체크합니다."))
-        col.addWidget(self.switch_row("auto_verify_astraxiom", "星律 자동 체크", "통과 시 반응이 없으면 체크", tooltip_text="星律 통과 시 자동 완료 체크: 가까이 지나갈 때 별도 반응이 없으면 수집 완료로 체크합니다."))
+        col.addWidget(self.switch_row("auto_verify_chest_wumi", "보물상자 / 우미 자동 체크", "가까이 멈춰 열면 체크", tooltip_text="보물상자 / 우미 자동 체크: 가까이 다가가 멈춘 뒤 열면 자동으로 체크합니다."))
+        col.addWidget(self.switch_row("auto_verify_astraxiom", "별의 선율 자동 체크", "통과 시 반응이 없으면 체크", tooltip_text="별의 선율 자동 체크: 가까이 지나갈 때 반응이 없으면 수집 완료로 기록합니다."))
 
         col.addSpacing(6)
         col.addWidget(label("완료 체크 기록 및 진행 초기화", "section"))
@@ -1805,9 +1806,9 @@ class ControlHubWindow(QWidget):
         col.addWidget(label("제작자 및 커뮤니티", "section"))
         col.addWidget(label(f"{meta.AUTHOR_NAME}  ·  {meta.QQ_GROUP_DISPLAY_NAME}", "quiet"))
         author_actions = box(horizontal=True, spacing=8)
-        bili_btn = button("Bilibili 제작자 페이지 열기", lambda: QDesktopServices.openUrl(QUrl(meta.RELEASE_URL)))
+        bili_btn = button("Bilibili 홈페이지", lambda: QDesktopServices.openUrl(QUrl(meta.RELEASE_URL)))
         bili_btn.setFixedHeight(27)
-        self._copy_qq_btn = button(f"커뮤니티 그룹 번호 복사 {meta.QQ_GROUP_NUMBER}", self._copy_qq_group)
+        self._copy_qq_btn = button(f"QQ 그룹 번호 복사 {meta.QQ_GROUP_NUMBER}", self._copy_qq_group)
         self._copy_qq_btn.setFixedHeight(27)
         author_actions.addWidget(bili_btn, 1)
         author_actions.addWidget(self._copy_qq_btn, 1)
@@ -1832,7 +1833,7 @@ class ControlHubWindow(QWidget):
         choices = box(horizontal=True, spacing=8)
         for key, title in (
             ("debug_verbose_log", "상세 디버그 로그"),
-            ("debug_attach_crops", "민감정보를 가린 인식 이미지 첨부"),
+            ("debug_attach_crops", "비식별 인식 이미지 첨부"),
             ("auto_check_update", "시작 시 업데이트 확인"),
         ):
             check = DiagnosticCheck(title)
@@ -1939,7 +1940,7 @@ class ControlHubWindow(QWidget):
             QMessageBox.question(
                 self,
                 "현재 경로 삭제",
-                f"「{self.gps.get_snapshot().route_name}」의 모든 경유 지점을 삭제할까요?",
+                f"「{snapshot_route_label(self.gps.get_snapshot())}」의 모든 경유 지점을 삭제할까요?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
                 QMessageBox.StandardButton.Cancel,
             )
@@ -2005,7 +2006,7 @@ class ControlHubWindow(QWidget):
         def activate():
             state = self.gps.load_preset_route(*key)
             if self.engine:
-                self.engine.push_toast("길 안내 시작", f"{route_display_label(state.route_id, state.route_name, state.preset_origin)} · {len(state.waypoints)}개 지점", kind="gps_step")
+                self.engine.push_toast("길 안내 시작", f"{snapshot_route_label(state)} · {len(state.waypoints)}개 지점", kind="gps_step")
         self.route_action(activate)
 
     def edit_profile(self, rename):
@@ -2362,8 +2363,8 @@ class ControlHubWindow(QWidget):
         if cb is not None:
             cb.setText(meta.QQ_GROUP_NUMBER)
         if getattr(self, "_copy_qq_btn", None) is not None:
-            self._copy_qq_btn.setText("커뮤니티 그룹 번호 복사 완료 ✓")
-            QTimer.singleShot(1800, lambda: self._copy_qq_btn.setText(f"커뮤니티 그룹 번호 복사 {meta.QQ_GROUP_NUMBER}"))
+            self._copy_qq_btn.setText("QQ 그룹 번호 복사 완료 ✓")
+            QTimer.singleShot(1800, lambda: self._copy_qq_btn.setText(f"QQ 그룹 번호 복사 {meta.QQ_GROUP_NUMBER}"))
 
     def refresh(self):
         self.db.poll_daily_reset()
@@ -2450,8 +2451,8 @@ class ControlHubWindow(QWidget):
         gps = self.gps.get_snapshot()
         if gps.gps_version != self.last_gps:
             self.route_select.clear()
-            routes = [(gps.route_id, route_display_label(gps.route_id, gps.route_name, gps.preset_origin), len(gps.waypoints))]
-            routes.extend((r.route_id, route_display_label(r.route_id, r.name, r.preset_origin), len(r.waypoints)) for r in gps.saved_routes)
+            routes = [(gps.route_id, snapshot_route_label(gps), len(gps.waypoints))]
+            routes.extend((r.route_id, runtime_route_label(r.route_id, r.name, r.preset_origin, r.area_id), len(r.waypoints)) for r in gps.saved_routes)
             for route_id, name, count in routes:
                 self.route_select.addItem(f"{name}    ·    {count}개 지점", route_id)
             has_wp = bool(gps.waypoints)
@@ -2466,7 +2467,7 @@ class ControlHubWindow(QWidget):
                 self.reverse_btn.setEnabled(count >= 2)
                 if gps.route_reversed:
                     status += " · 역방향"
-            text = f"{route_display_label(gps.route_id, gps.route_name, gps.preset_origin)}  ·  {status}" if count else "안내 중인 경로가 없습니다. 위에서 기본 경로나 내 경로를 선택하세요."
+            text = f"{snapshot_route_label(gps)}  ·  {status}" if count else "안내 중인 경로가 없습니다. 위에서 기본 경로나 내 경로를 선택하세요."
             width = PANEL_WIDTH - 16
             if hasattr(self, "segment_select"):
                 self.segment_select.setVisible(gps.segmented)

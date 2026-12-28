@@ -51,7 +51,9 @@ class RuntimeKoreanDisplayTest(unittest.TestCase):
         self.assertEqual(data['author_name'],'天之圣杯hikari')
         self.assertEqual(data['capture_detail'],m['CAPTURE_DETAIL'])
         self.assertEqual(data['capture_detail_ko'],m['CAPTURE_DETAIL_KO'])
-        self.assertIn('제작자 설명',data['capture_detail_ko'])
+        for term in ('WGC', 'DXGI', 'PrintWindow', 'D3D11'):
+            self.assertIn(term, data['capture_detail_ko'])
+        self.assertNotIn('제작자 설명', data['capture_detail_ko'])
         self.assertEqual(m['display_error_text']('显卡初始化超时'),'GPU 초기화 시간 초과')
         self.assertEqual(m['display_error_text']('unexpected raw error'),'unexpected raw error')
 

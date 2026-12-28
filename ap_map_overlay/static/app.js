@@ -80,7 +80,19 @@
     const record = PRESET_LABELS_KO[route.id];
     return record && route.name === record[0] ? record[2] : route.name;
   }
-  function routeDisplayName(routeId, sourceName, presetOrigin) {
+  const DAILY_AREAS_KO = Object.freeze({100000:["新芽山谷","새싹 골짜기"],101000:["弗利斯城邦","플리스 성방"],200000:["夏露露村","샤루루 마을"]});
+  function dailyRouteArea(routeId, sourceName, areaId) {
+    const area = DAILY_AREAS_KO[areaId];
+    if (typeof routeId !== "string" || !/^route_[0-9]+$/.test(routeId) || !area) return null;
+    return sourceName === "预设·每日宝箱·扫图 · " + area[0] || sourceName === "预设·每日宝箱 · 扫图路线" ? area : null;
+  }
+  function waypointDisplayLabel(gps, rawLabel) {
+    const daily = dailyRouteArea(gps.route_id, gps.route_name, gps.area_id);
+    return daily && rawLabel === daily[0] ? daily[1] : rawLabel;
+  }
+  function routeDisplayName(routeId, sourceName, presetOrigin, areaId) {
+    const daily = dailyRouteArea(routeId, sourceName, areaId);
+    if (daily) return "기본 경로 · " + daily[1] + " · 일일 보물상자 후보";
     if (routeId === "route_1" && sourceName === "路线 1") return "경로 1";
     return presetOrigin && Object.hasOwn(GENERATED_PRESET_NAMES_KO, sourceName) ? GENERATED_PRESET_NAMES_KO[sourceName] : sourceName;
   }
@@ -1435,7 +1447,7 @@
             const dm = Math.hypot(wp.wx - state.vision.player_wx, wp.wz - state.vision.player_wz);
             distTxt = ` · ${Math.round(dm)}m`;
           }
-          drawHaloText(`#${i + 1} ${wp.label}${distTxt}`, sx, sy - rWp - 11, "#6CF7D2");
+          drawHaloText(`#${i + 1} ${waypointDisplayLabel(state.gps, wp.label)}${distTxt}`, sx, sy - rWp - 11, "#6CF7D2");
         } else if (state.gps.completed && i === 0) {
           drawHaloText("↺ #1 시작 지점 (클릭하여 처음부터 안내)", sx, sy - rWp - 10, "#FFE29A");
         }
@@ -2221,7 +2233,7 @@
       if (!hasAny && !hasSaved) {
         const opt = document.createElement("option");
         opt.value = "";
-        opt.textContent = `${(g && routeDisplayName(g.route_id, g.route_name, g.preset_origin)) || "경로 1"} (비어 있음)`;
+        opt.textContent = `${(g && routeDisplayName(g.route_id, g.route_name, g.preset_origin, g.area_id)) || "경로 1"} (비어 있음)`;
         routeSel.appendChild(opt);
         routeSel.disabled = true;
       } else {
@@ -2229,7 +2241,7 @@
         if (!hasAny && g) {
           const curEmpty = document.createElement("option");
           curEmpty.value = g.route_id || "";
-          curEmpty.textContent = `★ ${routeDisplayName(g.route_id, g.route_name, g.preset_origin) || "새 경로"} (지점 추가 대기 중)`;
+          curEmpty.textContent = `★ ${routeDisplayName(g.route_id, g.route_name, g.preset_origin, g.area_id) || "새 경로"} (지점 추가 대기 중)`;
           curEmpty.selected = true;
           routeSel.appendChild(curEmpty);
         }
@@ -2239,7 +2251,7 @@
           const aObj = state.areaMap[rt.area_id];
           const aShort = areaDisplayName(aObj);
           const prog = rt.completed ? "안내 완료" : `${(rt.active_idx || 0) + 1}/${rt.total_count} 지점`;
-          opt.textContent = `${rt.is_current ? "★ " : ""}${routeDisplayName(rt.route_id, rt.name, rt.preset_origin)}${aShort ? " · " + aShort : ""} (${rt.total_count}개 지점 · ${prog})`;
+          opt.textContent = `${rt.is_current ? "★ " : ""}${routeDisplayName(rt.route_id, rt.name, rt.preset_origin, rt.area_id)}${aShort ? " · " + aShort : ""} (${rt.total_count}개 지점 · ${prog})`;
           if (rt.is_current && hasAny) opt.selected = true;
           routeSel.appendChild(opt);
         });
@@ -2247,7 +2259,7 @@
     }
 
     if (!hasAny) {
-      statusEl.textContent = hasSaved ? `${routeDisplayName(g.route_id, g.route_name, g.preset_origin) || "새 경로"} · #1 지점 설정 대기` : "설정된 경로 없음";
+      statusEl.textContent = hasSaved ? `${routeDisplayName(g.route_id, g.route_name, g.preset_origin, g.area_id) || "새 경로"} · #1 지점 설정 대기` : "설정된 경로 없음";
       listEl.innerHTML = `<div class="feed-empty">게임에서 F6을 누르거나 위의 「경로 그리기」를 클릭해 #1 시작 지점을 설정하세요. 안내 완료 후 「처음부터 안내」 또는 「＋새 경로」를 선택할 수 있습니다</div>`;
       return;
     }
@@ -2283,7 +2295,7 @@
       numBadge.className = "gps-wp-num";
       numBadge.textContent = isDone ? "✓" : String(idx + 1);
       leftSpan.appendChild(numBadge);
-      leftSpan.appendChild(document.createTextNode(wp.label || `경유 지점 ${idx + 1}`));
+      leftSpan.appendChild(document.createTextNode(waypointDisplayLabel(g, wp.label) || `경유 지점 ${idx + 1}`));
 
       const metaSpan = document.createElement("span");
       metaSpan.style.color = isAct ? "#6CF7D2" : "var(--ink-muted)";
@@ -3059,7 +3071,7 @@
         framePreset(result.gps.waypoints.map(p => [p.npx, p.npy]));
       }
       renderGpsPanel();
-      showToast({ title: "미니맵 경로 불러오기 완료", detail: result.gps.route_name + " · 첫 지점부터 안내" });
+      showToast({ title: "미니맵 경로 불러오기 완료", detail: routeDisplayName(result.gps.route_id, result.gps.route_name, result.gps.preset_origin, result.gps.area_id) + " · 첫 지점부터 안내" });
     } catch (error) {
       showToast({ title: "경로 불러오기 실패", detail: error.message });
       if (workshop.pane === "workshop") listStatus(error.message, () => loadWorkshopRoute(id));

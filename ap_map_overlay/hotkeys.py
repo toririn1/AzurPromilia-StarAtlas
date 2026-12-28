@@ -4,6 +4,8 @@ from __future__ import annotations
 import math
 import time
 
+from .route_labels_ko import snapshot_route_label
+
 
 DEFAULT_HOTKEYS = {
     "hotkey_mark_nearest": "Alt+E",
@@ -112,11 +114,11 @@ def skip_with_toast(gps, engine):
     state = gps.skip_current_waypoint() if gps else None
     if engine:
         if state is None:
-            engine.push_toast("暂无进行中的路线", "请先选择一条 GPS 路线", kind="info")
+            engine.push_toast("진행 중인 경로 없음", "GPS 경로를 먼저 선택하세요.", kind="info")
         elif state.completed:
-            engine.push_toast("已跳过最后一站，本线完成", state.route_name, kind="gps_step")
+            engine.push_toast("마지막 지점을 건너뛰어 경로 완료", snapshot_route_label(state), kind="gps_step")
         else:
-            engine.push_toast(f"已跳过本站，前往 #{state.active_idx + 1}", state.route_name, kind="gps_step")
+            engine.push_toast(f"현재 지점 건너뜀 · #{state.active_idx + 1}로 이동", snapshot_route_label(state), kind="gps_step")
     return state
 
 
