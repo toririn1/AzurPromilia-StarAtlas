@@ -1,12 +1,12 @@
 # Experimental opt-in light capture (private worktree)
 
-Base a5363669ff3cbe75f31c17988955beb54f59f42f, winter/light-capture, F:\StarAtlas-KO-Perf.
+Base 889d12ab30915cdc1c5a421e8ea9bd89ca0319b8, winter/light-next, F:\StarAtlas-KO-Light-Next.
 No dependency changes; existing F:\StarAtlas-KO\.venv is reused. Worktree state and logs are isolated; do not run two instances on port 18765.
 Default --capture-preset original retains the original scheduler. Explicit --capture-preset light only affects GPU overlay.
 
 ## Manual trial, after closing other instance (not run in validation)
 
-PowerShell from F:\StarAtlas-KO-Perf:
+PowerShell from F:\StarAtlas-KO-Light-Next:
 
     New-Item -Type Directory -Force .\state\tmp | Out-Null
     $env:TEMP="$PWD\state\tmp"
@@ -58,3 +58,26 @@ Offline verification: tests/test_roi_staging_reuse.py 7/7 mocked pixel/allocatio
 tests, tests/verify_capture_cadence.py 49/49 regression tests. No game/OS capture,
 GPU, or app run. Both normal downsample and map-exit full ROI paths checked using
 padded row pitch and intentionally contaminated stale bytes.
+
+## Integrated candidate validation
+
+Base: 889d12ab30915cdc1c5a421e8ea9bd89ca0319b8. Cherry-picked probe guard,
+cadence, and ROI reuse; only run_overlay.py argument merge needed. Both
+capture visibility and performance flags remain distinct:
+- `--capture-visibility pc` or `--capture-visibility moonlight` forces startup
+  visibility; omitted uses the candidate's own saved visibility.
+- `--capture-preset original` remains default.
+- `--capture-preset light` explicitly enables light cadence, genuine probe guard,
+  and ROI capacity reuse. No persistent automatic opt-in added.
+
+A candidate-only shortcut Start-Korean-Light.cmd reuses the existing sibling
+main venv when no local venv exists. It refuses to launch while port 18765 is
+listening, disables updates/workshop for the benchmark, and uses separate
+candidate state/log/temp folders. Do not start it until the main app is closed.
+The manual command above is equivalent; append `--capture-visibility moonlight`
+for an intentional remote capture trial.
+
+Actual merged worktree CPU/mock tests: ROI 7, core cadence/capture/GPS 49,
+Korean localization 20, exhaustive Korean 8, capture visibility 8, workshop
+access 8, region planner 16, region import service 7: total 123 passing.
+No real app/game/GPU capture or benchmark run.
