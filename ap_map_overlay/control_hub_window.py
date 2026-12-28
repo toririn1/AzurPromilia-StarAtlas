@@ -210,7 +210,7 @@ class HotkeyButton(QPushButton):
             self.hub.db.update_filters(**{self.field: value})
             self.hub.key_hint.setText(f"{value} 적용 완료. 게임 화면으로 돌아가면 사용할 수 있습니다.")
         except (ValueError, OSError) as error:
-            self.hub.key_hint.setText(str(error))
+            self.hub.key_hint.setText(meta.display_error_text(str(error)))
         self.restore()
         self.hub.refresh()
         return True
@@ -1948,7 +1948,7 @@ class ControlHubWindow(QWidget):
         try:
             self.db.flush_lane_opacity()
         except OSError as error:
-            QMessageBox.warning(self, "경로 점선 투명도 저장 실패", str(error))
+            QMessageBox.warning(self, "경로 점선 투명도 저장 실패", meta.display_error_text(str(error)))
 
     def make_switch(self, key, title, large=False):
         widget = Switch(title, large)
@@ -1963,7 +1963,7 @@ class ControlHubWindow(QWidget):
                 if key not in MODULE_DEFAULTS or self._displayed_revision == self.db.profile_revision:
                     self.db.update_filters(**{key: value})
         except OSError as error:
-            QMessageBox.warning(self, "로컬 기록 저장 실패", str(error))
+            QMessageBox.warning(self, "로컬 기록 저장 실패", meta.display_error_text(str(error)))
         self.last_version = -1
         self.refresh()
 
@@ -1985,7 +1985,7 @@ class ControlHubWindow(QWidget):
         try:
             action(*args, **kwargs)
         except (OSError, ValueError, IndexError) as error:
-            QMessageBox.warning(self, "작업을 완료하지 못했습니다.", str(error))
+            QMessageBox.warning(self, "작업을 완료하지 못했습니다.", meta.display_error_text(str(error)))
             self.last_version = -1
         self.refresh()
 
@@ -2009,7 +2009,7 @@ class ControlHubWindow(QWidget):
         try:
             rec = self.db.undo_last_auto()
         except OSError as error:
-            QMessageBox.warning(self, "로컬 기록 저장 실패", str(error))
+            QMessageBox.warning(self, "로컬 기록 저장 실패", meta.display_error_text(str(error)))
             return
         if rec and self.engine:
             self.engine.notify_undo(rec["poi_id"])
@@ -2045,7 +2045,7 @@ class ControlHubWindow(QWidget):
             self.db.update_filters(**DEFAULT_HOTKEYS)
             self.key_hint.setText("단축키 3종을 기본 설정으로 복원했습니다.")
         except OSError as error:
-            self.key_hint.setText(str(error))
+            self.key_hint.setText(meta.display_error_text(str(error)))
         self.refresh()
 
     def rename_route(self):
@@ -2091,13 +2091,13 @@ class ControlHubWindow(QWidget):
             self.route_action(self.db.delete_profile, self.db.active_profile_id)
 
     def export_profile(self):
-        path, _ = QFileDialog.getSaveFileName(self, "현재 프로필 내보내기", "星图账号.json", "JSON 프로필 (*.json)")
+        path, _ = QFileDialog.getSaveFileName(self, "현재 프로필 내보내기", "StarAtlas 프로필.json", "JSON 프로필 (*.json)")
         if path:
             try:
                 self.db.export_profile_bundle(path)
                 self.profile_hint.setText("현재 로컬 프로필의 진행 기록과 설정을 내보냈습니다. 파일을 안전하게 보관하세요.")
             except (ValueError, OSError) as error:
-                QMessageBox.warning(self, "내보내기 실패", str(error))
+                QMessageBox.warning(self, "내보내기 실패", meta.display_error_text(str(error)))
 
     def import_profile(self):
         path, _ = QFileDialog.getOpenFileName(self, "프로필 가져오기", "", "JSON 프로필 (*.json)")
@@ -2398,7 +2398,7 @@ class ControlHubWindow(QWidget):
         try:
             path = diagnostics.export_diagnostics_zip()
         except (OSError, RuntimeError) as error:
-            QMessageBox.warning(self, "진단 로그 내보내기 실패", str(error))
+            QMessageBox.warning(self, "진단 로그 내보내기 실패", meta.display_error_text(str(error)))
             return
         self.export_btn.setText("진단 파일 내보내기 완료 ✓")
         QTimer.singleShot(2400, lambda: self.export_btn.setText("진단 로그 내보내기"))
@@ -2413,7 +2413,7 @@ class ControlHubWindow(QWidget):
         try:
             diagnostics.open_log_directory()
         except OSError as error:
-            QMessageBox.warning(self, "로그 폴더를 열지 못했습니다.", str(error))
+            QMessageBox.warning(self, "로그 폴더를 열지 못했습니다.", meta.display_error_text(str(error)))
 
     def _copy_qq_group(self):
         cb = QApplication.clipboard()

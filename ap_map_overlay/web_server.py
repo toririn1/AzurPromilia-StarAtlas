@@ -18,6 +18,7 @@ from .modules import workshop_author as workshop_author_mod
 from .database import FILTER_GROUPS, MapDatabase, RAW_APBM_DIR
 from .localization_ko import area_label, category_label
 from .route_labels_ko import snapshot_route_label
+from .ui_text_ko import error_text, record_label
 from .gps_router import GpsNavigator
 from .hotkeys import skip_with_toast
 from .profiles import MODULE_SETTINGS
@@ -145,7 +146,7 @@ def create_web_app(
 
     @app.exception_handler(workshop.WorkshopError)
     async def workshop_error(request: Request, exc: workshop.WorkshopError) -> JSONResponse:
-        return JSONResponse({"ok": False, "code": exc.code, "error": str(exc)}, status_code=exc.status)
+        return JSONResponse({"ok": False, "code": exc.code, "error": str(exc), "error_ko": error_text(str(exc))}, status_code=exc.status)
 
     @app.middleware("http")
     async def no_cache_headers(request: Request, call_next: Any) -> Response:
@@ -466,7 +467,7 @@ def create_web_app(
             rec = db.undo_last_auto()
         if rec:
             engine.notify_undo(str(rec.get("poi_id", "")))
-            engine.push_toast("已撤销最近核销", f"{rec.get('name', '')} 已恢复为未完成", kind="undo")
+            engine.push_toast("최근 완료 체크 취소", f"{record_label(db, rec)} · 미완료로 복원", kind="undo")
         return JSONResponse({"ok": rec is not None, "restored": rec, "state_version": db.state_version})
 
     @app.post("/api/overlay/toggle_interactive")

@@ -6,6 +6,7 @@ import math
 
 from ..font_ko import ko_font
 from ..feature_modules import is_enabled
+from ..ui_text_ko import direction_display_text
 
 
 def follow_mode(db) -> str:
@@ -140,5 +141,5 @@ def _alert_image(text, font_px):
 
 def alert_sprite(state, w, h):
     text, opacity = state
-    image = _alert_image(text, max(13, min(26, round(17 * h / 1080))))
+    image = _alert_image(direction_display_text(text), max(13, min(26, round(17 * h / 1080))))
     return image, round((w - image.width()) / 2), round(h * .14 - image.height() / 2), opacity

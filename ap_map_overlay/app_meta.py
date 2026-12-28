@@ -40,7 +40,8 @@ DATA_SOURCE_SUMMARY_KO = "오픈소스 커뮤니티의 오프라인 지도 데�
 DATA_SOURCE_DETAIL_KO = "내장 지도와 탐색 지점은 오픈소스 커뮤니티의 공유 데이터를 기반으로 합니다. 새싹 골짜기, 플리스 성방, 샤루루 마을의 지점과 보스 이미지, 자주 쓰는 탐색 경로를 포함합니다. 지도·아이콘·탐색 진행 기록은 모두 PC에 저장되며 오프라인으로 사용됩니다."
 CAPTURE_DETAIL_KO = "Windows 11에서는 WGC로 게임 창을 우선 캡처합니다. Windows 10에서는 전경 게임 영역을 DXGI로, 백그라운드 창 화면을 PrintWindow로 캡처합니다. D3D11로 레이어를 렌더링하며 프로세스 주입 및 메모리 읽기·쓰기를 하지 않습니다."
 def display_error_text(raw: str) -> str:
-    return {"显卡初始化超时": "GPU 초기화 시간 초과"}.get(raw, raw)
+    from ap_map_overlay.ui_text_ko import error_text
+    return error_text(raw)
 
 RELEASE_NOTES: tuple[dict[str, object], ...] = (
     {

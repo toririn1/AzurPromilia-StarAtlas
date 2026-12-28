@@ -75,7 +75,7 @@ class RuntimeKoreanDisplayTest(unittest.TestCase):
         groups=literal(assign_value(fn,'quick_groups'))
         self.assertEqual([k for k,v in groups],['kibo_puzzle','chest','daily_chest','astraxiom','wumi','egg','boss','challenge','capturable_kibo'])
         self.assertEqual(dict(groups)['wumi'],'우미')
-        self.assertEqual(dict(groups)['astraxiom'],'星律')
+        self.assertEqual(dict(groups)['astraxiom'],'별의 선율')
         tray=parse(APP/'win32_tray.py')
         cmds=[c.args[2].id for c in call_nodes(tray,'AppendMenuW') if len(c.args)==4 and isinstance(c.args[2],ast.Name)]
         self.assertIn('CMD_OPEN_WEB',cmds)

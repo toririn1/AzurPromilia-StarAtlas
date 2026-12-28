@@ -5,6 +5,7 @@ import math
 import time
 
 from .route_labels_ko import snapshot_route_label
+from .ui_text_ko import record_label
 
 
 DEFAULT_HOTKEYS = {
@@ -107,7 +108,7 @@ class ForegroundHotkeys:
         try:
             run_hotkey(action, db, engine, gps)
         except OSError:
-            engine.push_toast("存档写入失败", "请检查存档目录的写入权限", kind="info")
+            engine.push_toast("진행 기록 저장 실패", "저장 폴더의 쓰기 권한을 확인하세요.", kind="info")
 
 
 def skip_with_toast(gps, engine):
@@ -129,9 +130,9 @@ def run_hotkey(action, db, engine, gps):
         rec = db.undo_last_auto()
         if rec:
             engine.notify_undo(rec["poi_id"])
-            engine.push_toast("已撤销最近核销", f"{rec.get('name', '点位')} 已恢复为未完成", kind="undo")
+            engine.push_toast("최근 완료 체크 취소", f"{record_label(db, rec)} · 미완료로 복원", kind="undo")
         else:
-            engine.push_toast("暂无可撤销记录", "可撤销自动核销或快捷键核销", kind="info")
+            engine.push_toast("취소할 기록 없음", "자동 또는 단축키 완료 체크를 취소할 수 있습니다.", kind="info")
         return rec
     if action != "hotkey_mark_nearest":
         raise ValueError("未知快捷键操作")
@@ -140,12 +141,12 @@ def run_hotkey(action, db, engine, gps):
             or not snap.player_known or not snap.minimap_confidence > 0
             or not all(map(math.isfinite, (snap.player_wx, snap.player_wz)))
             or (snap.capture_mono and time.perf_counter() - snap.capture_mono > 1.5)):
-        engine.push_toast("小地图尚未定位", "请在大世界定位成功后再核销", kind="info")
+        engine.push_toast("미니맵 위치 미확인", "필드에서 위치가 확인된 뒤 완료 체크하세요.", kind="info")
         return None
     rec = db.mark_nearest(snap.active_area_id, snap.player_wx, snap.player_wz)
     if rec:
-        engine.push_toast(f"已核销：{rec['name']}（{rec['distance_m']:.0f}m）",
-                          f"按 {db.hotkey_undo_mark} 撤销", kind="auto_done")
+        engine.push_toast(f"완료 체크: {record_label(db, rec)} ({rec['distance_m']:.0f}m)",
+                          f"{db.hotkey_undo_mark}로 취소", kind="auto_done")
     else:
-        engine.push_toast("附近 30m 内无可核销点位", "只查找已开启图层的未完成点位", kind="info")
+        engine.push_toast("30m 이내에 완료 체크할 지점 없음", "켜진 레이어의 미완료 지점만 검색합니다.", kind="info")
     return rec

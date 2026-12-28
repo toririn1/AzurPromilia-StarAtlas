@@ -60,6 +60,7 @@ from .d3d11_compositor import (
 )
 from .app_meta import OVERLAY_TITLE, OVERLAY_DISPLAY_TITLE
 from .database import FILTER_GROUPS, GROUP_META, MapDatabase, RAW_APBM_DIR
+from .ui_text_ko import game_display_text
 from .localization_ko import area_label
 from .route_labels_ko import snapshot_route_label, snapshot_waypoint_label
 from .feature_modules import is_enabled
@@ -1434,7 +1435,7 @@ class D3D11FrameLockedOverlay:
                         for z in collect_zones_vis:
                             ring_r = max(28, min(104, round(z["radius_native"] * inv_scale + 16)))
                             icon_r = max(13, round(base_r_int * 1.25))
-                            zargs = (z["icon_url"], z["name"], z["count"], z["cat"], ring_r, icon_r, max(11, font_px))
+                            zargs = (z["icon_url"], game_display_text(z["members"][0].get("name_ko"), z["name"]), z["count"], z["cat"], ring_r, icon_r, max(11, font_px))
                             zimg, zax, zay = collect_zone_sprite(*zargs)
                             zu0, zv0, zu1, zv1, zsw, zsh = baker.atlas.ensure_qimage(("collect_zone", *zargs), zimg)
                             cached_sng.append((zu0, zv0, zu1, zv1, zsw, zsh, zax, zay,
@@ -1445,7 +1446,7 @@ class D3D11FrameLockedOverlay:
                             r_int = hov_r_int if is_hov else base_r_int
                             if poi.get("display_species"):
                                 radius = max(14, round(base_r_int * 1.35))
-                                args = (poi["icon_url"], poi.get("display_species_ko", poi["display_species"]), radius, max(11, font_px),
+                                args = (poi["icon_url"], game_display_text(poi.get("display_species_ko"), poi["display_species"]), radius, max(11, font_px),
                                         poi["status"], is_hov)
                                 image, ax, ay = habitat_sprite(*args)
                                 u0, v0, u1, v1, sw, sh = baker.atlas.ensure_qimage(("habitat", *args), image)
@@ -1471,8 +1472,8 @@ class D3D11FrameLockedOverlay:
                             y_pad = 0
                             if want_label:
                                 alias = poi.get("name_ko")
-                                display_name = alias if isinstance(alias, str) and alias else poi["name"]
-                                txt = f"{display_name} · {poi['subtitle']}" if (is_hov and poi["subtitle"]) else display_name
+                                display_name = game_display_text(alias, poi["name"])
+                                txt = f"{display_name} · {game_display_text(poi.get('subtitle_ko'), poi['subtitle'], '세부 정보 미확인')}" if (is_hov and poi["subtitle"]) else display_name
                                 style_kind = "verified_undone" if poi["status"] == "verified_undone" else poi["tier"]
                                 cand_lbl = baker.get_label(txt, style_kind, font_px, pill_card=is_hov)
                                 lw, lh = cand_lbl[4], cand_lbl[5]
@@ -1993,7 +1994,7 @@ class D3D11FrameLockedOverlay:
                 ("kibo_puzzle", "키보 퍼즐"),
                 ("chest", "상자"),
                 ("daily_chest", "일일 상자"),
-                ("astraxiom", "星律"),
+                ("astraxiom", "별의 선율"),
                 ("wumi", "우미"),
                 ("egg", "키보 알"),
                 ("boss", "보스"),

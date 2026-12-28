@@ -11,9 +11,9 @@ MIN_DETECT_RADIUS_M = 30.0
 MAX_DETECT_RADIUS_M = 120.0
 
 PRESET_RADII: tuple[dict[str, object], ...] = (
-    {"value": round(DEFAULT_DETECT_RADIUS_M, 1), "label": "50m", "hint": "小地图标准探测范围"},
-    {"value": 80.0, "label": "80m", "hint": "滑翔宽视野扫图"},
-    {"value": 100.0, "label": "100m", "hint": "坐骑飞行全图扫图"},
+    {"value": round(DEFAULT_DETECT_RADIUS_M, 1), "label": "50m", "hint": "小地图标准探测范围", "hint_ko": "미니맵 기본 탐색 범위"},
+    {"value": 80.0, "label": "80m", "hint": "滑翔宽视野扫图", "hint_ko": "활공 중 넓은 범위 탐색"},
+    {"value": 100.0, "label": "100m", "hint": "坐骑飞行全图扫图", "hint_ko": "탈것 비행으로 지도 전체 탐색"},
 )
 
 

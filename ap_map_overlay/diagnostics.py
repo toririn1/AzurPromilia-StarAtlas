@@ -489,8 +489,8 @@ class Diagnostics:
         log.critical("未捕获 Python 异常 %s\n%s", path.name, report)
         self.pending.join()
         if self.gui:
-            ctypes.windll.user32.MessageBoxW(None, f"发生异常。请将 logs 文件夹中的日志发到{app_meta.QQ_GROUP}。",
-                                            app_meta.APP_NAME, 0x10)
+            ctypes.windll.user32.MessageBoxW(None, f"오류가 발생했습니다. logs 폴더의 로그를 {app_meta.QQ_GROUP_DISPLAY}에 보내 주세요.",
+                                            app_meta.APP_DISPLAY_NAME, 0x10)
         return path
 
     def sample(self, snap, map_image, minimap_source, *, client_rect=None):
@@ -596,7 +596,7 @@ class Diagnostics:
                             summary["attach_crops"] = self.attach_crops
                             continue
                         while True:
-                            dest = _dated_path(self.directory, "星图诊断日志_", ".zip")
+                            dest = _dated_path(self.directory, "StarAtlas_진단로그_", ".zip")
                             try:
                                 tmp.rename(dest)
                                 return dest

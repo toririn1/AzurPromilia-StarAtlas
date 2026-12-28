@@ -48,6 +48,7 @@ import win32con
 import win32gui
 
 from .database import GROUP_META, MapDatabase, RAW_APBM_DIR
+from .ui_text_ko import game_display_text
 from .localization_ko import area_label, category_label
 from .feature_modules import is_enabled
 from .hotkeys import ForegroundHotkeys, run_hotkey
@@ -1247,7 +1248,7 @@ class MoonlightTransparentOverlay(QWidget):
             for z in collect_zones_vis:
                 ring_r = max(28, min(104, round(z["radius_native"] * inv_scale + 16)))
                 icon_r = max(13, round(base_r_int * 1.25))
-                zargs = (z["icon_url"], z["name"], z["count"], z["cat"], ring_r, icon_r, max(11, font_px))
+                zargs = (z["icon_url"], game_display_text(z["members"][0].get("name_ko"), z["name"]), z["count"], z["cat"], ring_r, icon_r, max(11, font_px))
                 zkey = ("collect_zone", *zargs)
                 if zkey not in self._marker_sprites:
                     zimg, zax, zay = collect_zone_sprite(*zargs)
@@ -1260,7 +1261,7 @@ class MoonlightTransparentOverlay(QWidget):
                 r_int = hov_r_int if is_hov else base_r_int
                 if poi.get("display_species"):
                     radius = max(14, round(base_r_int * 1.35))
-                    args = (poi["icon_url"], poi.get("display_species_ko", poi["display_species"]), radius, max(11, font_px), poi["status"], is_hov)
+                    args = (poi["icon_url"], game_display_text(poi.get("display_species_ko"), poi["display_species"]), radius, max(11, font_px), poi["status"], is_hov)
                     key = ("habitat", *args)
                     if key not in self._marker_sprites:
                         image, ax, ay = habitat_sprite(*args)
@@ -1289,8 +1290,8 @@ class MoonlightTransparentOverlay(QWidget):
                 y_pad = 0
                 if want_label:
                     alias = poi.get("name_ko")
-                    display_name = alias if isinstance(alias, str) and alias else poi["name"]
-                    txt = f"{display_name} · {poi['subtitle']}" if (is_hov and poi["subtitle"]) else display_name
+                    display_name = game_display_text(alias, poi["name"])
+                    txt = f"{display_name} · {game_display_text(poi.get('subtitle_ko'), poi['subtitle'], '세부 정보 미확인')}" if (is_hov and poi["subtitle"]) else display_name
                     style_kind = "verified_undone" if poi["status"] == "verified_undone" else poi["tier"]
                     cand_lbl = self._get_label_sprite(txt, style_kind, font_px, pill_card=is_hov)
                     lw = cand_lbl.width()

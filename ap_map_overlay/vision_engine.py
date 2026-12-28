@@ -29,6 +29,7 @@ from . import diagnostics
 from .database import AreaAtlas, MapDatabase, PoiEntry, RAW_APBM_DIR
 from .app_meta import APP_NAME, OVERLAY_TITLE
 from .gps_router import GpsNavigator
+from .ui_text_ko import gps_event_label, point_label, point_category_label
 from .star_compass import StarCompass, StarCompassState
 from .modules import sweep_footprint
 from .raw_input_atw import AsyncTimewarpEngine
@@ -1309,19 +1310,19 @@ class VisionEngine:
         if ev.get("event") == "route_completed":
             log.info("GPS 路线已完成")
             self.push_toast(
-                "GPS 领航终点已抵达",
-                f"已完成全部 {ev.get('total_waypoints', 0)} 个检查点路线",
+                "GPS 목적지 도착",
+                f"총 {ev.get('total_waypoints', 0)}개 경유 지점 안내 완료",
                 kind="gps_done",
             )
         elif ev.get("event") == "waypoint_reached":
             log.info("GPS 已切换至下一航点")
             r_idx = int(ev.get("reached_index", 0)) + 1
-            nxt_lbl = ev.get("next_label") or f"检查点 #{r_idx + 1}"
+            nxt_lbl = gps_event_label(self.gps.get_snapshot(), ev.get("next_label") or f"경유 지점 #{r_idx + 1}", self.db)
             nxt_dist = ev.get("next_dist_m")
-            dist_txt = f" · 距下一站 {nxt_dist:.0f}m" if isinstance(nxt_dist, (int, float)) else ""
+            dist_txt = f" · 다음 지점까지 {nxt_dist:.0f}m" if isinstance(nxt_dist, (int, float)) else ""
             self.push_toast(
-                f"已到达检查点 #{r_idx}",
-                f"自动切换领航线至：{nxt_lbl}{dist_txt}",
+                f"경유 지점 #{r_idx} 도착",
+                f"다음 안내 지점: {nxt_lbl}{dist_txt}",
                 kind="gps_step",
             )
 
@@ -3109,8 +3110,8 @@ class VisionEngine:
                             if rec is not None:
                                 zone_state = "auto_marked_done_on_spot"
                                 self.push_toast(
-                                    f"已自动核销{poi.name}",
-                                    f"脚下 {dist_m:.1f}m 停步确认已拿空（若在高低层按 {self.db.hotkey_undo_mark} 撤销）",
+                                    f"자동 완료 체크: {point_label(poi)}",
+                                    f"{dist_m:.1f}m 지점에 멈춰 수집 완료로 판단 (층이 다르면 {self.db.hotkey_undo_mark}로 취소)",
                                     kind="auto_done",
                                 )
                 else:
@@ -3152,8 +3153,8 @@ class VisionEngine:
                             if rec is not None:
                                 zone_state = "auto_marked_done_checkmark"
                                 self.push_toast(
-                                    f"识别到小地图 ✓ 已完成{poi.category_label}",
-                                    f"{poi.name}（{dist_m:.0f}m 处检测到完成对勾 · {self.db.hotkey_undo_mark} 可撤销）",
+                                    f"미니맵 ✓ 완료 확인: {point_category_label(poi)}",
+                                    f"{point_label(poi)} ({dist_m:.0f}m에서 완료 표시 감지 · {self.db.hotkey_undo_mark}로 취소)",
                                     kind="auto_done",
                                 )
                 elif verdict == "active_icon":
@@ -3165,8 +3166,8 @@ class VisionEngine:
                     if st["alert"] >= 2:
                         if self.db.mark_verified_undone(poi.id):
                             self.push_toast(
-                                f"小地图发现未做{poi.category_label}",
-                                f"{poi.name}（距离 {dist_m:.0f}m 亮出未做图标，已在大地图高亮锁定）",
+                                f"미니맵 미완료 감지: {point_category_label(poi)}",
+                                f"{point_label(poi)} ({dist_m:.0f}m에서 미완료 아이콘 감지 · 큰 지도 강조 표시)",
                                 kind="verified_undone",
                             )
                 elif verdict == "quiet_terrain":
@@ -3188,8 +3189,8 @@ class VisionEngine:
                                 if rec is not None:
                                     zone_state = "auto_marked_done_quiet"
                                     self.push_toast(
-                                        f"已自动核销{poi.category_label}",
-                                        f"{poi.name}（{dist_m:.0f}m 路过小地图无反应 · {self.db.hotkey_undo_mark} 可撤销）",
+                                        f"자동 완료 체크: {point_category_label(poi)}",
+                                        f"{point_label(poi)} ({dist_m:.0f}m 통과 시 미니맵 반응 없음 · {self.db.hotkey_undo_mark}로 취소)",
                                         kind="auto_done",
                                     )
                     else:

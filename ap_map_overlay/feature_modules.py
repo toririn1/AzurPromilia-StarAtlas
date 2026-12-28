@@ -18,6 +18,7 @@ from dataclasses import dataclass
 import os
 import threading
 from typing import Iterator
+from .ui_text_ko import FEATURES_KO
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +141,8 @@ def module_catalog() -> list[dict[str, object]]:
             "id": spec.module_id,
             "title": spec.title,
             "summary": spec.summary,
+            "title_ko": FEATURES_KO[spec.module_id][0],
+            "summary_ko": FEATURES_KO[spec.module_id][1],
             "backend_module": spec.backend_module,
             "enabled": flags[spec.module_id],
         }
