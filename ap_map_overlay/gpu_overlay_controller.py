@@ -2451,6 +2451,8 @@ class D3D11FrameLockedOverlay:
             self._hwnd = self._create_dcomp_hwnd()
             # Only duplicate the desktop when the HWND was successfully excluded.
             gpu = D3D11GpuEngine(desktop_duplication=self._wda_excluded)
+            if self._capture_cadence is not None:
+                gpu.enable_roi_staging_reuse()
             self.gpu_adapter_name = gpu.adapter_name
             self.gpu_vram_mb = gpu.vram_mb
             wgc = None

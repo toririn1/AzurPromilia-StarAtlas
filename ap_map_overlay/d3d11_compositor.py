@@ -978,6 +978,9 @@ class D3D11GpuEngine:
         self.rtv_down_rt = ctypes.c_void_p()
         self.tex_down_stage = ctypes.c_void_p()
         self._roi_stage_size: tuple[int, int] = (0, 0)
+        # Opt-in light preset only; original path retains exact-size allocations.
+        self._reuse_roi_staging = False
+        self.roi_staging_allocations = 0
         self.tex_roi_stage = ctypes.c_void_p()
 
         # DirectComposition SwapChain resources
@@ -1331,6 +1334,8 @@ class D3D11GpuEngine:
         _com_release(self.rtv_down_rt)
         _com_release(self.tex_down_rt)
         _com_release(self.tex_down_stage)
+        if self._reuse_roi_staging:
+            self._reset_roi_staging()
 
         # Pure native GPU-tiled SRV texture (NO GDI_COMPATIBLE layout penalty on 165Hz DuplicateOutput hot path!)
         td_vp = D3D11_TEXTURE2D_DESC(
@@ -1380,10 +1385,34 @@ class D3D11GpuEngine:
         assert self._CreateTexture2D(self.dev, ctypes.byref(td_st), None, ctypes.byref(self.tex_down_stage)) >= 0
         self._vp_size = (vw, vh)
 
-    def _ensure_roi_staging(self, rw: int, rh: int) -> None:
-        if self._roi_stage_size == (rw, rh) and self.tex_roi_stage.value:
-            return
+    def enable_roi_staging_reuse(self) -> None:
+        """Retain one bounded capacity for the current viewport generation."""
+        self._reuse_roi_staging = True
+
+    def _reset_roi_staging(self) -> None:
         _com_release(self.tex_roi_stage)
+        self._roi_stage_size = (0, 0)
+
+    def _ensure_roi_staging(self, rw: int, rh: int) -> None:
+        if self._reuse_roi_staging:
+            vw, vh = self._vp_size
+            # All packed regions are no wider than the viewport. Their combined
+            # height is at most three viewport heights. D3D11 dimension cap.
+            max_w, max_h = min(vw, 16384), min(vh * 3, 16384)
+            if not 1 <= rw <= max_w or not 1 <= rh <= max_h:
+                raise ValueError("ROI staging request exceeds viewport capacity")
+            cw, ch = self._roi_stage_size if self.tex_roi_stage.value else (0, 0)
+            if self.tex_roi_stage.value and rw <= cw and rh <= ch:
+                return
+            rw, rh = max(rw, cw), max(rh, ch)
+            # Allocate transactionally: on failure retain old capacity, do not
+            # perform a copy/read with an invalid or undersized texture.
+            target = ctypes.c_void_p()
+        else:
+            if self._roi_stage_size == (rw, rh) and self.tex_roi_stage.value:
+                return
+            _com_release(self.tex_roi_stage)
+            target = self.tex_roi_stage
         td = D3D11_TEXTURE2D_DESC(
             Width=rw,
             Height=rh,
@@ -1396,7 +1425,16 @@ class D3D11GpuEngine:
             CPUAccessFlags=D3D11_CPU_ACCESS_READ,
             MiscFlags=0,
         )
-        assert self._CreateTexture2D(self.dev, ctypes.byref(td), None, ctypes.byref(self.tex_roi_stage)) >= 0
+        if self._reuse_roi_staging:
+            hr = self._CreateTexture2D(self.dev, ctypes.byref(td), None, ctypes.byref(target))
+            if hr < 0 or not target.value:
+                _com_release(target)
+                raise RuntimeError(f"Create ROI staging failed: 0x{hr & 0xFFFFFFFF:08X}")
+            _com_release(self.tex_roi_stage)
+            self.tex_roi_stage = target
+            self.roi_staging_allocations += 1
+        else:
+            assert self._CreateTexture2D(self.dev, ctypes.byref(td), None, ctypes.byref(target)) >= 0
         self._roi_stage_size = (rw, rh)
 
     def upload_cpu_bgra_to_viewport(self, frame_bgra: np.ndarray) -> None:
@@ -1986,3 +2024,5 @@ class D3D11GpuEngine:
             "dupl", "output1", "dxgi_dev", "ctx", "dev", "adapter", "factory",
         ):
             _com_release(getattr(self, attr, None))
+        if self._reuse_roi_staging:
+            self._roi_stage_size = (0, 0)

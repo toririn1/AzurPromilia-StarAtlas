@@ -68,6 +68,7 @@ class LightMockLoop(original.OverlayLoopTests):
              patch.object(overlay.time,'perf_counter',side_effect=monotonic), \
              patch.object(overlay.sweep_footprint,'active',return_value=False):
             self.run_frames(19045,[True]*16)
+        self.gpu.enable_roi_staging_reuse.assert_called_once_with()
         counts=self.ctrl.wgc_info['cadence_counts']
         self.assertGreater(counts['cadence_skips'],0)
         self.assertGreater(counts['new_frames'],0)
