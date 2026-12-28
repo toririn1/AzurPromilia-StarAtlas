@@ -1468,7 +1468,9 @@ class D3D11FrameLockedOverlay:
                             lbl_entry: tuple[float, float, float, float, int, int] | None = None
                             y_pad = 0
                             if want_label:
-                                txt = f"{poi['name']} · {poi['subtitle']}" if (is_hov and poi["subtitle"]) else poi["name"]
+                                alias = poi.get("name_ko")
+                                display_name = alias if isinstance(alias, str) and alias else poi["name"]
+                                txt = f"{display_name} · {poi['subtitle']}" if (is_hov and poi["subtitle"]) else display_name
                                 style_kind = "verified_undone" if poi["status"] == "verified_undone" else poi["tier"]
                                 cand_lbl = baker.get_label(txt, style_kind, font_px, pill_card=is_hov)
                                 lw, lh = cand_lbl[4], cand_lbl[5]

@@ -1287,7 +1287,9 @@ class MoonlightTransparentOverlay(QWidget):
                 lbl_half_w = 0.0
                 y_pad = 0
                 if want_label:
-                    txt = f"{poi['name']} · {poi['subtitle']}" if (is_hov and poi["subtitle"]) else poi["name"]
+                    alias = poi.get("name_ko")
+                    display_name = alias if isinstance(alias, str) and alias else poi["name"]
+                    txt = f"{display_name} · {poi['subtitle']}" if (is_hov and poi["subtitle"]) else display_name
                     style_kind = "verified_undone" if poi["status"] == "verified_undone" else poi["tier"]
                     cand_lbl = self._get_label_sprite(txt, style_kind, font_px, pill_card=is_hov)
                     lw = cand_lbl.width()

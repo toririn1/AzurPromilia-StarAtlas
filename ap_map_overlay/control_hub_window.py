@@ -124,6 +124,26 @@ def rule(vertical=False):
     return item
 
 
+
+# Display aliases for exact, bundled preset IDs/names only; identity stays raw.
+_PRESET_LABELS_KO = {'gzhzr-fls-1-full.apbroute': ('弗利斯 · 完整扫图（3 条）', '전체 탐색', '플리스 성방 · 전체 탐색 (3개 구간)'), 'gzhzr-fls-2-mini.apbroute': ('弗利斯 · 极简扫图（15 条短线）', '간편 탐색', '플리스 성방 · 간편 탐색 (15개 구간)'), 'gzhzr-fls-3-boss.apbroute': ('弗利斯 · 可选 Boss 路线（2 条）', '선택 보스 경로', '플리스 성방 · 선택 보스 경로 (2개 구간)'), 'gzhzr-xysg-1-full.apbroute': ('新芽山谷 · 完整扫图（3 条）', '전체 탐색', '새싹 골짜기 · 전체 탐색 (3개 구간)'), 'gzhzr-xysg-2-mini.apbroute': ('新芽山谷 · 极简扫图（14 条短线）', '간편 탐색', '새싹 골짜기 · 간편 탐색 (14개 구간)'), 'gzhzr-xysg-3-boss.apbroute': ('新芽山谷 · 可选 Boss 路线（2 条）', '선택 보스 경로', '새싹 골짜기 · 선택 보스 경로 (2개 구간)'), 'gzhzr-xysg-4-butterfly-bat.apbroute': ('新芽山谷 · 幻蝶 × 影蝠 定向路线', '나비·박쥐 집중 탐색', '새싹 골짜기 · 나비·박쥐 집중 탐색'), 'daily_chest_100000': ('每日宝箱 · 扫图路线', '일일 보물상자 후보', '새싹 골짜기 · 일일 보물상자 후보'), 'daily_chest_101000': ('每日宝箱 · 扫图路线', '일일 보물상자 후보', '플리스 성방 · 일일 보물상자 후보'), 'daily_chest_200000': ('每日宝箱 · 扫图路线', '일일 보물상자 후보', '샤루루 마을 · 일일 보물상자 후보')}
+_GENERATED_PRESET_NAMES_KO = {'预设·弗利斯 · 完整扫图（3 条）': '기본 경로 · 플리스 성방 · 전체 탐색 (3개 구간)', '预设·弗利斯·完整扫图 · 第 1 条': '기본 경로 · 플리스 성방 · 전체 탐색 · 1번 구간', '预设·弗利斯·完整扫图 · 第 2 条': '기본 경로 · 플리스 성방 · 전체 탐색 · 2번 구간', '预设·弗利斯·完整扫图 · 第 3 条': '기본 경로 · 플리스 성방 · 전체 탐색 · 3번 구간', '预设·弗利斯 · 极简扫图（15 条短线）': '기본 경로 · 플리스 성방 · 간편 탐색 (15개 구간)', '预设·弗利斯·极简扫图 · 第 1 条': '기본 경로 · 플리스 성방 · 간편 탐색 · 1번 구간', '预设·弗利斯·极简扫图 · 第 2 条': '기본 경로 · 플리스 성방 · 간편 탐색 · 2번 구간', '预设·弗利斯·极简扫图 · 第 3 条': '기본 경로 · 플리스 성방 · 간편 탐색 · 3번 구간', '预设·弗利斯·极简扫图 · 第 4 条': '기본 경로 · 플리스 성방 · 간편 탐색 · 4번 구간', '预设·弗利斯·极简扫图 · 第 5 条': '기본 경로 · 플리스 성방 · 간편 탐색 · 5번 구간', '预设·弗利斯·极简扫图 · 第 6 条': '기본 경로 · 플리스 성방 · 간편 탐색 · 6번 구간', '预设·弗利斯·极简扫图 · 第 7 条': '기본 경로 · 플리스 성방 · 간편 탐색 · 7번 구간', '预设·弗利斯·极简扫图 · 第 8 条': '기본 경로 · 플리스 성방 · 간편 탐색 · 8번 구간', '预设·弗利斯·极简扫图 · 第 9 条': '기본 경로 · 플리스 성방 · 간편 탐색 · 9번 구간', '预设·弗利斯·极简扫图 · 第 10 条': '기본 경로 · 플리스 성방 · 간편 탐색 · 10번 구간', '预设·弗利斯·极简扫图 · 第 11 条': '기본 경로 · 플리스 성방 · 간편 탐색 · 11번 구간', '预设·弗利斯·极简扫图 · 第 12 条': '기본 경로 · 플리스 성방 · 간편 탐색 · 12번 구간', '预设·弗利斯·极简扫图 · 第 13 条': '기본 경로 · 플리스 성방 · 간편 탐색 · 13번 구간', '预设·弗利斯·极简扫图 · 第 14 条': '기본 경로 · 플리스 성방 · 간편 탐색 · 14번 구간', '预设·弗利斯·极简扫图 · 第 15 条': '기본 경로 · 플리스 성방 · 간편 탐색 · 15번 구간', '预设·弗利斯 · 可选 Boss 路线（2 条）': '기본 경로 · 플리스 성방 · 선택 보스 경로 (2개 구간)', '预设·弗利斯·可选 Boss · B1': '기본 경로 · 플리스 성방 · 선택 보스 경로 · B1', '预设·弗利斯·可选 Boss · B2': '기본 경로 · 플리스 성방 · 선택 보스 경로 · B2', '预设·新芽山谷 · 完整扫图（3 条）': '기본 경로 · 새싹 골짜기 · 전체 탐색 (3개 구간)', '预设·新芽山谷·完整扫图 · 第 1 条': '기본 경로 · 새싹 골짜기 · 전체 탐색 · 1번 구간', '预设·新芽山谷·完整扫图 · 第 2 条': '기본 경로 · 새싹 골짜기 · 전체 탐색 · 2번 구간', '预设·新芽山谷·完整扫图 · 第 3 条': '기본 경로 · 새싹 골짜기 · 전체 탐색 · 3번 구간', '预设·新芽山谷 · 极简扫图（14 条短线）': '기본 경로 · 새싹 골짜기 · 간편 탐색 (14개 구간)', '预设·新芽山谷·极简扫图 · 第 1 条': '기본 경로 · 새싹 골짜기 · 간편 탐색 · 1번 구간', '预设·新芽山谷·极简扫图 · 第 2 条': '기본 경로 · 새싹 골짜기 · 간편 탐색 · 2번 구간', '预设·新芽山谷·极简扫图 · 第 3 条': '기본 경로 · 새싹 골짜기 · 간편 탐색 · 3번 구간', '预设·新芽山谷·极简扫图 · 第 4 条': '기본 경로 · 새싹 골짜기 · 간편 탐색 · 4번 구간', '预设·新芽山谷·极简扫图 · 第 5 条': '기본 경로 · 새싹 골짜기 · 간편 탐색 · 5번 구간', '预设·新芽山谷·极简扫图 · 第 6 条': '기본 경로 · 새싹 골짜기 · 간편 탐색 · 6번 구간', '预设·新芽山谷·极简扫图 · 第 7 条': '기본 경로 · 새싹 골짜기 · 간편 탐색 · 7번 구간', '预设·新芽山谷·极简扫图 · 第 8 条': '기본 경로 · 새싹 골짜기 · 간편 탐색 · 8번 구간', '预设·新芽山谷·极简扫图 · 第 9 条': '기본 경로 · 새싹 골짜기 · 간편 탐색 · 9번 구간', '预设·新芽山谷·极简扫图 · 第 10 条': '기본 경로 · 새싹 골짜기 · 간편 탐색 · 10번 구간', '预设·新芽山谷·极简扫图 · 第 11 条': '기본 경로 · 새싹 골짜기 · 간편 탐색 · 11번 구간', '预设·新芽山谷·极简扫图 · 第 12 条': '기본 경로 · 새싹 골짜기 · 간편 탐색 · 12번 구간', '预设·新芽山谷·极简扫图 · 第 13 条': '기본 경로 · 새싹 골짜기 · 간편 탐색 · 13번 구간', '预设·新芽山谷·极简扫图 · 第 14 条': '기본 경로 · 새싹 골짜기 · 간편 탐색 · 14번 구간', '预设·新芽山谷 · 可选 Boss 路线（2 条）': '기본 경로 · 새싹 골짜기 · 선택 보스 경로 (2개 구간)', '预设·新芽山谷·可选 Boss · B1': '기본 경로 · 새싹 골짜기 · 선택 보스 경로 · B1', '预设·新芽山谷·可选 Boss · B2': '기본 경로 · 새싹 골짜기 · 선택 보스 경로 · B2', '预设·新芽山谷 · 幻蝶 × 影蝠 定向路线': '기본 경로 · 새싹 골짜기 · 나비·박쥐 집중 탐색', '预设·新芽山谷·幻蝶 × 影蝠 · 第 1 条': '기본 경로 · 새싹 골짜기 · 나비·박쥐 집중 탐색 · 1번 구간', '预设·每日宝箱·扫图 · 新芽山谷': '기본 경로 · 새싹 골짜기 · 일일 보물상자 후보', '预设·每日宝箱·扫图 · 弗利斯城邦': '기본 경로 · 플리스 성방 · 일일 보물상자 후보', '预设·每日宝箱·扫图 · 夏露露村': '기본 경로 · 샤루루 마을 · 일일 보물상자 후보', '预设·每日宝箱 · 扫图路线': '기본 경로 · 일일 보물상자 후보'}
+
+def preset_display_labels(route):
+    source_name = route["name"]
+    record = _PRESET_LABELS_KO.get(route["id"])
+    if record is not None and source_name == record[0]:
+        return record[1], record[2]
+    return source_name.split("（")[0].split("·")[-1].strip(), source_name
+
+def route_display_label(route_id, source_name, preset_origin=False):
+    if route_id == "route_1" and source_name == "路线 1":
+        return "경로 1"
+    return _GENERATED_PRESET_NAMES_KO.get(source_name, source_name) if preset_origin else source_name
+
+def profile_display_label(profile_id, source_name):
+    return "기본 프로필" if profile_id == "default" and source_name == "默认账号" else source_name
+
 def combo(name):
     widget = QComboBox()
     widget.setAccessibleName(name)
@@ -1252,7 +1272,7 @@ class ControlHubWindow(QWidget):
             )
             for index, route in ordered:
                 strokes = route["strokes"]
-                title = route["name"].split("（")[0].split("·")[-1].strip()
+                title, preset_full_label = preset_display_labels(route)
                 daily = route["id"].startswith("daily_chest_")
                 if len(strokes) > 1:
                     group.addWidget(label(title, "section"))
@@ -1269,7 +1289,8 @@ class ControlHubWindow(QWidget):
                         text = f"{text}번 경로"
                     key = (aid, index, i)
                     btn = button(text, partial(self.activate_preset, key), "daily" if daily else "segment")
-                    btn.setToolTip(f"{route['name']} · {stroke['label']}\n일일 보물상자 후보 {len(stroke['points_native'])}개 지점(중국 시각 04:00 무작위 갱신)" if daily else f"{route['name']} · {stroke['label']}")
+                    stroke_label = area_label(aid, str(stroke["label"])) if daily else stroke["label"]
+                    btn.setToolTip(f"{preset_full_label} · {stroke_label}\n일일 보물상자 후보 {len(stroke['points_native'])}개 지점(중국 시각 04:00 무작위 갱신)" if daily else f"{preset_full_label} · {stroke_label}")
                     btn.setAccessibleName(btn.toolTip())
                     btn.setFixedHeight(32 if daily else 27)
                     self.preset_buttons[key] = btn
@@ -1984,13 +2005,13 @@ class ControlHubWindow(QWidget):
         def activate():
             state = self.gps.load_preset_route(*key)
             if self.engine:
-                self.engine.push_toast("길 안내 시작", f"{state.route_name} · {len(state.waypoints)}개 지점", kind="gps_step")
+                self.engine.push_toast("길 안내 시작", f"{route_display_label(state.route_id, state.route_name, state.preset_origin)} · {len(state.waypoints)}개 지점", kind="gps_step")
         self.route_action(activate)
 
     def edit_profile(self, rename):
         title = "로컬 프로필 이름 변경" if rename else "새 로컬 프로필"
         value, ok = QInputDialog.getText(
-            self, title, "프로필 이름(최대 32자)", text=self.profile_select.currentText() if rename else ""
+            self, title, "프로필 이름(최대 32자)", text=next((item["name"] for item in self.db.list_profiles() if item["id"] == self.db.active_profile_id), "") if rename else ""
         )
         if ok:
             if rename:
@@ -2041,7 +2062,7 @@ class ControlHubWindow(QWidget):
             self._profile_items = items
             self.profile_select.clear()
             for item in items:
-                self.profile_select.addItem(item["name"], item["id"])
+                self.profile_select.addItem(profile_display_label(item["id"], item["name"]), item["id"])
             self.delete_account.setEnabled(len(items) > 1)
             self.profile_hint.setText("지점 진행 기록과 설정은 프로필별로 저장됩니다. 내 경로는 이 PC의 프로필들이 공통으로 사용합니다.")
         self.profile_select.setCurrentIndex(self.profile_select.findData(self.db.active_profile_id))
@@ -2429,8 +2450,8 @@ class ControlHubWindow(QWidget):
         gps = self.gps.get_snapshot()
         if gps.gps_version != self.last_gps:
             self.route_select.clear()
-            routes = [(gps.route_id, gps.route_name, len(gps.waypoints))]
-            routes.extend((r.route_id, r.name, len(r.waypoints)) for r in gps.saved_routes)
+            routes = [(gps.route_id, route_display_label(gps.route_id, gps.route_name, gps.preset_origin), len(gps.waypoints))]
+            routes.extend((r.route_id, route_display_label(r.route_id, r.name, r.preset_origin), len(r.waypoints)) for r in gps.saved_routes)
             for route_id, name, count in routes:
                 self.route_select.addItem(f"{name}    ·    {count}개 지점", route_id)
             has_wp = bool(gps.waypoints)
@@ -2445,7 +2466,7 @@ class ControlHubWindow(QWidget):
                 self.reverse_btn.setEnabled(count >= 2)
                 if gps.route_reversed:
                     status += " · 역방향"
-            text = f"{gps.route_name}  ·  {status}" if count else "안내 중인 경로가 없습니다. 위에서 기본 경로나 내 경로를 선택하세요."
+            text = f"{route_display_label(gps.route_id, gps.route_name, gps.preset_origin)}  ·  {status}" if count else "안내 중인 경로가 없습니다. 위에서 기본 경로나 내 경로를 선택하세요."
             width = PANEL_WIDTH - 16
             if hasattr(self, "segment_select"):
                 self.segment_select.setVisible(gps.segmented)

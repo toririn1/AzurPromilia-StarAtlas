@@ -28,7 +28,7 @@ from .modules.sweep_footprint import SweepFootprintTracker
 from .hotkeys import DEFAULT_HOTKEYS, validate_hotkeys
 from .profiles import daily_reset_key
 from .app_meta import APP_VERSION, STATIC_DIR, resource_root, state_dir
-from .localization_ko import kibo_label, category_label
+from .localization_ko import kibo_label, category_label, kibo_source_label, poi_label, subregion_label
 
 log = logging.getLogger(__name__)
 
@@ -277,6 +277,7 @@ class PoiEntry:
     subtitle: str
     icon_rel: str
     species: tuple[str, ...] = ()
+    name_ko: str = ""  # presentation-only alias; raw identity remains unchanged
 
     def habitat_species(self, selected: Collection[str]) -> str | None:
         if selected:
@@ -296,7 +297,10 @@ def _kibo_species_info(name: str, record: dict) -> dict:
     if name == "黄羽阿尔比" and not (RAW_APBM_DIR / "maps/poi/icons" / fallback).is_file():
         fallback = "kibo.png"
     pet_id = str(record.get("id") or "") or None
-    return dict(name=name, pet_id=pet_id, name_ko=kibo_label(pet_id, name), pixel_file=pixel,
+    display_name = kibo_label(pet_id, name)
+    if display_name == name:
+        display_name = kibo_source_label(name)
+    return dict(name=name, pet_id=pet_id, name_ko=display_name, pixel_file=pixel,
                 icon_url=f"/static/assets/kibo_pixels/{pixel}" if pixel else f"/assets/icon/{fallback}",
                 e1=record.get("e1", ""), e2=record.get("e2", ""), no=record.get("no", ""))
 
@@ -528,6 +532,7 @@ class MapDatabase:
                     parsed_regs.append({
                         "id": r.get("id"),
                         "name": r.get("name", ""),
+                        "name_ko": subregion_label(aid, r.get("id"), r.get("name", "")),
                         "outline_z7": outline_z7,
                     })
                 subregions_map[aid] = parsed_regs
@@ -669,6 +674,7 @@ class MapDatabase:
                     subtitle=subtitle,
                     icon_rel=icon_rel,
                     species=species,
+                    name_ko=poi_label(aid, pid, cat, name, pt),
                 )
                 area_list.append(entry)
                 if cat in (
@@ -1486,7 +1492,7 @@ class MapDatabase:
                 info = self._kibo_species[species]
                 # Presentation aliases never replace original species/filter/state keys.
                 species_ko = tuple(self.kibo_display_label(raw) for raw in p.species)
-                name_ko = " / ".join(species_ko) if species_ko != p.species else p.name
+                name_ko = p.name_ko or (" / ".join(species_ko) if species_ko != p.species else p.name)
                 habitat = dict(species=p.species, display_species=species, pixel_file=info["pixel_file"],
                                icon_url=info["icon_url"], species_filtered=bool(selected),
                                species_ko=species_ko, display_species_ko=self.kibo_display_label(species), name_ko=name_ko)
@@ -1508,6 +1514,7 @@ class MapDatabase:
                 "category_label": p.category_label,
                 "category_label_ko": category_label(p.category_label),
                 "name": p.name,
+                "name_ko": p.name_ko or p.name,
                 "wx": round(p.world_x, 2),
                 "wy": round(p.world_y, 2),
                 "wz": round(p.world_z, 2),

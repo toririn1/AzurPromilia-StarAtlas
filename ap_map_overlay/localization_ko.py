@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -66,3 +67,97 @@ def category_label(raw_label: str) -> str:
     categories = _catalog().get('categories', {})
     label = categories.get(raw_label) if isinstance(categories, dict) else None
     return label if isinstance(label, str) and label and len(label) <= 80 else raw_label
+
+
+_POI_CATALOG_FILE = _CATALOG_FILE.with_name('localized_poi_names_ko.json')
+
+@lru_cache(maxsize=1)
+def _poi_catalog() -> dict[str, Any]:
+    try:
+        if _POI_CATALOG_FILE.stat().st_size > 512 * 1024:
+            return {}
+        data = json.loads(_POI_CATALOG_FILE.read_text(encoding='utf-8'))
+    except (OSError, ValueError, UnicodeError):
+        return {}
+    if not isinstance(data, dict) or data.get('schema') != 'staratlas.ko.poi-display-names.v1':
+        return {}
+    return data
+
+
+def _valid_display_label(record: Any, raw_name: str) -> str:
+    if not isinstance(record, dict):
+        return raw_name
+    label = record.get('kr_name')
+    return label if isinstance(label, str) and label and len(label) <= 100 else raw_name
+
+
+def kibo_source_label(raw_name: str) -> str:
+    # Pixel manifest IDs may be icon variants, not capture IDs. The addendum
+    # establishes unique raw source name -> capture ID -> official Korean name.
+    records = _poi_catalog().get('source_aliases', {})
+    record = records.get(raw_name) if isinstance(records, dict) else None
+    if not isinstance(record, dict) or record.get('official_capture_name') is not True:
+        return raw_name
+    return _valid_display_label(record, raw_name)
+
+
+def poi_label(area_id: int, poi_id: str, category: str, raw_name: str, raw_point: dict[str, Any]) -> str:
+    # Exact ID and names; no fuzzy/substring or global replacement.
+    if (not isinstance(raw_point, dict) or raw_point.get('id') != poi_id
+            or raw_point.get('category') != category):
+        return raw_name
+    raw_display = str(raw_point.get('displayName') or '').strip()
+    if category in ('boss', 'capturable_kibo', 'kibo_spawn'):
+        cap = raw_point.get('capture')
+        entries = cap.get('entries') if isinstance(cap, dict) else None
+        if entries:
+            if not isinstance(entries, list):
+                return raw_name
+            names = list(dict.fromkeys(s.strip() for s in re.split(r'[\u3001,\uff0c/+]+', raw_name) if s.strip()))
+            unique = []
+            labels = []
+            seen = set()
+            records = _poi_catalog().get('source_aliases', {})
+            if not isinstance(records, dict):
+                return raw_name
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    return raw_name
+                source = entry.get('kiboName')
+                if not isinstance(source, str) or not source.strip():
+                    return raw_name
+                source = source.strip()
+                pet = str(entry.get('petId') or '')
+                record = records.get(source)
+                if (not isinstance(record, dict) or record.get('pet_id') != pet
+                        or record.get('official_capture_name') is not True):
+                    return raw_name
+                key = (source, pet)
+                if key not in seen:
+                    seen.add(key)
+                    unique.append(source)
+                    labels.append(_valid_display_label(record, source))
+            if names != unique or not labels or any(a == b for a, b in zip(unique, labels)):
+                return raw_name
+            return ' / '.join(labels)
+        if category != 'boss':
+            return raw_name
+    # Non-capturable bosses and selected other map points use exact scoped
+    # third-party map point IDs and original source point labels.
+    records = _poi_catalog().get('map_points', {})
+    record = records.get(poi_id) if isinstance(records, dict) else None
+    if (not isinstance(record, dict) or record.get('area_id') != area_id
+            or record.get('category') != category or record.get('source_zh') != raw_display
+            or record.get('status') != 'third_party_exact_map_point_id'):
+        return raw_name
+    return _valid_display_label(record, raw_name)
+
+
+def subregion_label(area_id: int, region_id: int | str | None, raw_name: str) -> str:
+    records = _poi_catalog().get('subregions', {})
+    record = records.get(str(region_id)) if isinstance(records, dict) else None
+    if (not isinstance(record, dict) or record.get('area_id') != area_id
+            or record.get('source_zh') != raw_name
+            or record.get('status') != 'third_party_unique_viewpoint_coordinate_join'):
+        return raw_name
+    return _valid_display_label(record, raw_name)
