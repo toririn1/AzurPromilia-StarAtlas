@@ -46,7 +46,9 @@ def main() -> None:
         )
         overlay.setGeometry(0, 0, 2560, 1440)
 
-        ref_100 = engine._atlas_bgr[100000]
+        # Test/benchmark-only color fixture; runtime retains only grayscale.
+        ref_100 = cv2.imdecode(np.fromfile(db.areas[100000].native_ref_path, dtype=np.uint8), cv2.IMREAD_COLOR)
+        assert ref_100 is not None
         ratio = engine._atlas_ratio[100000]
         vx, vy = np.meshgrid(np.arange(2560, dtype=np.float32), np.arange(1440, dtype=np.float32))
 

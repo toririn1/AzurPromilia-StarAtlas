@@ -929,8 +929,6 @@ class VisionEngine:
         self._atlas_sift: dict[int, tuple[np.ndarray, cv2.FlannBasedMatcher]] = {}
         self._atlas_gray: dict[int, np.ndarray] = {}
         self._atlas_gray_hd: dict[int, np.ndarray] = {}
-        self._atlas_bgr: dict[int, np.ndarray] = {}
-        self._atlas_terrain: dict[int, np.ndarray] = {}
         self._atlas_terrain_cold: dict[int, tuple[np.ndarray, float]] = {}
         self._atlas_ratio: dict[int, float] = {}
         self._atlas_ratio_hd: dict[int, float] = {}
@@ -1003,15 +1001,16 @@ class VisionEngine:
             if bgr is None:
                 continue
             gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-            self._atlas_bgr[aid] = bgr
+            # Color reference is needed only for the exact grayscale conversion.
+            # Do not retain a second copy of every atlas in RAM.
+            del bgr
             self._atlas_gray[aid] = gray
-            self._atlas_terrain[aid] = _terrain_bandpass(gray.astype(np.float32))
             self._atlas_ratio[aid] = gray.shape[1] / float(area.projection.width)
             if aid == 200000:
                 g512 = cv2.resize(gray, (512, 512), interpolation=cv2.INTER_AREA).astype(np.float32)
                 self._atlas_terrain_cold[aid] = (_terrain_bandpass(g512), 512.0 / float(area.projection.width))
             else:
-                self._atlas_terrain_cold[aid] = (self._atlas_terrain[aid], self._atlas_ratio[aid])
+                self._atlas_terrain_cold[aid] = (_terrain_bandpass(gray.astype(np.float32)), self._atlas_ratio[aid])
 
             # Load high-resolution 4096x4096 (2048x2048 for area 200000) Mipmap Level-0 atlas for zoomed-in close-ups
             # (`scale < 1.02`), eliminating 9x9 low-res blur loss-of-lock & flicker when player zooms into max detail!
@@ -3038,7 +3037,7 @@ class VisionEngine:
         )
 
         mm_246 = self._extract_minimap_full_246(frame_bgr, full_size=full_size, mm_geom=mm_geom)
-        if mm_246 is None or area_id not in self._atlas_bgr:
+        if mm_246 is None or area_id not in self._atlas_gray:
             return []
 
         area = self.db.areas[area_id]

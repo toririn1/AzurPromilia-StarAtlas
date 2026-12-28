@@ -81,3 +81,23 @@ Actual merged worktree CPU/mock tests: ROI 7, core cadence/capture/GPS 49,
 Korean localization 20, exhaustive Korean 8, capture visibility 8, workshop
 access 8, region planner 16, region import service 7: total 123 passing.
 No real app/game/GPU capture or benchmark run.
+
+## Latest-based isolated candidate
+
+This worktree starts from 3166780 (including Korean UI, local public-route catalog,
+Vibe progress import, region import), plus the reviewed Light history through
+225a1c5. The original application and profiles are untouched. Original capture
+preset remains default; Light is opt-in. The reviewed probe guard, adaptive
+cadence, ROI capacity reuse, capture mode labels and contiguous fresh-fix GPS
+protection are retained. The local route catalog and progress-import modules
+remain byte-identical to the base.
+
+The redundant atlas retention fix removes 36 MiB of unique retained image-array
+bytes at actual asset dimensions: four unused color copies and one unused
+full-resolution city terrain. It retains the exact grayscale decode conversion,
+SIFT descriptors, HD detail, cold matching and observation membership guard.
+This is a direct array accounting estimate, not measured process RAM reduction.
+The small original/staged synthetic CPU fixture passed exact array and SIFT
+comparison separately; latest candidate full runtime benchmarking remains pending.
+The earlier measured Light vs original tests do not include this retention change.
+Do not launch concurrently with the main application or copy live profile state.

@@ -150,7 +150,9 @@ def main() -> None:
         print(f"[PASS 3] Huber IRLS rejected 2 severe 28px UI outliers cleanly: inliers={inl_cnt}/10, 4-corner err={corner_err:.4f} px")
 
         # [PASS 4] Big-Map SIFT open + 0.000px stationary jitter under streaming video noise & animated cursor flicker!
-        ref_100 = engine._atlas_bgr[100000]
+        # Test/benchmark-only color fixture; runtime retains only grayscale.
+        ref_100 = cv2.imdecode(np.fromfile(db.areas[100000].native_ref_path, dtype=np.uint8), cv2.IMREAD_COLOR)
+        assert ref_100 is not None
         gt_left, gt_top, gt_scale = 2200.0, 2800.0, 1.35
         ratio_100 = engine._atlas_ratio[100000]
         vx, vy = np.meshgrid(np.arange(2560, dtype=np.float32), np.arange(1440, dtype=np.float32))
