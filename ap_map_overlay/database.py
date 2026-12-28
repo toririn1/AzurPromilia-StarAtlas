@@ -28,6 +28,7 @@ from .modules.sweep_footprint import SweepFootprintTracker
 from .hotkeys import DEFAULT_HOTKEYS, validate_hotkeys
 from .profiles import daily_reset_key
 from .app_meta import APP_VERSION, STATIC_DIR, resource_root, state_dir
+from .localization_ko import kibo_label, category_label
 
 log = logging.getLogger(__name__)
 
@@ -294,7 +295,8 @@ def _kibo_species_info(name: str, record: dict) -> dict:
     fallback = "game/mapnode_500933.png" if name == "黄羽阿尔比" else "kibo.png"
     if name == "黄羽阿尔比" and not (RAW_APBM_DIR / "maps/poi/icons" / fallback).is_file():
         fallback = "kibo.png"
-    return dict(name=name, pixel_file=pixel,
+    pet_id = str(record.get("id") or "") or None
+    return dict(name=name, pet_id=pet_id, name_ko=kibo_label(pet_id, name), pixel_file=pixel,
                 icon_url=f"/static/assets/kibo_pixels/{pixel}" if pixel else f"/assets/icon/{fallback}",
                 e1=record.get("e1", ""), e2=record.get("e2", ""), no=record.get("no", ""))
 
@@ -1437,6 +1439,10 @@ class MapDatabase:
             self._visible_cache[area_id] = entry
             return entry
 
+    def kibo_display_label(self, source_name: str) -> str:
+        """Presentation only: the original species name remains the identity."""
+        return self._kibo_species.get(source_name, {}).get("name_ko", source_name)
+
     def query_visible_pois(self, area_id: int) -> list[dict[str, Any]]:
         return self.query_visible_pois_indexed(area_id)[1]
 
@@ -1478,8 +1484,12 @@ class MapDatabase:
                 if species is None:
                     continue
                 info = self._kibo_species[species]
+                # Presentation aliases never replace original species/filter/state keys.
+                species_ko = tuple(self.kibo_display_label(raw) for raw in p.species)
+                name_ko = " / ".join(species_ko) if species_ko != p.species else p.name
                 habitat = dict(species=p.species, display_species=species, pixel_file=info["pixel_file"],
-                               icon_url=info["icon_url"], species_filtered=bool(selected))
+                               icon_url=info["icon_url"], species_filtered=bool(selected),
+                               species_ko=species_ko, display_species_ko=self.kibo_display_label(species), name_ko=name_ko)
             elif p.group_id == "collect":
                 if not selected_collect and not q:
                     continue
@@ -1496,6 +1506,7 @@ class MapDatabase:
                 "group_id": p.group_id,
                 "category": p.category,
                 "category_label": p.category_label,
+                "category_label_ko": category_label(p.category_label),
                 "name": p.name,
                 "wx": round(p.world_x, 2),
                 "wy": round(p.world_y, 2),

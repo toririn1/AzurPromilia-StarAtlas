@@ -47,6 +47,7 @@ import win32con
 import win32gui
 
 from .database import GROUP_META, MapDatabase, RAW_APBM_DIR
+from .localization_ko import area_label
 from .feature_modules import is_enabled
 from .hotkeys import ForegroundHotkeys, run_hotkey
 from .kibo_render import build_collect_zones, collect_zone_sprite, habitat_sprite, place_habitat
@@ -962,7 +963,7 @@ class MoonlightTransparentOverlay(QWidget):
         p.setFont(font)
         fm = QFontMetricsF(font)
 
-        label = f"{OVERLAY_TITLE} · {snap.active_area_name}" if snap.player_known else f"{OVERLAY_TITLE} · ATW 待命"
+        label = f"{OVERLAY_TITLE} · {area_label(snap.active_area_id, snap.active_area_name)}" if snap.player_known else f"{OVERLAY_TITLE} · ATW 待命"
         tw = fm.horizontalAdvance(label)
         box = QRectF(x, y, tw + 22 * ui_scale, 18 * ui_scale)
         p.setPen(QPen(QColor(220, 234, 246, 26), 1.0))
@@ -1258,7 +1259,7 @@ class MoonlightTransparentOverlay(QWidget):
                 r_int = hov_r_int if is_hov else base_r_int
                 if poi.get("display_species"):
                     radius = max(14, round(base_r_int * 1.35))
-                    args = (poi["icon_url"], poi["display_species"], radius, max(11, font_px), poi["status"], is_hov)
+                    args = (poi["icon_url"], poi.get("display_species_ko", poi["display_species"]), radius, max(11, font_px), poi["status"], is_hov)
                     key = ("habitat", *args)
                     if key not in self._marker_sprites:
                         image, ax, ay = habitat_sprite(*args)
@@ -1394,7 +1395,7 @@ class MoonlightTransparentOverlay(QWidget):
             if age >= 2.4:
                 return
             alpha = 1.0 if age < 1.5 else max(0.0, (2.4 - age) / 0.9)
-            hint = f"{snap.active_area_name} · 星图内嵌已同步（F8 筛选点选）"
+            hint = f"{area_label(snap.active_area_id, snap.active_area_name)} · 星图内嵌已同步（F8 筛选点选）"
             if self._top_pill_cache is not None and self._top_pill_cache[0] == hint and abs(self._top_pill_cache[1] - ui_scale) < 0.01:
                 pm = self._top_pill_cache[2]
             else:

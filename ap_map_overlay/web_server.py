@@ -16,6 +16,7 @@ from . import workshop_client as workshop
 from .modules import detect_radius as detect_radius_mod
 from .modules import workshop_author as workshop_author_mod
 from .database import FILTER_GROUPS, MapDatabase, RAW_APBM_DIR
+from .localization_ko import area_label, category_label
 from .gps_router import GpsNavigator
 from .hotkeys import skip_with_toast
 from .profiles import MODULE_SETTINGS
@@ -220,6 +221,7 @@ def create_web_app(
                 "area_id": a.area_id,
                 "area_key": a.area_key,
                 "name": a.name,
+                "name_ko": area_label(a.area_id, a.name),
                 "width": a.projection.width,
                 "height": a.projection.height,
                 "scale_px_per_m": a.projection.scale,
@@ -237,7 +239,7 @@ def create_web_app(
             "feature_modules": modules.active_flags(),
             "feature_module_catalog": modules.module_catalog(),
             "workshop_rules": {"tags": workshop.TAGS, "fields": workshop.FIELDS, "content": workshop.CONTENT_RULES},
-            "filter_groups": FILTER_GROUPS,
+            "filter_groups": [dict(g, label_ko=category_label(g["label"])) for g in FILTER_GROUPS],
             "kibo_species_by_area": db.kibo_species_by_area,
             "collect_items_by_area": db.collect_items_by_area,
             "state_version": db.state_version,
@@ -316,6 +318,7 @@ def create_web_app(
                 "mode": snap.mode,
                 "active_area_id": snap.active_area_id,
                 "active_area_name": snap.active_area_name,
+                "active_area_name_ko": area_label(snap.active_area_id, snap.active_area_name),
                 "player_known": snap.player_known,
                 "player_wx": snap.player_wx,
                 "player_wz": snap.player_wz,

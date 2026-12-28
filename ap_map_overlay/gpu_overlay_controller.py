@@ -59,6 +59,7 @@ from .d3d11_compositor import (
 )
 from .app_meta import OVERLAY_TITLE
 from .database import FILTER_GROUPS, GROUP_META, MapDatabase, RAW_APBM_DIR
+from .localization_ko import area_label
 from .feature_modules import is_enabled
 from .gps_router import GpsNavigator
 from .hotkeys import ForegroundHotkeys, run_hotkey
@@ -1442,7 +1443,7 @@ class D3D11FrameLockedOverlay:
                             r_int = hov_r_int if is_hov else base_r_int
                             if poi.get("display_species"):
                                 radius = max(14, round(base_r_int * 1.35))
-                                args = (poi["icon_url"], poi["display_species"], radius, max(11, font_px),
+                                args = (poi["icon_url"], poi.get("display_species_ko", poi["display_species"]), radius, max(11, font_px),
                                         poi["status"], is_hov)
                                 image, ax, ay = habitat_sprite(*args)
                                 u0, v0, u1, v1, sw, sh = baker.atlas.ensure_qimage(("habitat", *args), image)
@@ -1859,7 +1860,7 @@ class D3D11FrameLockedOverlay:
             if gps_snap.waiting_for_transfer(snap.player_wx, snap.player_wz):
                 label = f"GPS · 传送至下段起点 #{act_i + 1}{rem_txt}"
         elif snap.player_known:
-            label = f"{OVERLAY_TITLE} · {snap.active_area_name}"
+            label = f"{OVERLAY_TITLE} · {area_label(snap.active_area_id, snap.active_area_name)}"
         elif gps_snap is not None and gps_snap.active:
             label = f"GPS #{gps_snap.active_idx + 1}/{len(gps_snap.waypoints)} · 正在锁定小地图地形…"
         else:
@@ -1926,7 +1927,7 @@ class D3D11FrameLockedOverlay:
             if age >= 2.4:
                 return
             alpha = 1.0 if age < 1.5 else max(0.0, (2.4 - age) / 0.9)
-            hint = f"{OVERLAY_TITLE} · {snap.active_area_name}（F6 快捷画线 · F9 网页地图画线更清晰 · F8 筛选）"
+            hint = f"{OVERLAY_TITLE} · {area_label(snap.active_area_id, snap.active_area_name)}（F6 快捷画线 · F9 网页地图画线更清晰 · F8 筛选）"
             key = ("open_whisper", hint, round(ui_scale, 2))
             if key not in baker.atlas.entries:
                 font = QFont("Microsoft YaHei UI")

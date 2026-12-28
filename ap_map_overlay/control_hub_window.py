@@ -46,6 +46,7 @@ from PyQt6.QtWidgets import (
 
 from . import app_meta as meta, diagnostics, update_checker
 from .database import FILTER_GROUPS, RAW_APBM_DIR
+from .localization_ko import area_label, category_label
 from .feature_modules import is_enabled
 from .hotkeys import DEFAULT_HOTKEYS, KEYS as KEY_CODES, normalize_hotkey, skip_with_toast
 from .profiles import MODULE_DEFAULTS
@@ -1235,7 +1236,7 @@ class ControlHubWindow(QWidget):
         for aid, routes in self.db.routes_by_area.items():
             if not routes:
                 continue
-            self.preset_area.addItem(self.db.areas[aid].name, aid)
+            self.preset_area.addItem(area_label(aid, self.db.areas[aid].name), aid)
             panel = QWidget()
             group = box(panel, spacing=4)
             ordered = sorted(
@@ -1387,7 +1388,7 @@ class ControlHubWindow(QWidget):
 
         areas = box(horizontal=True, spacing=5)
         for aid in (None, *self.db.pois_by_area):
-            name = self.db.areas[aid].name if aid is not None else "전체 3개 지역"
+            name = area_label(aid, self.db.areas[aid].name) if aid is not None else "전체 3개 지역"
             chip = button(name, partial(self.select_stats_area, aid), "area")
             chip.setCheckable(True)
             chip.setAutoExclusive(True)
@@ -1412,7 +1413,7 @@ class ControlHubWindow(QWidget):
                 36, 36, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
             )
             asset.setDevicePixelRatio(2)
-            tile = LayerTile(group["label"], asset)
+            tile = LayerTile(category_label(group["label"]), asset)
             tile.clicked.connect(partial(self.toggle_group, key))
             self.groups[key] = tile
             self.counts[key] = tile.count_label
@@ -2387,7 +2388,7 @@ class ControlHubWindow(QWidget):
                 toggle.setChecked(key in filters["active_groups"])
             species = filters["selected_kibo_species"]
             self.kibo_status.setText(f"선택: {len(species)}종" if species else "선택 안 함")
-            self.kibo_status.setToolTip("、".join(species) if species else "웹 지도에서 키보 종류를 선택하세요.")
+            self.kibo_status.setToolTip(" / ".join(self.db.kibo_display_label(raw) for raw in species) if species else "웹 지도에서 키보 종류를 선택하세요.")
             self.kibo_status.setVisible(True)
             self.kibo_reset.setVisible(bool(species))
             collect_items = filters.get("selected_collect_items", [])
@@ -2462,7 +2463,7 @@ class ControlHubWindow(QWidget):
         elif locked:
             fps = info.get("fps", 0)
             fps_txt = f" · {fps:.0f} FPS" if fps else ""
-            self.badge.setText(f"● 지역 인식 완료: {snap.active_area_name}")
+            self.badge.setText(f"● 지역 인식 완료: {area_label(snap.active_area_id, snap.active_area_name)}")
             self.heading.setText(("원격 데스크톱 / 클라우드 게임 추적 중" if manual else "로컬 클라이언트 · 165Hz 실시간 추적") + fps_txt)
         elif bound:
             self.badge.setText("● 게임 창 연결됨")

@@ -71,6 +71,35 @@
     "木材": [218, 168, 114],
     "灌木": [132, 196, 118],
   };
+  // Korean aliases are display-only; raw API keys and stored filters stay unchanged.
+  const COLLECT_CATEGORY_KO = Object.freeze({"花卉": "꽃", "野果": "야생 열매", "作物": "농작물", "药草": "약초", "矿石": "광석", "石材": "석재", "木材": "목재", "灌木": "관목", "其他": "기타"});
+  function displayAlias(alias, original) {
+    return typeof alias === "string" && alias.length > 0 ? alias : (typeof original === "string" ? original : "");
+  }
+  function areaDisplayName(area) {
+    return area ? displayAlias(area.name_ko, area.name) : "";
+  }
+  function kiboDisplayName(card) {
+    return displayAlias(card.name_ko, card.name);
+  }
+  function poiDisplaySpecies(poi) {
+    return displayAlias(poi.display_species_ko, poi.display_species);
+  }
+  function poiDisplayName(poi) {
+    return displayAlias(poi.name_ko, poi.name);
+  }
+  function poiDisplaySpeciesList(poi) {
+    const raw = Array.isArray(poi.species) ? poi.species : [];
+    const aliases = Array.isArray(poi.species_ko) && poi.species_ko.length === raw.length ? poi.species_ko : [];
+    return raw.map((name, i) => displayAlias(aliases[i], name));
+  }
+  function collectCategoryDisplayName(raw) {
+    return Object.prototype.hasOwnProperty.call(COLLECT_CATEGORY_KO, raw) ? COLLECT_CATEGORY_KO[raw] : raw;
+  }
+  function kiboNameMatchesQuery(card, query) {
+    const term = query.normalize("NFC");
+    return card.name.normalize("NFC").includes(term) || kiboDisplayName(card).normalize("NFC").includes(term);
+  }
   const iconImages = {};
   const importedStrokes = new WeakMap();
   const byId = (id) => document.getElementById(id);
@@ -557,7 +586,7 @@
     for (const {poi, sx, sy, r, hovered} of items) {
       if (sx < 0 || sx > w || sy < 0 || sy > h) continue;
       if (sx >= rail.left && sx <= rail.right && sy >= rail.top && sy <= rail.bottom) continue;
-      const half = Math.max(r, Math.ceil(ctx.measureText(poi.display_species).width / 2) + 3);
+      const half = Math.max(r, Math.ceil(ctx.measureText(poiDisplaySpecies(poi)).width / 2) + 3);
       // Keep a sprite and its caption together. A fine leader retains the precise habitat coordinate.
       let x = sx, y = sy;
       const minX = sx > rail.right ? rail.right : 0;
@@ -608,7 +637,7 @@
         ctx.fillStyle = "#68e5b5"; ctx.fill();
       }
       ctx.globalAlpha = state.previewRoute && !hovered ? .75 : 1;
-      drawHaloText(poi.display_species, align(x), align(y + r + 9), hovered ? "#c5ffe9" : "#f3faf6");
+      drawHaloText(poiDisplaySpecies(poi), align(x), align(y + r + 9), hovered ? "#c5ffe9" : "#f3faf6");
     }
     ctx.restore();
   }
@@ -1238,7 +1267,8 @@
 
       if (wantLabel && (!state.previewRoute || isHovered)) {
         ctx.globalAlpha = 1.0;
-        const label = poi.subtitle && isHovered ? `${poi.name} · ${poi.subtitle}` : poi.name;
+        const localizedName = poiDisplayName(poi);
+        const label = poi.subtitle && isHovered ? `${localizedName} · ${poi.subtitle}` : localizedName;
         ctx.font = "600 12px 'HarmonyOS Sans SC', 'Microsoft YaHei UI', sans-serif";
         const tw = ctx.measureText(label).width;
         const bw = tw + 10;
@@ -1650,7 +1680,7 @@
     state.selectedPoi = poi;
     byId("cardIcon").src = poi.icon_url || `/assets/icon/${poi.icon}`;
     byId("cardIcon").classList.toggle("kibo-pixel", Boolean(poi.pixel_file));
-    byId("cardTitle").textContent = poi.display_species || poi.name;
+    byId("cardTitle").textContent = poiDisplaySpecies(poi) || poiDisplayName(poi);
     const statusText =
       poi.status === "done"
         ? poi.done_source === "auto_minimap"
@@ -1659,8 +1689,8 @@
         : poi.status === "verified_undone"
         ? "미니맵 인식 결과 미완료"
         : "미완료";
-    document.getElementById("cardCategory").textContent = `${poi.category_label} · ${statusText}`;
-    byId("cardSubtitle").textContent = [poi.species?.length > 1 ? poi.species.join("、") : "", poi.subtitle]
+    document.getElementById("cardCategory").textContent = `${displayAlias(poi.category_label_ko, poi.category_label)} · ${statusText}`;
+    byId("cardSubtitle").textContent = [poi.species?.length > 1 ? poiDisplaySpeciesList(poi).join("、") : "", poi.subtitle]
       .filter(Boolean).join(" · ");
     document.getElementById("cardCoords").textContent = `월드 좌표 (${poi.wx}, ${poi.wy}, ${poi.wz})`;
 
@@ -2196,7 +2226,7 @@
           const opt = document.createElement("option");
           opt.value = rt.route_id;
           const aObj = state.areaMap[rt.area_id];
-          const aShort = aObj ? aObj.name : "";
+          const aShort = areaDisplayName(aObj);
           const prog = rt.completed ? "안내 완료" : `${(rt.active_idx || 0) + 1}/${rt.total_count} 지점`;
           opt.textContent = `${rt.is_current ? "★ " : ""}${rt.name}${aShort ? " · " + aShort : ""} (${rt.total_count}개 지점 · ${prog})`;
           if (rt.is_current && hasAny) opt.selected = true;
@@ -2212,7 +2242,7 @@
     }
 
     const areaInfo = state.areaMap[g.area_id];
-    const areaPrefix = g.area_id !== state.currentAreaId && areaInfo ? `${areaInfo.name} · ` : "";
+    const areaPrefix = g.area_id !== state.currentAreaId && areaInfo ? `${areaDisplayName(areaInfo)} · ` : "";
     if (g.completed) {
       statusEl.textContent = `${areaPrefix}안내 완료 (${wps.length}개 지점) · 처음부터 안내를 눌러 다시 시작`;
     } else {
@@ -2290,7 +2320,8 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `area-tab ${a.area_id === state.currentAreaId ? "active" : ""}`;
-      btn.textContent = a.name;
+      btn.textContent = areaDisplayName(a);
+      btn.title = a.name;
       btn.onclick = async () => {
         switchArea(a.area_id, true);
         await refreshLive();
@@ -2323,9 +2354,10 @@
         btn.type = "button";
         btn.id = "filter-" + g.id;
         btn.innerHTML = `<span class="chip-left"><img class="chip-icon" src="/assets/icon/${g.icon}" alt="" />
-          <span class="chip-label">${g.label}</span></span><span class="chip-count"></span>`;
+          <span class="chip-label"></span></span><span class="chip-count"></span>`;
         grid.appendChild(btn);
       }
+      btn.querySelector(".chip-label").textContent = displayAlias(g.label_ko, g.label);
       const isOn = activeSet.has(g.id);
       btn.onclick = () => {
         if (activeSet.has(g.id)) activeSet.delete(g.id);
@@ -2385,15 +2417,16 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "kibo-card";
-        btn.setAttribute("aria-label", `${card.name}, 서식지 ${card.count}곳`);
-        btn.title = [card.name, card.no, [card.e1, card.e2].filter(Boolean).join(" / ")].filter(Boolean).join(" · ");
+        const displayName = kiboDisplayName(card);
+        btn.setAttribute("aria-label", `${displayName}, 서식지 ${card.count}곳`);
+        btn.title = [displayName, displayName !== card.name ? card.name : "", card.no, [card.e1, card.e2].filter(Boolean).join(" / ")].filter(Boolean).join(" · ");
         const img = new Image();
         img.alt = "";
         img.loading = "lazy";
         img.src = card.icon_url;
         const label = document.createElement("span");
         label.className = "kibo-card-name";
-        label.textContent = card.name;
+        label.textContent = displayName;
         const count = document.createElement("span");
         count.className = "kibo-count";
         count.textContent = card.count;
@@ -2411,7 +2444,7 @@
     let matches = 0;
     cards.forEach((card, index) => {
       const btn = grid.children[index];
-      btn.hidden = !card.name.includes(query) || Boolean(kibo.element && card.e1 !== kibo.element && card.e2 !== kibo.element);
+      btn.hidden = !kiboNameMatchesQuery(card, query) || Boolean(kibo.element && card.e1 !== kibo.element && card.e2 !== kibo.element);
       btn.setAttribute("aria-pressed", String(selected.has(card.name)));
       if (!btn.hidden) matches++;
     });
@@ -2490,7 +2523,7 @@
         btn.type = "button";
         btn.className = "kibo-card";
         btn.setAttribute("aria-label", `${card.name}, 채집 지점 ${card.count}곳`);
-        btn.title = `${card.name} · ${card.cat} · ${card.count}곳`;
+        btn.title = `${card.name} · ${collectCategoryDisplayName(card.cat)} · ${card.count}곳`;
         const img = new Image();
         img.alt = "";
         img.loading = "lazy";
@@ -2534,7 +2567,7 @@
       renderCollectBrowser();
     };
     for (const cat of ["", "花卉", "野果", "作物", "药草", "矿石", "石材", "木材", "灌木"]) {
-      const btn = chip(byId("collectCats"), cat || "전체", !cat, () => {
+      const btn = chip(byId("collectCats"), cat ? collectCategoryDisplayName(cat) : "전체", !cat, () => {
         collect.cat = cat;
         renderCollectBrowser();
       });
@@ -2713,7 +2746,7 @@
       }
 
       const areaObj = state.areaMap[state.currentAreaId];
-      document.getElementById("telemetryArea").textContent = areaObj ? areaObj.name : "";
+      document.getElementById("telemetryArea").textContent = areaDisplayName(areaObj);
       if (v.player_known && v.active_area_id === state.currentAreaId) {
         document.getElementById("telemetryCoord").textContent = `캐릭터 (${v.player_wx}, ${v.player_wz})`;
       }
@@ -2893,7 +2926,7 @@
     }
     const areas = byId("wsAreas"), tags = byId("wsTags");
     addFilter(areas, "전체 지도", "area", "all");
-    for (const area of state.areas) addFilter(areas, area.name, "area", String(area.area_id));
+    for (const area of state.areas) addFilter(areas, areaDisplayName(area), "area", String(area.area_id));
     addFilter(tags, "전체", "tag", "all");
     for (const tag of workshop.rules.tags) addFilter(tags, tag, "tag", tag);
   }
@@ -2920,7 +2953,9 @@
     const bottom = document.createElement("div");
     bottom.className = "ws-card-bottom";
     const meta = document.createElement("small");
-    meta.textContent = [route.area_name, route.stop_count + "개 지점", route.author,
+    const routeArea = state.areaMap[route.area_id];
+    const areaLabel = routeArea && routeArea.name === route.area_name ? areaDisplayName(routeArea) : route.area_name;
+    meta.textContent = [areaLabel, route.stop_count + "개 지점", route.author,
       Number(route.downloads).toLocaleString("zh-CN") + "회 다운로드"].join(" · ");
     const load = document.createElement("button");
     load.type = "button"; load.className = "ws-secondary"; load.textContent = "경로 안내 불러오기";

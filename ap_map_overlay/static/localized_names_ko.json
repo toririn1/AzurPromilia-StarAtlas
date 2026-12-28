@@ -1,0 +1,1069 @@
+{
+  "schema": "staratlas.ko.display-names.v1",
+  "source_crosswalk_sha256": "46bf78ab516d96c1ba806910d859445a62bd39d6884380df5a0cc197b2a23d18",
+  "glossary_sha256": "96cd21b5b54524fa9b85b9f3153cc840c8302209d8943b43564c756956eb3340",
+  "areas": {
+    "100000": {
+      "source_zh": "新芽山谷",
+      "kr_name": "새싹 골짜기",
+      "status": "name_official_main_id_join_by_area"
+    },
+    "101000": {
+      "source_zh": "弗利斯城邦",
+      "kr_name": "플리스 성방",
+      "status": "name_official_main_id_join_by_area"
+    },
+    "200000": {
+      "source_zh": "夏露露村",
+      "kr_name": "샤루루 마을",
+      "status": "name_official_main_id_join_by_area"
+    }
+  },
+  "kibo": {
+    "500041": {
+      "source_zh": "三角蜥",
+      "kr_name": "트리자드",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500369": {
+      "source_zh": "乐乐蛙",
+      "kr_name": "해피개굴",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500092": {
+      "source_zh": "伶牙狼",
+      "kr_name": "케나인 울프",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500066": {
+      "source_zh": "兔耳鳐",
+      "kr_name": "버니 만타",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500114": {
+      "source_zh": "冰灵仔",
+      "kr_name": "아이링",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500115": {
+      "source_zh": "冰灵偶",
+      "kr_name": "아이령",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500256": {
+      "source_zh": "利牙虎",
+      "kr_name": "칼날호치",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500133": {
+      "source_zh": "加多利",
+      "kr_name": "가돌리",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500134": {
+      "source_zh": "加杜",
+      "kr_name": "가두",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500035": {
+      "source_zh": "叶冠驼",
+      "kr_name": "리프 카멜",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500129": {
+      "source_zh": "呼姆猴",
+      "kr_name": "훔훔숭이",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500600": {
+      "source_zh": "咩呜狼",
+      "kr_name": "램울피",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500599": {
+      "source_zh": "咩嗷仔",
+      "kr_name": "램비",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500120": {
+      "source_zh": "哈加",
+      "kr_name": "하로",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500357": {
+      "source_zh": "啵啵丁",
+      "kr_name": "포포딩",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500132": {
+      "source_zh": "嘟噜",
+      "kr_name": "뚜루",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500180": {
+      "source_zh": "嘻哈蝠",
+      "kr_name": "힙합뱃",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500819": {
+      "source_zh": "噼啪丁",
+      "kr_name": "톡톡딩",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500355": {
+      "source_zh": "夜猫鸮",
+      "kr_name": "나이트 부엉",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500574": {
+      "source_zh": "夜蝠",
+      "kr_name": "섀도우윙",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500573": {
+      "source_zh": "小夜蝠",
+      "kr_name": "섀도우뱃",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500467": {
+      "source_zh": "小岩蹄",
+      "kr_name": "미니티후프",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500117": {
+      "source_zh": "小星喵",
+      "kr_name": "스타냥",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500354": {
+      "source_zh": "小暮鸮",
+      "kr_name": "미니 부엉",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500043": {
+      "source_zh": "小浮蝶",
+      "kr_name": "플로톤",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500368": {
+      "source_zh": "小音浮",
+      "kr_name": "멜로디",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500557": {
+      "source_zh": "小黑小白",
+      "kr_name": "소흑소백",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500255": {
+      "source_zh": "尖牙虎",
+      "kr_name": "송곳호치",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500038": {
+      "source_zh": "尾火羊",
+      "kr_name": "꼬리불양",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500128": {
+      "source_zh": "岚灵偶",
+      "kr_name": "윈드킹",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500125": {
+      "source_zh": "岚音花",
+      "kr_name": "윈드 플로렌",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500051": {
+      "source_zh": "岩甲蜥",
+      "kr_name": "아머 리자드",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500186": {
+      "source_zh": "布鲁达",
+      "kr_name": "브루다",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500045": {
+      "source_zh": "幻蝶",
+      "kr_name": "레피디릭",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500815": {
+      "source_zh": "幽幽稻草人",
+      "kr_name": "오싹 허수아비",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500304": {
+      "source_zh": "库库",
+      "kr_name": "쿠쿠",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500305": {
+      "source_zh": "库库尔",
+      "kr_name": "쿠쿠르",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500306": {
+      "source_zh": "库库尔克",
+      "kr_name": "쿠쿠르케",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500575": {
+      "source_zh": "影蝠",
+      "kr_name": "나이트윙",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500025": {
+      "source_zh": "拉加野猪",
+      "kr_name": "라자돈",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500371": {
+      "source_zh": "摩空球",
+      "kr_name": "에어볼",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500353": {
+      "source_zh": "旋风鹰",
+      "kr_name": "게일 호크",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500220": {
+      "source_zh": "星云伊欧",
+      "kr_name": "네뷸라 이온",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500068": {
+      "source_zh": "星鳐",
+      "kr_name": "스타 만타",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500135": {
+      "source_zh": "普隆",
+      "kr_name": "쿠룽",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500367": {
+      "source_zh": "晶晶萤",
+      "kr_name": "수정반디",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500816": {
+      "source_zh": "暗夜守望者",
+      "kr_name": "어둠 파수꾼",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500516": {
+      "source_zh": "木兜兜",
+      "kr_name": "폰그루",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500147": {
+      "source_zh": "木灵仔",
+      "kr_name": "우디링",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500148": {
+      "source_zh": "木灵偶",
+      "kr_name": "우디령",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500047": {
+      "source_zh": "木灵朵",
+      "kr_name": "플로리",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500046": {
+      "source_zh": "木灵苞",
+      "kr_name": "스포리",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500208": {
+      "source_zh": "松野鹿",
+      "kr_name": "파인디",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500517": {
+      "source_zh": "林蓬蓬",
+      "kr_name": "폰포레",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500064": {
+      "source_zh": "柔风鹰",
+      "kr_name": "브리즈 호크",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500207": {
+      "source_zh": "棕木鹿",
+      "kr_name": "브란디",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500209": {
+      "source_zh": "森境鹿",
+      "kr_name": "실바디",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500518": {
+      "source_zh": "森浮浮",
+      "kr_name": "폰그랑드",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500817": {
+      "source_zh": "椒鸡",
+      "kr_name": "고추닭",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500098": {
+      "source_zh": "水岩卫",
+      "kr_name": "아쿠아 가드",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500097": {
+      "source_zh": "水岩灵",
+      "kr_name": "아쿠아 록",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500002": {
+      "source_zh": "水灵仔",
+      "kr_name": "워터링",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500003": {
+      "source_zh": "水灵偶",
+      "kr_name": "워터령",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500004": {
+      "source_zh": "汐灵偶",
+      "kr_name": "워터킹",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500399": {
+      "source_zh": "浮云",
+      "kr_name": "구름이",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500044": {
+      "source_zh": "浮蝶",
+      "kr_name": "버터 플로트",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500083": {
+      "source_zh": "滚地犰",
+      "kr_name": "땅구르미",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500212": {
+      "source_zh": "火岩卫",
+      "kr_name": "플레임 가드",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500211": {
+      "source_zh": "火岩灵",
+      "kr_name": "플레임 록",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500005": {
+      "source_zh": "火灵仔",
+      "kr_name": "파이링",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500006": {
+      "source_zh": "火灵偶",
+      "kr_name": "파이령",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500158": {
+      "source_zh": "火烈鹰",
+      "kr_name": "화염매",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500156": {
+      "source_zh": "火花雀",
+      "kr_name": "불티새",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500813": {
+      "source_zh": "灼加野猪",
+      "kr_name": "파워돈",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500140": {
+      "source_zh": "炎晶甲",
+      "kr_name": "블레이즈칠라",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500039": {
+      "source_zh": "炎灼角羊",
+      "kr_name": "왕뿔양",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500215": {
+      "source_zh": "炎豹",
+      "kr_name": "일랑",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500294": {
+      "source_zh": "烈猛鲨",
+      "kr_name": "폭군상어",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500216": {
+      "source_zh": "烈豹",
+      "kr_name": "염표",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500157": {
+      "source_zh": "焰火雀",
+      "kr_name": "화염둘기",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500007": {
+      "source_zh": "焰灵偶",
+      "kr_name": "파이어킹",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500037": {
+      "source_zh": "焰羊羊",
+      "kr_name": "불꽃양",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500058": {
+      "source_zh": "焰翎龙",
+      "kr_name": "플레임 랩터",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500085": {
+      "source_zh": "熔岩犰",
+      "kr_name": "용암구르미",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500214": {
+      "source_zh": "燃喵",
+      "kr_name": "아키",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500293": {
+      "source_zh": "爆爆鲨",
+      "kr_name": "말썽상어",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500295": {
+      "source_zh": "猎燃狂鲨",
+      "kr_name": "패왕상어",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500812": {
+      "source_zh": "猪勇力",
+      "kr_name": "파자돈",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500057": {
+      "source_zh": "猪古力",
+      "kr_name": "모카돈",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500130": {
+      "source_zh": "环尾猴",
+      "kr_name": "꼬리숭이",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500248": {
+      "source_zh": "球飞鼠",
+      "kr_name": "롤리",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500175": {
+      "source_zh": "电灵偶",
+      "kr_name": "찌릿킹",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500166": {
+      "source_zh": "电音花",
+      "kr_name": "볼트 플로렌",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500093": {
+      "source_zh": "目绒兔",
+      "kr_name": "블루미",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500137": {
+      "source_zh": "磐甲兽",
+      "kr_name": "반갑수",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500470": {
+      "source_zh": "秋日守望者",
+      "kr_name": "가을 파수꾼",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500254": {
+      "source_zh": "稚牙虎",
+      "kr_name": "배냇호치",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500052": {
+      "source_zh": "穿甲蜥",
+      "kr_name": "드릴 리자드",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500179": {
+      "source_zh": "竖耳蝠",
+      "kr_name": "쫑긋뱃",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500181": {
+      "source_zh": "笑面蝠",
+      "kr_name": "스마일뱃",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500420": {
+      "source_zh": "粒扎德",
+      "kr_name": "톨리자드",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500421": {
+      "source_zh": "粒粒大王",
+      "kr_name": "톨톨대왕",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500419": {
+      "source_zh": "粒粒蜥",
+      "kr_name": "톨톨이",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500138": {
+      "source_zh": "红宝虫",
+      "kr_name": "루비칠라",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500313": {
+      "source_zh": "绒心布里尼",
+      "kr_name": "보송 브리니",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500358": {
+      "source_zh": "绒绒云",
+      "kr_name": "몽실딩",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500249": {
+      "source_zh": "绒翼鼠",
+      "kr_name": "롤리온",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500601": {
+      "source_zh": "羊面悍狼",
+      "kr_name": "램울프",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500247": {
+      "source_zh": "茸茸鼠",
+      "kr_name": "슈리",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500213": {
+      "source_zh": "菇噜噜",
+      "kr_name": "어질버섯",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500365": {
+      "source_zh": "萤萤",
+      "kr_name": "반디",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500118": {
+      "source_zh": "落星猫",
+      "kr_name": "루나냥",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500713": {
+      "source_zh": "蓝宝刺",
+      "kr_name": "사파인",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500715": {
+      "source_zh": "蓝晶刺",
+      "kr_name": "사파이널",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500187": {
+      "source_zh": "蓝羽西格尼",
+      "kr_name": "블루 시그니",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500714": {
+      "source_zh": "蓝角刺",
+      "kr_name": "사파호른",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500149": {
+      "source_zh": "蔓灵偶",
+      "kr_name": "우드킹",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500048": {
+      "source_zh": "蔓音花",
+      "kr_name": "플로렌",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500084": {
+      "source_zh": "覆甲犰",
+      "kr_name": "철갑구르미",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500139": {
+      "source_zh": "赤晶甲",
+      "kr_name": "스피넬칠라",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500469": {
+      "source_zh": "跳跳稻草人",
+      "kr_name": "폴짝 허수아비",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500818": {
+      "source_zh": "辣鸡",
+      "kr_name": "맵닭",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500001": {
+      "source_zh": "迅狼",
+      "kr_name": "게일 울프",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500468": {
+      "source_zh": "重岩蹄",
+      "kr_name": "헤프티후프",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500053": {
+      "source_zh": "钻山蜥",
+      "kr_name": "마운틴 리자드",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500040": {
+      "source_zh": "铁球蜥",
+      "kr_name": "아이언 리자드",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500605": {
+      "source_zh": "长尾啾",
+      "kr_name": "꼬리츄",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500366": {
+      "source_zh": "闪闪萤",
+      "kr_name": "반짝반디",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500576": {
+      "source_zh": "雷咚咚",
+      "kr_name": "천둥이",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500173": {
+      "source_zh": "雷灵仔",
+      "kr_name": "찌링",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500174": {
+      "source_zh": "雷灵偶",
+      "kr_name": "찌리령",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500165": {
+      "source_zh": "雷灵朵",
+      "kr_name": "볼트 플로리",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500164": {
+      "source_zh": "雷灵苞",
+      "kr_name": "볼트 스포리",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500820": {
+      "source_zh": "雷雷云",
+      "kr_name": "둥실딩",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500096": {
+      "source_zh": "雾球蛙",
+      "kr_name": "스모그개굴",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500095": {
+      "source_zh": "雾粘蛙",
+      "kr_name": "포그개굴",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500116": {
+      "source_zh": "霜灵偶",
+      "kr_name": "아이스킹",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500370": {
+      "source_zh": "音霸蛙",
+      "kr_name": "사운드킹개굴",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500065": {
+      "source_zh": "风剪鹰",
+      "kr_name": "스톰 호크",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500126": {
+      "source_zh": "风灵仔",
+      "kr_name": "윈링",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500127": {
+      "source_zh": "风灵偶",
+      "kr_name": "윈령",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500124": {
+      "source_zh": "风灵朵",
+      "kr_name": "윈드 플로리",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500123": {
+      "source_zh": "风灵苞",
+      "kr_name": "윈드 스포리",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500606": {
+      "source_zh": "飞信雀",
+      "kr_name": "편지새",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500067": {
+      "source_zh": "飞鳐",
+      "kr_name": "에어 만타",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    },
+    "500206": {
+      "source_zh": "驮驮龙",
+      "kr_name": "악소로드",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": true
+    },
+    "500558": {
+      "source_zh": "黑白无安",
+      "kr_name": "흑백무안",
+      "status": "third_party_id_official_name_corrob",
+      "official_capture_name": true,
+      "official_hatch_name_id_crosscheck": false
+    }
+  },
+  "categories": {
+    "花卉": "꽃",
+    "野果": "야생 열매",
+    "作物": "농작물",
+    "药草": "약초",
+    "矿石": "광석",
+    "石材": "석재",
+    "木材": "목재",
+    "灌木": "관목",
+    "其他": "기타"
+  },
+  "limits": [
+    "Display only, never IDs, search state, route names, API keys, source names, or geolocation.",
+    "Korean names verified for spelling by official capture list; cross-region ID joins are third-party, not official ID data.",
+    "Unknown names and home area 701001 remain raw."
+  ]
+}
