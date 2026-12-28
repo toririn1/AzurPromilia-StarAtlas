@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import tempfile
 import threading
+import time
 from typing import Any
 from uuid import uuid4
 
@@ -20,6 +21,10 @@ import numpy as np
 from .database import MapDatabase, PROJECT_ROOT
 from .feature_modules import is_enabled
 from .modules import free_follow_compass as follow
+
+# A flyby requires contiguous evidence, not two fixes separated by a blind
+# interval. Match the light cadence's reviewed upper freshness bound.
+_FLYBY_MAX_FIX_GAP_S = 0.250
 
 
 def _route_sort_key(route_id: str) -> tuple[int, int, str]:
@@ -584,6 +589,7 @@ class GpsNavigator:
         self._state = self._load()
         self._min_seen_dist_m = math.inf
         self._last_player: tuple[float, float] | None = None
+        self._last_fix_mono: float | None = None
         self._lane_context = None
         self._drawing = None
         self._reset_lane()
@@ -813,6 +819,11 @@ class GpsNavigator:
     def _reset_approach(self) -> None:
         self._min_seen_dist_m = math.inf
         self._last_player = None
+
+    def invalidate_player_observation(self) -> None:
+        """Break flyby evidence after an unobserved position; never advance route."""
+        with self._lock:
+            self._reset_approach()
 
     def get_snapshot(self) -> GpsSnapshot:
         with self._lock:
@@ -1128,6 +1139,7 @@ class GpsNavigator:
     def update_player_position(
         self, area_id: int, player_wx: float, player_wz: float, *,
         done_poi_ids: set[str] | None = None, arrive_radius_m: float | None = None,
+        observation_mono: float | None = None,
     ) -> dict | None:
         with self._lock:
             state = self._state
@@ -1140,6 +1152,17 @@ class GpsNavigator:
                 self._reset_approach()
                 self._lane_inside = self._lane_crossing = None
                 return None
+            stamp = time.perf_counter() if observation_mono is None else float(observation_mono)
+            if not math.isfinite(stamp):
+                self._reset_approach()
+                return None
+            if self._last_fix_mono is not None:
+                gap = stamp - self._last_fix_mono
+                if gap <= 0.0:
+                    return None  # A duplicate/out-of-order observation cannot advance.
+                if gap > _FLYBY_MAX_FIX_GAP_S:
+                    self._reset_approach()
+            self._last_fix_mono = stamp
             mode = follow.follow_mode(self._db)
             if arrive_radius_m is None:
                 arrive_radius_m = 32. if mode == "relaxed" else 10.5

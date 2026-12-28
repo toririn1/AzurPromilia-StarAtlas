@@ -1172,6 +1172,8 @@ class VisionEngine:
             self._mm_area_id = self._mm_geom_hint = None
             self._frame_seq += 1
             self._snapshot = VisionSnapshot(frame_id=self._frame_seq, timestamp=time.time())
+        if self.gps is not None:
+            self.gps.invalidate_player_observation()
         self._report_frame(self._snapshot)
         self._emit_frame_updated()
 
@@ -1300,11 +1302,13 @@ class VisionEngine:
         sc_1080 = self._mm_scale if self._mm_scale is not None else (0.58 * area.projection.scale * ratio)
         return round(float(ratio) / max(1e-4, float(sc_1080)), 5)
 
-    def _advance_gps_and_emit_toast(self, aid: int, wx: float, wz: float) -> None:
+    def _advance_gps_and_emit_toast(self, aid: int, wx: float, wz: float, *,
+                                    capture_mono: float | None = None) -> None:
         if self.gps is None or not self.db.overlay_enabled or not self.db.overlay_minimap_gps_enabled:
             return
         done_ids = set(self.db.done_map.keys())
-        ev = self.gps.update_player_position(aid, wx, wz, done_poi_ids=done_ids)
+        ev = self.gps.update_player_position(aid, wx, wz, done_poi_ids=done_ids,
+                                             observation_mono=capture_mono)
         if ev is None:
             return
         if ev.get("event") == "route_completed":
@@ -1478,9 +1482,13 @@ class VisionEngine:
                         )
                 self._observe_compass(mm_bgra, mono_now)
             if fixed_pos is not None:
-                self._advance_gps_and_emit_toast(fixed_pos[0], fixed_pos[1], fixed_pos[2])
+                self._advance_gps_and_emit_toast(*fixed_pos, capture_mono=mono_now)
+            elif self.gps is not None:
+                self.gps.invalidate_player_observation()
             return self._report_frame(self.get_snapshot(), sub_gray, mm_bgra)
 
+        if self.gps is not None:
+            self.gps.invalidate_player_observation()
         raw_view = self._track_or_locate_big_map_from_subgray(sub_gray, (4.0, 4.0), vw, vh, mono_now, full_frame_bgr=None)
         if raw_view is not None:
             self._bigmap_lost_since_mono = 0.0
@@ -1721,10 +1729,14 @@ class VisionEngine:
                         )
                 self._observe_compass(frame_bgr, mono_now)
             if fixed_pos_cpu is not None:
-                self._advance_gps_and_emit_toast(fixed_pos_cpu[0], fixed_pos_cpu[1], fixed_pos_cpu[2])
+                self._advance_gps_and_emit_toast(*fixed_pos_cpu, capture_mono=mono_now)
+            elif self.gps is not None:
+                self.gps.invalidate_player_observation()
             return self._report_frame(self.get_snapshot(), frame_bgr, frame_bgr)
 
         # === MODE 2: CHECK / TRACK FULL-SCREEN 'M' BIG MAP ===
+        if self.gps is not None:
+            self.gps.invalidate_player_observation()
         raw_view = self._track_or_locate_big_map(frame_bgr, mono_now)
         if raw_view is not None:
             self._bigmap_lost_since_mono = 0.0

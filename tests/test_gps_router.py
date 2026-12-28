@@ -123,6 +123,38 @@ class TestGpsNavigator(unittest.TestCase):
         self.add(0)
         self.assertIsNone(self.report(25, 16))  # coincident successor has no direction
 
+    def test_flyby_does_not_credit_a_stale_approach_after_tracking_gap(self):
+        # Neither sample lies inside the arrival circle. After a long gap,
+        # the direct path between real fixes is unknown and may be a teleport.
+        self.add(0)
+        self.add(100)
+        with patch("time.perf_counter", return_value=100.0):
+            self.assertIsNone(self.report(0, 16))
+        with patch("time.perf_counter", return_value=102.0):
+            self.assertIsNone(self.report(25, 16))
+        self.assertEqual(self.nav.get_snapshot().active_idx, 0)
+        # A genuine direct arrival remains valid despite a previous gap.
+        with patch("time.perf_counter", return_value=104.0):
+            self.assertEqual(self.report(0)["reached_index"], 0)
+
+    def test_short_loss_breaks_flyby_and_direct_arrival_is_still_allowed(self):
+        self.add(0)
+        self.add(100)
+        self.assertIsNone(self.report(0, 16, observation_mono=100.0))
+        self.nav.invalidate_player_observation()
+        self.assertIsNone(self.report(25, 16, observation_mono=100.1))
+        self.assertEqual(self.nav.get_snapshot().active_idx, 0)
+        self.assertEqual(self.report(0, observation_mono=100.2)["reached_index"], 0)
+
+    def test_flyby_requires_increasing_sample_time_but_valid_short_gap_passes(self):
+        self.add(0)
+        self.add(100)
+        self.assertIsNone(self.report(0, 16, observation_mono=100.0))
+        self.assertIsNone(self.report(0, observation_mono=100.0))
+        self.assertIsNone(self.report(0, observation_mono=99.9))
+        self.assertEqual(self.nav.get_snapshot().active_idx, 0)
+        self.assertEqual(self.report(25, 16, observation_mono=100.1)["reached_index"], 0)
+
     def test_close_checkpoints_share_one_fix_without_skipping_events(self):
         self.add(0)
         self.add(16)
