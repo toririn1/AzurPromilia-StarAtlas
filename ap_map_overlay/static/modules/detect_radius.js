@@ -42,11 +42,11 @@
       group.id = "detectRadiusGroup";
       group.className = "detect-radius-group";
       group.setAttribute("role", "group");
-      group.setAttribute("aria-label", "探测范围半径档位");
+      group.setAttribute("aria-label", "탐색 반경 단계");
 
       const prefix = document.createElement("span");
       prefix.className = "detect-radius-label";
-      prefix.textContent = "探测半径";
+      prefix.textContent = "탐색 반경";
       group.appendChild(prefix);
 
       const buttons = [];
@@ -66,7 +66,7 @@
           btn.setAttribute("aria-pressed", String(matched));
         }
         for (const t of toggles) {
-          t.title = `探测范围半径 ${formatLabel(clamped)}（${clamped.toFixed(1)} 米）· 航道总宽 ${2 * state.laneHalfWidthM} 米`;
+          t.title = `탐색 반경 ${formatLabel(clamped)} (${clamped.toFixed(1)}m) · 경로 전체 폭 ${2 * state.laneHalfWidthM}m`;
         }
         group.hidden = !state.showDetectRange;
         if (typeof onChange === "function") onChange(clamped);
@@ -78,7 +78,7 @@
         btn.className = "detect-radius-chip";
         btn.dataset.radius = String(preset.value);
         btn.textContent = preset.label;
-        btn.title = `${preset.hint || preset.label}（${preset.value}m）`;
+        btn.title = `${preset.hint_ko || preset.hint || preset.label} (${preset.value}m)`;
         btn.onclick = () => applyRadius(preset.value, true);
         buttons.push(btn);
         group.appendChild(btn);

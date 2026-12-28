@@ -158,7 +158,7 @@
               const tb = document.createElement("button");
               tb.type = "button";
               tb.className = activeTags.has(tag) ? "ws-chip active" : "ws-chip";
-              tb.textContent = tag;
+              tb.textContent = ({"每日宝箱":"일일 보물상자","闪光奇波":"반짝 키보","扫图":"지도 탐색","采集":"채집"})[tag] || tag;
               tb.onclick = () => {
                 if (activeTags.has(tag)) activeTags.delete(tag);
                 else activeTags.add(tag);

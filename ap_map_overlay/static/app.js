@@ -123,6 +123,29 @@
     const term = query.normalize("NFC");
     return card.name.normalize("NFC").includes(term) || kiboDisplayName(card).normalize("NFC").includes(term);
   }
+  // Display aliases only. Raw identifiers remain untouched in storage and requests.
+  const ELEMENT_LABELS_KO = Object.freeze({"水":"물","火":"불","风":"바람","木":"나무","地":"땅","雷":"번개","冰":"얼음","光":"빛","暗":"어둠"});
+  const WORKSHOP_TAGS_KO = Object.freeze({"每日宝箱":"일일 보물상자","闪光奇波":"반짝 키보","扫图":"지도 탐색","采集":"채집"});
+  const ERROR_LABELS_KO = Object.freeze({"探索记录格式异常":"탐색 기록 형식이 올바르지 않습니다.","进度文件格式异常":"진행 기록 파일 형식이 올바르지 않습니다.","账号索引与存档不匹配":"프로필 목록과 저장 기록이 일치하지 않습니다.","存档损坏，已保留原文件，请从备份恢复":"저장 기록이 손상되었습니다. 원본은 보존했으니 백업에서 복원하세요.","版本号格式无效":"버전 번호 형식이 올바르지 않습니다.","账号名已存在":"이미 사용 중인 프로필 이름입니다.","找不到该账号":"프로필을 찾을 수 없습니다.","账号不存在或已是最后一个账号":"프로필이 없거나 마지막 프로필은 삭제할 수 없습니다.","不能覆盖程序正在使用的存档":"프로그램이 사용 중인 저장 기록은 덮어쓸 수 없습니다.","奇波物种筛选包含未知名称":"키보 필터에 알 수 없는 이름이 있습니다.","采集物筛选包含未知名称":"채집물 필터에 알 수 없는 이름이 있습니다.","无效的窗口句柄":"유효하지 않은 창 핸들입니다.","采集物显示模式必须为 points 或 zones":"채집물 표시 방식은 개별 지점 또는 밀집 구역이어야 합니다.","识别小图编码失败":"인식 이미지 인코딩에 실패했습니다.","日志服务尚未初始化":"로그 서비스가 초기화되지 않았습니다.","找不到位于地图边界内的检查点":"지도 경계 안의 경유 지점을 찾을 수 없습니다.","预设路线编号超出范围":"기본 경로 번호가 범위를 벗어났습니다.","预设路径编号超出范围":"기본 경로 구간 번호가 범위를 벗어났습니다.","显卡初始化超时":"GPU 초기화 시간 초과","快捷键须为组合键文本":"단축키는 키 조합으로 입력하세요.","请按 Ctrl、Alt、Shift 组合或单个字母、数字、功能键":"Ctrl, Alt, Shift 조합 또는 단일 문자·숫자·기능 키를 누르세요.","与地图操作键冲突，请换一个组合键":"지도 조작 키와 충돌합니다. 다른 키 조합을 선택하세요.","快捷键重复，请为每个操作选择不同的按键":"단축키가 중복되었습니다. 기능마다 다른 키를 선택하세요.","未知快捷键操作":"알 수 없는 단축키 동작입니다.","探测半径须为有效数字（30～120 米）":"탐색 반경은 유효한 숫자(30~120m)여야 합니다.","路线名须为 1–30 个字符，不能包含控制字符":"경로 이름은 1~30자이며 제어 문자를 포함할 수 없습니다.","路线编辑模块未启用":"경로 편집 기능이 꺼져 있습니다.","路线已更新，请重新操作":"경로가 변경되었습니다. 다시 시도하세요.","站点编号超出范围":"경유 지점 번호가 범위를 벗어났습니다.","检查点超出地图边界":"경유 지점이 지도 경계를 벗어났습니다.","吸附点超出地图边界":"스냅 지점이 지도 경계를 벗어났습니다.","路线至少需要两站才能反向":"경로 순서를 뒤집으려면 최소 2개 지점이 필요합니다.","当前站点无效":"현재 경유 지점이 올바르지 않습니다.","路线反向模块未启用":"경로 순서 뒤집기 기능이 꺼져 있습니다.","路线分段模块未启用":"경로 구간 나누기 기능이 꺼져 있습니다.","路线已更新，请重新选择分段":"경로가 변경되었습니다. 구간을 다시 선택하세요.","请先添加起点":"시작 지점을 먼저 추가하세요.","分段编号无效":"구간 번호가 올바르지 않습니다.","没有这个分段":"해당 구간이 없습니다.","工坊作者管理模块未启用":"창작마당 작성자 관리 기능이 꺼져 있습니다.","分页参数无效":"페이지 설정이 올바르지 않습니다.","请求内容格式无效":"요청 형식이 올바르지 않습니다.","请选择工坊提供的分类标签":"창작마당에서 제공하는 분류 태그를 선택하세요.","当前没有可用于替换的手绘路线（至少需要 2 站）":"교체에 사용할 직접 그린 경로가 없습니다(최소 2개 지점).","请先切换到自己绘制的路线后再替换站点":"직접 그린 경로로 전환한 뒤 지점을 교체하세요.","账号名需为 1 至 32 个可显示字符":"프로필 이름은 표시 가능한 문자 1~32자여야 합니다.","请选择有效的目标窗口":"유효한 대상 창을 선택하세요.","航道透明度须为有限数值":"경로 가이드선 투명도는 유효한 숫자여야 합니다.","档案包含重复字段":"프로필 파일에 중복 필드가 있습니다.","档案文件超过 32 MB":"프로필 파일이 32MB를 초과합니다.","不支持的档案格式或版本":"지원하지 않는 프로필 파일 형식 또는 버전입니다.","采集物显示模式无效":"채집물 표시 방식이 올바르지 않습니다.","旧版档案设置字段不完整":"이전 버전 프로필의 설정 필드가 누락되었습니다.","档案设置字段不完整":"프로필 설정 필드가 누락되었습니다.","档案设置类型有误":"프로필 설정 유형이 올바르지 않습니다.","档案包含未知图层":"프로필 파일에 알 수 없는 레이어가 있습니다.","每日宝箱日期有误":"일일 보물상자 날짜가 올바르지 않습니다.","探索记录格式有误":"탐색 기록 형식이 올바르지 않습니다.","完成记录有误":"완료 기록이 올바르지 않습니다.","未完成标记有误":"미완료 표시가 올바르지 않습니다.","撤销历史与进度不符":"취소 이력과 진행 기록이 일치하지 않습니다.","档案内容不完整或 JSON 已损坏":"프로필 파일의 내용이 누락되었거나 JSON이 손상되었습니다.","请从本地星图打开工坊":"로컬 StarAtlas에서 창작마당을 여세요.","请从本地星图操作":"로컬 StarAtlas에서 작업하세요.","账号已切换，请刷新后重试":"프로필이 전환되었습니다. 새로 고침 후 다시 시도하세요.","足迹图层或区域不可用":"이동 기록 레이어 또는 지역을 사용할 수 없습니다.","功能未启用":"기능이 꺼져 있습니다.","该路线模块未启用":"해당 경로 기능이 꺼져 있습니다.","路线保存失败，请检查本地存档目录":"경로 저장에 실패했습니다. 로컬 저장 폴더를 확인하세요.","请在当前路线所在地图添加分段":"현재 경로가 있는 지도에서 구간을 추가하세요.","路线标题":"경로 제목","署名昵称":"작성자 닉네임","简短说明":"간단한 설명","请移除网址、域名或短链":"URL, 도메인 또는 단축 링크를 제거하세요.","请移除联系方式、群号或交易引流信息":"연락처, 그룹 번호 또는 거래 유도 정보를 제거하세요.","含有不适合公开发布的词语":"공개하기에 부적절한 단어가 포함되어 있습니다.","工坊返回的数据不完整，请重试":"창작마당 응답 데이터가 불완전합니다. 다시 시도하세요.","工坊地址配置无效，请检查服务设置":"창작마당 주소 설정이 올바르지 않습니다. 서비스 설정을 확인하세요.","创意工坊已关闭，仍可离线使用星图":"창작마당이 꺼져 있습니다. 오프라인 지도는 계속 사용할 수 있습니다.","尚未配置工坊服务，可继续使用离线星图":"창작마당 서비스가 설정되지 않았습니다. 오프라인 지도는 계속 사용할 수 있습니다.","路线编号无效":"경로 번호가 올바르지 않습니다.","路线未通过工坊校验，请检查后重试":"창작마당에서 경로 검증에 실패했습니다. 확인 후 다시 시도하세요.","管理密钥无效":"관리 키가 올바르지 않습니다.","工坊拒绝了这次操作":"창작마당에서 이 작업을 거부했습니다.","这条路线已下架或不存在":"이 경로가 삭제되었거나 존재하지 않습니다.","今日上传次数已用完，请明天再来":"오늘 업로드 횟수를 모두 사용했습니다. 내일 다시 시도하세요.","暂时无法连接工坊，请稍后重试":"창작마당에 연결할 수 없습니다. 잠시 후 다시 시도하세요.","暂时连不上创意工坊，请检查网络后重试":"창작마당에 연결할 수 없습니다. 네트워크 확인 후 다시 시도하세요.","请选择有效的地图区域":"유효한 지도 지역을 선택하세요.","路线须包含 2～200 站":"경로에는 2~200개 지점이 필요합니다.","本地匿名编号不可用，请检查存档目录后重试":"로컬 익명 식별 번호를 사용할 수 없습니다. 저장 폴더를 확인한 후 다시 시도하세요.","筛选区域无效":"필터 지역이 올바르지 않습니다.","筛选条件或页码无效":"필터 조건 또는 페이지 번호가 올바르지 않습니다.","当前路线已更改，请重新打开上传浮层":"현재 경로가 변경되었습니다. 업로드 패널을 다시 여세요.","工坊路线内容或站点未通过校验":"창작마당 경로 내용 또는 지점 검증에 실패했습니다.","GPS 路线保存失败，请检查存档目录后重试":"GPS 경로 저장에 실패했습니다. 저장 폴더 확인 후 다시 시도하세요."});
+  const ERROR_PATTERNS_KO = [["^设置值超出允许范围或类型不正确（(.+)）$","설정 값이 허용 범위를 벗어났거나 형식이 올바르지 않습니다 ($1)."],["^(路线标题|署名昵称|简短说明)须为 (\\d+)～(\\d+) 字$","$1은(는) $2~$3자여야 합니다."],["^(路线标题|署名昵称|简短说明)含有不可见字符$","$1에 보이지 않는 문자가 포함되어 있습니다."],["^第 (\\d+) 站与路线区域不一致$","$1번 지점이 경로 지역과 일치하지 않습니다."],["^第 (\\d+) 站缺少地图坐标$","$1번 지점에 지도 좌표가 없습니다."],["^第 (\\d+) 站超出地图边界或坐标无效$","$1번 지점이 지도 경계를 벗어났거나 좌표가 올바르지 않습니다."]].map(([pattern, replacement]) => [new RegExp(pattern), replacement]);
+  function exactDisplayLabel(dict, raw) {
+    return Object.prototype.hasOwnProperty.call(dict, raw) ? dict[raw] : raw;
+  }
+  function elementDisplayName(raw) { return exactDisplayLabel(ELEMENT_LABELS_KO, raw); }
+  function workshopTagDisplayName(raw) { return exactDisplayLabel(WORKSHOP_TAGS_KO, raw); }
+  function errorDisplayText(raw) {
+    if (typeof raw !== "string") return "";
+    const exact = exactDisplayLabel(ERROR_LABELS_KO, raw);
+    if (exact !== raw) return exact;
+    for (const [pattern, replacement] of ERROR_PATTERNS_KO) {
+      if (pattern.test(raw)) {
+        return raw.replace(pattern, replacement)
+          .replace(/^(路线标题|署名昵称|简短说明)/, key => exactDisplayLabel(ERROR_LABELS_KO, key));
+      }
+    }
+    return raw;
+  }
+  function collectDisplayName(card) { return displayAlias(card.name_ko, card.name); }
   const iconImages = {};
   const importedStrokes = new WeakMap();
   const byId = (id) => document.getElementById(id);
@@ -560,7 +583,7 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#fff";
-      ctx.fillText(stroke.label || String(i + 1), sx, sy + 0.5);
+      ctx.fillText(displayAlias(stroke.label_ko, stroke.label) || String(i + 1), sx, sy + 0.5);
       ctx.restore();
     }
   }
@@ -739,6 +762,7 @@
         const hull = comp.length >= 3 ? convexHull2D(comp.map((p) => [p.npx, p.npy])) : [];
         zones.push({
           name,
+          name_ko: comp[0].name_ko,
           cat: comp[0].collect_cat || "其他",
           icon: comp[0].icon,
           icon_url: comp[0].icon_url,
@@ -853,7 +877,8 @@
       }
       const remain = z.count - z.doneCount;
       if (z.count >= 3 || zoom >= 0.48) {
-        const tag = z.doneCount > 0 ? `${z.name} ${remain}/${z.count}` : `${z.name} ×${z.count}`;
+        const zoneLabel = collectDisplayName(z);
+        const tag = z.doneCount > 0 ? `${zoneLabel} ${remain}/${z.count}` : `${zoneLabel} ×${z.count}`;
         ctx.font = "600 11.5px 'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Microsoft YaHei UI', sans-serif";
         drawHaloText(tag, scx, scy + medR + 11, "#f3faf6");
       } else {
@@ -1291,7 +1316,8 @@
       if (wantLabel && (!state.previewRoute || isHovered)) {
         ctx.globalAlpha = 1.0;
         const localizedName = poiDisplayName(poi);
-        const label = poi.subtitle && isHovered ? `${localizedName} · ${poi.subtitle}` : localizedName;
+        const subtitle = displayAlias(poi.subtitle_ko, poi.subtitle);
+      const label = subtitle && isHovered ? `${localizedName} · ${subtitle}` : localizedName;
         ctx.font = "600 12px 'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Microsoft YaHei UI', sans-serif";
         const tw = ctx.measureText(label).width;
         const bw = tw + 10;
@@ -1447,7 +1473,7 @@
             const dm = Math.hypot(wp.wx - state.vision.player_wx, wp.wz - state.vision.player_wz);
             distTxt = ` · ${Math.round(dm)}m`;
           }
-          drawHaloText(`#${i + 1} ${waypointDisplayLabel(state.gps, wp.label)}${distTxt}`, sx, sy - rWp - 11, "#6CF7D2");
+          drawHaloText(`#${i + 1} ${displayAlias(wp.label_ko, waypointDisplayLabel(state.gps, wp.label))}${distTxt}`, sx, sy - rWp - 11, "#6CF7D2");
         } else if (state.gps.completed && i === 0) {
           drawHaloText("↺ #1 시작 지점 (클릭하여 처음부터 안내)", sx, sy - rWp - 10, "#FFE29A");
         }
@@ -1713,7 +1739,7 @@
         ? "미니맵 인식 결과 미완료"
         : "미완료";
     document.getElementById("cardCategory").textContent = `${displayAlias(poi.category_label_ko, poi.category_label)} · ${statusText}`;
-    byId("cardSubtitle").textContent = [poi.species?.length > 1 ? poiDisplaySpeciesList(poi).join("、") : "", poi.subtitle]
+    byId("cardSubtitle").textContent = [poi.species?.length > 1 ? poiDisplaySpeciesList(poi).join(", ") : "", displayAlias(poi.subtitle_ko, poi.subtitle)]
       .filter(Boolean).join(" · ");
     document.getElementById("cardCoords").textContent = `월드 좌표 (${poi.wx}, ${poi.wy}, ${poi.wz})`;
 
@@ -1951,7 +1977,7 @@
       body: JSON.stringify(payload),
     });
     const data = await resp.json();
-    if (!resp.ok) return showToast({ title: "경유 지점 추가 실패", detail: data.detail || "지도 지역을 확인하세요" });
+    if (!resp.ok) return showToast({ title: "경유 지점 추가 실패", detail: displayAlias(data.detail_ko, data.detail) || "지도 지역을 확인하세요" });
     if (data.ok && data.gps) {
       state.gps = data.gps;
       state.knownGpsVersion = data.gps.gps_version;
@@ -1990,7 +2016,7 @@
     }
     const resp = await fetch("/api/gps/" + action, options);
     const data = await resp.json();
-    if (!resp.ok) throw new Error(typeof data.detail === "string" ? data.detail : "GPS 작업 실패");
+    if (!resp.ok) throw new Error(errorDisplayText(displayAlias(data.detail_ko, data.detail)) || "GPS 작업 실패");
     if (data.gps && data.gps.gps_version >= state.knownGpsVersion) {
       state.gps = data.gps;
       state.knownGpsVersion = data.gps.gps_version;
@@ -2137,7 +2163,7 @@
       requestRender();
     }
     route.strokes.forEach((stroke, i) => {
-      const label = String(stroke.label || i + 1);
+      const label = String(displayAlias(stroke.label_ko, stroke.label) || i + 1);
       const pill = document.createElement("button");
       pill.type = "button";
       pill.className = "segment-pill";
@@ -2295,7 +2321,7 @@
       numBadge.className = "gps-wp-num";
       numBadge.textContent = isDone ? "✓" : String(idx + 1);
       leftSpan.appendChild(numBadge);
-      leftSpan.appendChild(document.createTextNode(waypointDisplayLabel(g, wp.label) || `경유 지점 ${idx + 1}`));
+      leftSpan.appendChild(document.createTextNode(displayAlias(wp.label_ko, waypointDisplayLabel(g, wp.label)) || `경유 지점 ${idx + 1}`));
 
       const metaSpan = document.createElement("span");
       metaSpan.style.color = isAct ? "#6CF7D2" : "var(--ink-muted)";
@@ -2344,7 +2370,7 @@
       btn.type = "button";
       btn.className = `area-tab ${a.area_id === state.currentAreaId ? "active" : ""}`;
       btn.textContent = areaDisplayName(a);
-      btn.title = a.name;
+      btn.title = areaDisplayName(a);
       btn.onclick = async () => {
         switchArea(a.area_id, true);
         await refreshLive();
@@ -2442,7 +2468,7 @@
         btn.className = "kibo-card";
         const displayName = kiboDisplayName(card);
         btn.setAttribute("aria-label", `${displayName}, 서식지 ${card.count}곳`);
-        btn.title = [displayName, displayName !== card.name ? card.name : "", card.no, [card.e1, card.e2].filter(Boolean).join(" / ")].filter(Boolean).join(" · ");
+        btn.title = [displayName, card.no, [card.e1, card.e2].filter(Boolean).map(elementDisplayName).join(" / ")].filter(Boolean).join(" · ");
         const img = new Image();
         img.alt = "";
         img.loading = "lazy";
@@ -2486,7 +2512,7 @@
       renderKiboBrowser();
     };
     for (const element of ["", "水", "火", "风", "木", "地", "雷", "冰", "光", "暗"]) {
-      const btn = chip(byId("kiboElements"), element || "전체", !element, () => {
+      const btn = chip(byId("kiboElements"), elementDisplayName(element) || "전체", !element, () => {
         kibo.element = element;
         renderKiboBrowser();
       });
@@ -2545,15 +2571,15 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "kibo-card";
-        btn.setAttribute("aria-label", `${card.name}, 채집 지점 ${card.count}곳`);
-        btn.title = `${card.name} · ${collectCategoryDisplayName(card.cat)} · ${card.count}곳`;
+        btn.setAttribute("aria-label", `${collectDisplayName(card)}, 채집 지점 ${card.count}곳`);
+        btn.title = `${collectDisplayName(card)} · ${collectCategoryDisplayName(card.cat)} · ${card.count}곳`;
         const img = new Image();
         img.alt = "";
         img.loading = "lazy";
         img.src = card.icon_url;
         const label = document.createElement("span");
         label.className = "kibo-card-name";
-        label.textContent = card.name;
+        label.textContent = collectDisplayName(card);
         const count = document.createElement("span");
         count.className = "kibo-count";
         count.textContent = card.count;
@@ -2571,7 +2597,7 @@
     let matches = 0;
     cards.forEach((card, index) => {
       const btn = grid.children[index];
-      btn.hidden = !card.name.includes(query) || Boolean(collect.cat && card.cat !== collect.cat);
+      btn.hidden = !(card.name.includes(query) || collectDisplayName(card).includes(query)) || Boolean(collect.cat && card.cat !== collect.cat);
       btn.setAttribute("aria-pressed", String(selected.has(card.name)));
       if (!btn.hidden) matches++;
     });
@@ -2633,7 +2659,7 @@
       const item = document.createElement("div");
       item.className = "feed-item";
       const name = document.createElement("span");
-      name.textContent = "✓ " + r.name;
+      name.textContent = "✓ " + displayAlias(r.name_ko, r.name);
       const info = document.createElement("span");
       info.style.color = "var(--ink-muted)";
       info.textContent = (r.source === "manual_hotkey" ? "단축키" : "자동")
@@ -2647,7 +2673,7 @@
     const stack = document.getElementById("toastStack");
     const div = document.createElement("div");
     div.className = `toast-pill ${t.kind || ""}`;
-    div.textContent = `${t.title} · ${t.detail}`;
+    div.textContent = `${errorDisplayText(displayAlias(t.title_ko, t.title))} · ${errorDisplayText(displayAlias(t.detail_ko, t.detail))}`;
     stack.appendChild(div);
     setTimeout(() => div.remove(), 4000);
   }
@@ -2807,7 +2833,7 @@
     if (!banner) return;
     if (state.updateAvailable && state.updateAvailable.version) {
       const info = state.updateAvailable;
-      const firstLine = (info.changelog || "")
+      const firstLine = (displayAlias(info.changelog_ko, info.changelog) || "")
         .split("\n")
         .map((s) => s.replace(/^[•\-*\s]+/, "").trim())
         .find(Boolean);
@@ -2842,7 +2868,7 @@
     if (isUpdate) {
       heading.textContent = `★ 새 버전 발견 ${info.version}`;
       sub.textContent = `현재 버전 ${state.appVersion || ""} · 최신 수정 사항과 기능을 이용하려면 업데이트를 권장합니다`;
-      body.textContent = info.changelog || "새 버전이 출시되었습니다. 아래의 「새 버전 다운로드」를 클릭하세요.";
+      body.textContent = displayAlias(info.changelog_ko, info.changelog) || "새 버전이 출시되었습니다. 아래의 「새 버전 다운로드」를 클릭하세요.";
       dlBtn.href = info.download_url || "#";
       dlBtn.hidden = !info.download_url;
       dismissBtn.textContent = "나중에";
@@ -2881,7 +2907,7 @@
       throw new Error("창작마당에 연결할 수 없습니다. 로컬 서비스와 네트워크를 확인한 후 다시 시도하세요");
     }
     if (!response.ok || data.ok !== true) {
-      const error = new Error(data.error || (typeof data.detail === "string" && data.detail) || "창작마당 요청 실패. 다시 시도하세요");
+      const error = new Error(errorDisplayText(displayAlias(data.error_ko, data.error) || displayAlias(data.detail_ko, data.detail)) || "창작마당 요청 실패. 다시 시도하세요");
       error.status = response.status;
       throw error;
     }
@@ -2960,7 +2986,7 @@
     addFilter(areas, "전체 지도", "area", "all");
     for (const area of state.areas) addFilter(areas, areaDisplayName(area), "area", String(area.area_id));
     addFilter(tags, "전체", "tag", "all");
-    for (const tag of workshop.rules.tags) addFilter(tags, tag, "tag", tag);
+    for (const tag of workshop.rules.tags) addFilter(tags, workshopTagDisplayName(tag), "tag", tag);
   }
 
   function listStatus(message, retry) {
@@ -2988,7 +3014,7 @@
     const routeArea = state.areaMap[route.area_id];
     const areaLabel = routeArea && routeArea.name === route.area_name ? areaDisplayName(routeArea) : route.area_name;
     meta.textContent = [areaLabel, route.stop_count + "개 지점", route.author,
-      Number(route.downloads).toLocaleString("zh-CN") + "회 다운로드"].join(" · ");
+      Number(route.downloads).toLocaleString("ko-KR") + "회 다운로드"].join(" · ");
     const load = document.createElement("button");
     load.type = "button"; load.className = "ws-secondary"; load.textContent = "경로 안내 불러오기";
     load.disabled = workshop.loadingId !== null;
@@ -3100,7 +3126,7 @@
 
   function uploadFields() {
     return { title: byId("wsTitle").value.trim(), author: byId("wsAuthor").value.trim(),
-      summary: byId("wsSummary").value.trim(), tags: [...byId("uploadTags").querySelectorAll('[aria-pressed="true"]')].map(b => b.textContent) };
+      summary: byId("wsSummary").value.trim(), tags: [...byId("uploadTags").querySelectorAll('[aria-pressed="true"]')].map(b => b.dataset.rawTag) };
   }
 
   function validateUpload() {
@@ -3174,11 +3200,12 @@
     try { byId("wsAuthor").value = localStorage.getItem("workshopNickname") || ""; } catch { /* Optional local storage. */ }
     byId("uploadTags").replaceChildren();
     for (const tag of workshop.rules.tags) {
-      chip(byId("uploadTags"), tag, false, e => {
+      const tagButton = chip(byId("uploadTags"), workshopTagDisplayName(tag), false, e => {
         const b = e.currentTarget;
         b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
         validateUpload();
       });
+      tagButton.dataset.rawTag = tag;
     }
     byId("uploadForm").hidden = false;
     if (workshop.preview) framePreset(workshop.preview.stops.map(p => [p.x, p.y]), false, true);
