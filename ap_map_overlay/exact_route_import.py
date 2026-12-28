@@ -11,6 +11,7 @@ from ap_map_overlay.gps_router import GpsWaypoint, native_point_in_bounds
 from ap_map_overlay.feature_modules import is_enabled
 
 MAX_ACTIVE_VERTICES = 4096  # preview guard; no thinning/truncation
+COORDINATE_ONLY_WARNING = "외부 POI 연결은 가져오지 않고 원본 좌표로만 안내 (완료 기록 연동 없음)"
 
 def _bytes(obj):
     return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
@@ -29,10 +30,20 @@ def _affine_matches(route, stroke):
         return False
     if any(n==0 for n in scale):
         return False
-    return all([a*scale[0]+offset[0],b*scale[1]+offset[1]] == native
-               for (a,b),native in zip(stroke["points_map"],stroke["points"]))
+    # Independently verified Guide UV->world->native sequence differs from its
+    # algebraically equivalent affine form by <=9.095e-13 native pixels.
+    # Fixed absolute tolerance only for this explicitly evidenced algorithm.
+    # Never round, replace or move the stored native points.
+    tol = 1e-9 if (route["source"] == "promilia-guide" and
+                   stroke["map_frame"] == "promilia-guide-uv10000-v1" and
+                   trans.get("algorithm") == "guide-uv-world-native-v1") else 0.0
+    for (a,b),native in zip(stroke["points_map"],stroke["points"]):
+        calc = (a*scale[0]+offset[0], b*scale[1]+offset[1])
+        if any(not math.isfinite(v) or abs(v-n) > tol for v,n in zip(calc,native)):
+            return False
+    return True
 
-def _checked(gps, route, allow_one_pass):
+def _checked(gps, route, allow_one_pass, allow_coordinate_only):
     entry = validate(route)
     if entry["coord_frame"] != NATIVE or entry["warnings"]:
         raise ValueError("unverified frame or source/extent warning; preview only")
@@ -52,12 +63,13 @@ def _checked(gps, route, allow_one_pass):
     requires_one_pass = any(st.get("closed") is not False for st in route["strokes"])
     if requires_one_pass and allow_one_pass is not True:
         raise ValueError("explicit original-order one-pass choice required; no implicit closing edge")
+    requires_coordinate_only = any(p is not None for st in route["strokes"] for p in st.get("poi_ids",[]))
+    if requires_coordinate_only and allow_coordinate_only is not True:
+        raise ValueError(COORDINATE_ONLY_WARNING + "; explicit coordinate-only choice required")
     points = []
     for sid,st in enumerate(route["strokes"]):
         if not _affine_matches(route,st):
             raise ValueError("source/native transform mismatch; preview only")
-        if any(p is not None for p in st.get("poi_ids",[])):
-            raise ValueError("unverified POI linkage; preview only")
         for x,y in st["points"]:
             if not native_point_in_bounds(area,x,y):
                 raise ValueError("outside strict map polygon; no clamping")
@@ -65,14 +77,16 @@ def _checked(gps, route, allow_one_pass):
             if not all(math.isfinite(v) for v in (wx,wz)):
                 raise ValueError("invalid world projection")
             points.append((sid,x,y,wx,wz,st.get("label","")))
-    return entry,points,requires_one_pass
+    return entry,points,requires_one_pass,requires_coordinate_only
 
-def prepare_exact_import(gps,route,*,allow_one_pass=False):
+def prepare_exact_import(gps,route,*,allow_one_pass=False,allow_coordinate_only=False):
     """Non-mutating. UI must present choice and ask before confirming returned token."""
     with gps._lock:
-        entry,points,one_pass=_checked(gps,route,allow_one_pass)
+        entry,points,one_pass,coordinate_only=_checked(gps,route,allow_one_pass,allow_coordinate_only)
         return {"payload_sha256":entry["payload_sha256"],"gps_version":gps._state.gps_version,
                 "allow_one_pass":allow_one_pass is True,"requires_one_pass":one_pass,
+                "allow_coordinate_only":allow_coordinate_only is True,"requires_coordinate_only":coordinate_only,
+                "coordinate_warning":COORDINATE_ONLY_WARNING if coordinate_only else "",
                 "region":entry["region"],"vertices":len(points),"strokes":entry["strokes"],
                 "warning": "Original order only once; no automatic repeat or added closing link."}
 
@@ -82,17 +96,18 @@ def _write_new(path,data):
         f.write(data); f.flush(); os.fsync(f.fileno())
 
 def confirm_exact_import(gps,route,*,confirmation):
-    """Call only after a real user confirms selection and optional one-pass choice.
+    """Call only after a real user confirms selection and any one-pass/coordinate-only choices.
     Revalidates exact payload hash, active revision, bounds and features under lock.
     Does not rely on preset names, resample points, move geometry, or mutate completion.
     """
     if not isinstance(confirmation,dict):
         raise ValueError("missing confirmation")
     with gps._lock:
-        expected = prepare_exact_import(gps,route,allow_one_pass=confirmation.get("allow_one_pass") is True)
+        expected = prepare_exact_import(gps,route,allow_one_pass=confirmation.get("allow_one_pass") is True,
+                                        allow_coordinate_only=confirmation.get("allow_coordinate_only") is True)
         if confirmation != expected:
             raise ValueError("stale/mismatched selection or GPS revision")
-        entry,rows,_=_checked(gps,route,expected["allow_one_pass"])
+        entry,rows,_,_=_checked(gps,route,expected["allow_one_pass"],expected["allow_coordinate_only"])
         old = gps._state
         # Reject external store changes (in-process lock is not an interprocess lock).
         if gps._load()!=old:

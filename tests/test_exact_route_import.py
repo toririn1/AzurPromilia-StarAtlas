@@ -76,6 +76,62 @@ class TestExactImport(unittest.TestCase):
         self.assertEqual(len(new.waypoints),5)
         self.assertEqual(json.loads(rec.read_text(encoding="utf8"))["original_payload"],a)
 
+    def test_coordinate_only_explicit_and_preserves_source(self):
+        a=route()
+        # Known/canonical and unknown IDs both require explicit disclosure.
+        self.db.pois_by_area[100000]=[SimpleNamespace(id="canonical-known", native_px=100.125, native_py=100)]
+        a["strokes"][0]["poi_ids"]=["canonical-known",None,"unknown-external"]
+        a["strokes"][1]["poi_ids"]=[123,None]
+        with self.assertRaises(ValueError):
+            prepare_exact_import(self.nav,a)
+        with self.assertRaises(ValueError):
+            prepare_exact_import(self.nav,a,allow_one_pass=True)
+        self.assertFalse(self.path.exists())
+        token=prepare_exact_import(self.nav,a,allow_coordinate_only=True)
+        self.assertTrue(token["requires_coordinate_only"])
+        self.assertTrue(token["allow_coordinate_only"])
+        self.assertFalse(token["requires_one_pass"])
+        self.assertIn("완료 기록 연동 없음",token["coordinate_warning"])
+        self.assertFalse(self.path.exists())
+        new,rec=confirm_exact_import(self.nav,a,confirmation=token)
+        self.assertEqual([(p.native_px,p.native_py,p.segment_id) for p in new.waypoints],
+                         [(100.125,100,0),(100.125,100,0),(150,200,0),(150,200,1),(300,300,1)])
+        self.assertTrue(all(p.poi_id is None for p in new.waypoints))
+        self.assertEqual(GpsNavigator(self.db,self.path).get_snapshot(),new)
+        receipt=json.loads(rec.read_text(encoding="utf8"))
+        self.assertEqual(receipt["original_payload"],a)
+        self.assertEqual(receipt["confirmation"],token)
+        first=new.target
+        # A linked POI marked completed must not advance a coordinate-only waypoint
+        # from the existing wider POI completion radius.
+        event=self.nav.update_player_position(100000,first.wx+20,first.wz,
+                                              done_poi_ids={"canonical-known"})
+        self.assertIsNone(event)
+        self.assertEqual(self.nav.get_snapshot().active_idx,0)
+
+    def test_coordinate_choice_stale_and_independent(self):
+        a=route()
+        a["strokes"][0]["closed"]=None
+        a["strokes"][0]["poi_ids"]=["source-one",None,None]
+        with self.assertRaises(ValueError):
+            prepare_exact_import(self.nav,a,allow_one_pass=True)
+        with self.assertRaises(ValueError):
+            prepare_exact_import(self.nav,a,allow_coordinate_only=True)
+        tok=prepare_exact_import(self.nav,a,allow_one_pass=True,allow_coordinate_only=True)
+        for edits in ({"allow_coordinate_only":False},{"allow_one_pass":False},
+                      {"requires_coordinate_only":False},{"coordinate_warning":""}):
+            with self.assertRaises(ValueError):
+                confirm_exact_import(self.nav,a,confirmation={**tok,**edits})
+        a["strokes"][0]["poi_ids"][0]="different-source"
+        with self.assertRaises(ValueError):
+            confirm_exact_import(self.nav,a,confirmation=tok)
+        self.assertFalse(self.path.exists())
+        # Source linkage choice never waives native bounds/registration rules.
+        a["strokes"][0]["points"][0]=[701,700]
+        with self.assertRaises(ValueError):
+            prepare_exact_import(self.nav,a,allow_one_pass=True,allow_coordinate_only=True)
+
+
     def test_raw_exact_transform_only(self):
         a=route();st=a["strokes"][0];st["points_map"]=[[x*2,y*2] for x,y in st["points"]];st["map_frame"]="example"
         with self.assertRaises(ValueError):prepare_exact_import(self.nav,a)
@@ -83,6 +139,31 @@ class TestExactImport(unittest.TestCase):
         prepare_exact_import(self.nav,a)
         st["points"][0]=[100.124,100]
         with self.assertRaises(ValueError):prepare_exact_import(self.nav,a)
+
+    def test_guide_affine_roundoff_only_not_correction(self):
+        a=route()
+        a["source"]="promilia-guide"
+        st=a["strokes"][0]
+        st["points_map"]=[[x,y] for x,y in st["points"]]
+        st["map_frame"]="promilia-guide-uv10000-v1"
+        trans={"source_frame":"promilia-guide-uv10000-v1","scale":[1,1],"offset":[0,0],"evidence":"verified source"}
+        a["provenance"]["native_transform"]=trans
+        st["points"][0][0]+=9.095e-13
+        orig=st["points"][0][0]
+        with self.assertRaises(ValueError):prepare_exact_import(self.nav,a)
+        trans["algorithm"]="guide-uv-world-native-v1"
+        a["source"]="unrelated-source"
+        with self.assertRaises(ValueError):prepare_exact_import(self.nav,a)
+        a["source"]="promilia-guide"
+        token=prepare_exact_import(self.nav,a)
+        self.assertEqual(st["points"][0][0],orig)
+        for diff in (1e-6,0.1):
+            st["points"][0][0]=100.125+diff
+            with self.assertRaises(ValueError):prepare_exact_import(self.nav,a)
+        st["points"][0][0]=orig
+        new,rec=confirm_exact_import(self.nav,a,confirmation=token)
+        self.assertEqual(new.waypoints[0].native_px,orig)
+        self.assertEqual(json.loads(rec.read_text(encoding="utf8"))["original_payload"],a)
 
     def test_stale_and_same_name_do_not_reuse(self):
         a=route();tok=prepare_exact_import(self.nav,a)
