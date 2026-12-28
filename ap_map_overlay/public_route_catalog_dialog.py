@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from pathlib import Path
 from PyQt6.QtCore import Qt, QPointF
 from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen
@@ -11,11 +13,47 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QWidget, QAbstractItemView,
 )
 from . import route_catalog
+from .app_meta import state_dir
 
 REGIONS = {100000: "새싹 골짜기", 101000: "플리스 성방", 200000: "샤루루 마을"}
 MAX_VISIBLE_ROWS = 1000
 MAX_DRAW_VERTICES = 10000
-_LAST_INDEX = ""
+_PREF_MAX_BYTES = 32768
+
+def _catalog_preference():
+    return state_dir() / "catalog_preferences.json"
+
+def _saved_index(preference):
+    try:
+        with preference.open("rb") as stream:
+            raw = stream.read(_PREF_MAX_BYTES + 1)
+        if len(raw) > _PREF_MAX_BYTES:
+            return ""
+        record = json.loads(raw.decode("utf-8-sig"))
+        value = record.get("index_path") if isinstance(record, dict) else None
+        if isinstance(value, str) and len(value) <= 32767 and Path(value).is_absolute() and Path(value).name == "index.json":
+            return value
+    except (OSError, ValueError, UnicodeError):
+        pass
+    return ""
+
+def _save_index(preference, path):
+    # A failed preference update must not invalidate a successfully opened index.
+    tmp = None
+    try:
+        preference.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=preference.parent,
+                                         prefix="catalog_preferences.", suffix=".tmp", delete=False) as stream:
+            tmp = Path(stream.name)
+            json.dump({"index_path": str(path)}, stream, ensure_ascii=False)
+        os.replace(tmp, preference)
+    except OSError:
+        pass
+    finally:
+        if tmp is not None:
+            try: tmp.unlink(missing_ok=True)
+            except OSError: pass
+
 SOURCES={"promilia-guide":"프로밀리아 가이드","staratlas-workshop":"StarAtlas 창작마당",
          "vibe-curated-local":"Vibe","apbettermap-builtin":"APbetterMap"}
 TAG_LABELS={"每日宝箱":"일일 보물상자","闪光奇波":"반짝 키보","扫图":"지도 탐색","采集":"채집"}
@@ -259,8 +297,14 @@ class PublicRouteCatalogDialog(QDialog):
         close.clicked.connect(self.accept)
         actions.addWidget(close)
         col.addLayout(actions)
+        self._last_index = _saved_index(_catalog_preference())
+        if self._last_index:
+            try:
+                self.open_index(self._last_index)
+            except (OSError, ValueError, TypeError, KeyError):
+                self._last_index = ""
     def choose_index(self):
-        path,_ = QFileDialog.getOpenFileName(self,"오프라인 경로 목록 열기",_LAST_INDEX,"목록 파일 (index.json);;JSON 파일 (*.json)")
+        path,_ = QFileDialog.getOpenFileName(self,"오프라인 경로 목록 열기",self._last_index,"목록 파일 (index.json);;JSON 파일 (*.json)")
         if path:
             try: self.open_index(path)
             except (OSError,ValueError,TypeError,KeyError) as err:
@@ -273,9 +317,9 @@ class PublicRouteCatalogDialog(QDialog):
         index=route_catalog.read_index(root)
         rows=_entry_rows(index,self._aliases,self._preset_alias)
         # Commit only after metadata succeeds; no route geometry opened here.
-        global _LAST_INDEX
         self._root,self._index,self._rows=root,index,rows
-        _LAST_INDEX=str(path.resolve())
+        self._last_index=str(path.resolve())
+        _save_index(_catalog_preference(),self._last_index)
         self.name.setText(path.name)
         self.name.setToolTip(str(path))
         for widget,caption,values in ((self.source,"모든 출처",{r["source"] for r in rows}),
