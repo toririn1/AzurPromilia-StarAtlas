@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+from dataclasses import replace
 import logging
 import math
 from pathlib import Path
@@ -59,6 +60,7 @@ from .d3d11_compositor import (
     WS_POPUP,
 )
 from .app_meta import OVERLAY_TITLE, OVERLAY_DISPLAY_TITLE
+from .capture_cadence import AdaptiveCadence, Consumers, Fix, Mode, Outcome, Preset, Tick
 from .database import FILTER_GROUPS, GROUP_META, MapDatabase, RAW_APBM_DIR
 from .ui_text_ko import game_display_text
 from .localization_ko import area_label
@@ -665,6 +667,7 @@ class D3D11FrameLockedOverlay:
         gps: GpsNavigator | None = None,
         *,
         allow_capture: bool = False,
+        capture_preset: str = "original",
     ) -> None:
         self.db = db
         self.engine = engine
@@ -674,6 +677,10 @@ class D3D11FrameLockedOverlay:
         self.gps = gps if gps is not None else engine.gps
         self.web_port = web_port
         self.allow_capture = bool(allow_capture)
+        # Original mode never constructs or consults the adaptive scheduler.
+        preset = Preset(capture_preset)
+        self._capture_cadence = AdaptiveCadence(preset) if preset == Preset.LIGHT else None
+        self._light_guidance_visible: bool | None = None
         self._win11 = is_win11_or_newer()
         self._window_capture = self._win11 or self.allow_capture
         self.interactive = False
@@ -2403,6 +2410,41 @@ class D3D11FrameLockedOverlay:
                     self._visible, self._wda_excluded, self._last_present_inst, self._last_present_blit)
             self.wgc_info["present_hr"] = hr
 
+    def _light_display_snapshot(self, snap, now: float):
+        """Only presentation is gated; the engine snapshot and route stay intact."""
+        cadence = self._capture_cadence
+        if cadence is None:
+            return snap
+        if snap.mode != "overworld":
+            self._light_guidance_visible = None
+            return snap
+        fresh = bool(cadence.guidance_status(now).guidance_fresh)
+        if fresh != self._light_guidance_visible:
+            self._light_guidance_visible = fresh
+            self._ui_dirty = True
+        return snap if fresh else replace(snap, player_known=False, star_compass=StarCompassState())
+
+    @staticmethod
+    def _light_fix(snap):
+        # Only positive-confidence accepted overworld fixes are exported to cadence.
+        # This runs only inside the actual new-frame branch (never cached render).
+        if snap.mode != "overworld" or not snap.player_known or snap.minimap_confidence <= 0:
+            return None
+        return Fix(snap.frame_id, snap.active_area_id, snap.player_wx, snap.player_wz,
+                   snap.player_heading_deg, snap.minimap_confidence)
+
+    def _light_wait(self, cadence, decision, snap, now, next_animation):
+        """Independent animation deadline, advanced even without actual Present."""
+        if cadence is None or decision is None or decision.delegate_original:
+            return None, next_animation
+        anim_period = (COMPASS_FRAME_S if self._compass_smoother.moving or self._center_alert.state
+                       else 0.016 if snap.recent_toasts else None)
+        if anim_period is None:
+            next_animation = None
+        elif next_animation is None or now >= next_animation:
+            next_animation = now + anim_period
+        return cadence.wait_after_work(now, next_animation_mono=next_animation), next_animation
+
     def _gpu_thread_main(self) -> None:
         gpu: D3D11GpuEngine | None = None
         try:
@@ -2459,6 +2501,13 @@ class D3D11FrameLockedOverlay:
         last_base_key = None
         last_overworld_instances = None
         session = diagnostics.current()
+        cadence = self._capture_cadence
+        light_next_animation = None
+        light_counts = {"attempts": 0, "new_frames": 0, "timeouts": 0,
+                        "stale": 0, "unavailable": 0, "cadence_skips": 0}
+        if cadence is not None:
+            self.wgc_info["capture_preset"] = "light"
+            self.wgc_info["cadence_counts"] = light_counts
 
         try:
             while self._running:
@@ -2497,6 +2546,12 @@ class D3D11FrameLockedOverlay:
                         session.binding(0, None)
                     self.engine.set_capture_idle()
                     was_locked_blit, last_mode, was_foreground = False, "idle", None
+                    if cadence is not None:
+                        cadence.decide(time.perf_counter(), Tick(
+                            bool(self.db.overlay_enabled), False, None, Mode.IDLE
+                        ))
+                        light_next_animation = None
+                        self._light_guidance_visible = None
                     time.sleep(0.035)
                     continue
 
@@ -2610,6 +2665,31 @@ class D3D11FrameLockedOverlay:
                 # frames. These use cached GPS rows and never acquire or run CV.
                 render_only = (last_mode == "overworld" and self._compass_smoother.moving
                                and t_loop0 < next_vision_mono and not self._ui_dirty and self._visible)
+                light_decision = None
+                light_context = None
+                if cadence is not None:
+                    light_context = (target_hwnd, tuple(vp_rect), self.db.profile_revision,
+                                     self.db.capture_binding(), bool(is_fg))
+                    consumers = Consumers(
+                        gps_active=bool(self.gps is not None and self.db.overlay_minimap_gps_enabled
+                                        and self.gps.get_snapshot().active),
+                        rare_radar=bool(self.db.special_kibo_radar_enabled),
+                        auto_verify=bool(self.db.auto_verify_kibo_puzzle or self.db.auto_verify_chest_wumi
+                                         or self.db.auto_verify_astraxiom),
+                        sweep_footprint=bool(sweep_footprint.active(self.db)),
+                    )
+                    light_decision = cadence.decide(t_cap0, Tick(
+                        bool(self.db.overlay_enabled), True, light_context, Mode(last_mode), consumers,
+                        interactive=self.interactive, drawing=self.gps_draw_mode,
+                        render_dirty=self._ui_dirty, animation_deadline_mono=light_next_animation,
+                    ))
+                    if not light_decision.delegate_original:
+                        render_only = not light_decision.capture_due
+                        if render_only:
+                            light_counts["cadence_skips"] += 1
+                    if not render_only:
+                        light_counts["attempts"] += 1
+                    self.wgc_info["cadence_reason"] = light_decision.reason
                 if render_only:
                     acq, cap_tag = "timeout", self.wgc_info["mode"]
                 elif wgc is not None:
@@ -2663,6 +2743,12 @@ class D3D11FrameLockedOverlay:
                         capture_status = status
                         next_status_log = t_loop0 + 1.0
                         self._log_capture_status(status, target_hwnd)
+                    if cadence is not None:
+                        if not render_only and light_decision is not None:
+                            cadence.record_capture(light_decision, time.perf_counter(), Outcome.STALE)
+                            light_counts["stale"] += 1
+                        # Bounded recovery even if the window changes during a skipped tick.
+                        time.sleep(cadence.cfg.retry_floor_s)
                     continue
 
                 cur_gps_ver = self.gps.gps_version if self.gps is not None else 0
@@ -2700,6 +2786,7 @@ class D3D11FrameLockedOverlay:
                             capture_mono=t_cap0,
                             capture_ms=cap_ms,
                             capture_method=cap_tag,
+                            **({"require_genuine_overworld_probes": True} if cadence is not None else {}),
                         )
                     else:
                         vp_frame, srect, thwnd, ttitle, cxy, cmono, cms, method = cpu_capture
@@ -2708,6 +2795,27 @@ class D3D11FrameLockedOverlay:
                             capture_mono=cmono, capture_ms=cms, capture_method=method,
                         )
                         self.wgc_info["fallback_frames"] += 1
+
+                    if cadence is not None and light_decision is not None:
+                        finished = time.perf_counter()
+                        current_context = (target_hwnd, tuple(vp_rect), self.db.profile_revision,
+                                           self.db.capture_binding(), bool(is_fg))
+                        if ((not light_decision.delegate_original or snap.mode == "overworld")
+                                and (current_context != light_context or not self.engine.capture.binding_current()
+                                     or not current_client(target_hwnd, vp_rect, self._hwnd, require_foreground=is_fg))):
+                            # Do not present/refresh cadence from a frame whose binding changed during CV.
+                            cadence.record_capture(light_decision, finished, Outcome.STALE)
+                            light_counts["stale"] += 1
+                            self._present(gpu, False, None)
+                            was_locked_blit = False
+                            last_overworld_instances = None
+                            last_base_key = None
+                            time.sleep(cadence.cfg.retry_floor_s)
+                            continue
+                        cadence.record_capture(light_decision, finished, Outcome.NEW_FRAME,
+                                               mode_after=Mode(snap.mode), fix=self._light_fix(snap))
+                        light_counts["new_frames"] += 1
+                        snap = self._light_display_snapshot(snap, finished)
 
                     if last_mode == "big_map" and snap.mode != "big_map" and (self.interactive or self.gps_draw_mode):
                         self.interactive = self.gps_draw_mode = False
@@ -2751,7 +2859,15 @@ class D3D11FrameLockedOverlay:
                         next_status_log = t_loop0 + 1.0
                         self._log_capture_status(status, target_hwnd)
 
-                    if snap.mode != "big_map":
+                    light_wait = None
+                    if cadence is not None:
+                        light_wait, light_next_animation = self._light_wait(
+                            cadence, light_decision, snap, time.perf_counter(), light_next_animation
+                        )
+                    if light_wait is not None:
+                        if light_wait > 0:
+                            time.sleep(light_wait)
+                    elif snap.mode != "big_map":
                         if snap.mode == "overworld":
                             gps_act = bool(self.gps is not None and self.gps.get_snapshot().active)
                             target_dt = 0.016 if gps_act else 0.024
@@ -2768,7 +2884,12 @@ class D3D11FrameLockedOverlay:
 
                 elif acq == "timeout":
                     now_t = time.perf_counter()
+                    if cadence is not None and light_decision is not None and not render_only:
+                        cadence.record_capture(light_decision, now_t, Outcome.TIMEOUT)
+                        light_counts["timeouts"] += 1
                     snap = self.engine.get_snapshot()
+                    if cadence is not None:
+                        snap = self._light_display_snapshot(snap, now_t)
                     compass = self._sample_hud(snap, now_t)
                     open_age = (now_t - snap.big_map_open_mono) if snap.big_map_open_mono > 0 else 99.0
                     animating = bool(snap.recent_toasts) or (
@@ -2795,7 +2916,15 @@ class D3D11FrameLockedOverlay:
                             self._present(gpu, False, None)
                             was_locked_blit = False
                         last_anim_present_mono = now_t
-                    if render_only:
+                    light_wait = None
+                    if cadence is not None:
+                        light_wait, light_next_animation = self._light_wait(
+                            cadence, light_decision, snap, time.perf_counter(), light_next_animation
+                        )
+                    if light_wait is not None:
+                        if light_wait > 0:
+                            time.sleep(light_wait)
+                    elif render_only:
                         # Sleep to the earlier deadline without adding a second
                         # capture timeout to a six-millisecond render interval.
                         delay = min(next_vision_mono, last_anim_present_mono + COMPASS_FRAME_S) - time.perf_counter()
@@ -2812,7 +2941,26 @@ class D3D11FrameLockedOverlay:
                     if was_locked_blit and (cap_tag == "window_printwindow" or dupl_unavail_streak >= 25):
                         self._present(gpu, False, None)
                         was_locked_blit = False
-                    time.sleep(0.008 if cap_tag == "window_printwindow" else 0.004)
+                    if cadence is not None and light_decision is not None and not render_only:
+                        cadence.record_capture(light_decision, time.perf_counter(), Outcome.UNAVAILABLE)
+                        light_counts["unavailable"] += 1
+                        # Clear stale cached guidance on an unavailable provider without
+                        # invoking vision/route updates; next successful frame rebuilds.
+                        if not light_decision.delegate_original and last_mode == "overworld":
+                            if self._visible and self._light_guidance_visible is not False:
+                                self._present(gpu, False, None)
+                                was_locked_blit = False
+                                self._ui_dirty = True
+                            self._light_guidance_visible = False
+                        delay = (None if light_decision.delegate_original else
+                                 cadence.wait_after_work(time.perf_counter()))
+                        if delay is not None:
+                            if delay > 0:
+                                time.sleep(delay)
+                        else:
+                            time.sleep(0.008 if cap_tag == "window_printwindow" else 0.004)
+                    else:
+                        time.sleep(0.008 if cap_tag == "window_printwindow" else 0.004)
         finally:
             try:
                 self._sync_gps_editing(False)

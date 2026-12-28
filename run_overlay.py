@@ -474,6 +474,8 @@ def main(argv=None):
     parser.add_argument("--record-demo", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--capture-visibility", choices=("pc", "moonlight"), default=None,
                         help="화면 공유 방식 직접 지정 (생략: 저장된 설정)")
+    parser.add_argument("--capture-preset", choices=("original", "light"), default="original",
+                        help="화면 인식 주기 (기본: original, 선택: light / GPU 오버레이 전용)")
     args = parser.parse_args(argv)
     _enable_per_monitor_dpi_awareness()
     explicit_port = args.port is not None
@@ -674,7 +676,8 @@ def main(argv=None):
             if qt and not args.no_vision_loop:
                 from ap_map_overlay.gpu_overlay_controller import D3D11FrameLockedOverlay
                 overlay = D3D11FrameLockedOverlay(
-                    db, engine, web_port=args.port, gps=gps, allow_capture=capture_preference.allow_capture
+                    db, engine, web_port=args.port, gps=gps, allow_capture=capture_preference.allow_capture,
+                    **({"capture_preset": "light"} if args.capture_preset == "light" else {})
                 )
                 if overlay.start():
                     ctrl.update(get_interactive=lambda: overlay.interactive, get_gps_draw=lambda: overlay.gps_draw_mode,
@@ -691,6 +694,8 @@ def main(argv=None):
                 else:
                     gpu_status["error"] = overlay.init_error
             elif not args.no_vision_loop:
+                if args.capture_preset == "light":
+                    log.warning("light capture preset is GPU-only; CPU capture loop remains original")
                 engine.start_background_loop()
             app = create_web_app(db, engine, gps=gps, overlay_ctrl=ctrl)
             server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=args.port, log_level="warning"))
