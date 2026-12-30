@@ -3,6 +3,7 @@ using System.IO;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Diagnostics;
 using System.Drawing;
 using System.Collections;
@@ -58,7 +59,7 @@ internal static class StarAtlasLauncher {
       string prefs=Path.Combine(root,"state","update_ui_preferences.json");if(!guardAware&&File.Exists(prefs)){var settings=Read(prefs);settings["automatic"]=false;Atomic(prefs,new JavaScriptSerializer().Serialize(settings));}
       var next=new Dictionary<string,object>{{"schema","staratlas-active-v1"},{"current",Text(prev,"tag")},{"exe_sha256",Text(prev,"exe_sha256")},{"previous",null}};Atomic(file,new JavaScriptSerializer().Serialize(next));return exe;
   }
-  static string Reason(Exception e){if(e is UnauthorizedAccessException)return "파일 접근 권한 거부";if(e is InvalidDataException)return e.Message.Length<=180?e.Message:"설치 파일 검증 실패";if(e is System.ComponentModel.Win32Exception)return "Windows 실행 실패 ("+((System.ComponentModel.Win32Exception)e).NativeErrorCode+")";return e.GetType().Name+" (0x"+e.HResult.ToString("X8")+")";}
+  static string Reason(Exception e){if(e is UnauthorizedAccessException)return "설치 파일 접근 권한 거부 (실행 권한 확인 필요)";if(e is InvalidDataException)return e.Message.Length<=180?e.Message:"설치 파일 검증 실패";if(e is System.ComponentModel.Win32Exception)return "Windows 실행 실패 ("+((System.ComponentModel.Win32Exception)e).NativeErrorCode+")";return e.GetType().Name+" (0x"+e.HResult.ToString("X8")+")";}
   static string Note(string root,string stage,Exception error,string recovery){string version="확인 불가";try{var p=RootPointer(root);string v=Text(p,"current");if(Tag.IsMatch(v)&&v.Length<=80)version=v;}catch{}return "StarAtlas 실행 상태\r\n시각: "+DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+"\r\n버전: "+version+"\r\n단계: "+stage+"\r\n원인: "+Reason(error)+"\r\n자동 복구: "+recovery+"\r\n진행 기록은 변경하지 않았습니다.";}
   static string LogFailure(string root,string report){try{string state=SafeDir(Path.Combine(root,"state"));string logs=Path.Combine(state,"logs");if(!Directory.Exists(logs))Directory.CreateDirectory(logs);SafeDir(logs);string p=Path.Combine(logs,"launcher_failure.log");if(File.Exists(p)&&!NoLink(p))return null;File.WriteAllText(p,report,new UTF8Encoding(false));return logs;}catch{return null;}}
   static void ShowFailure(string report,string logs){Application.EnableVisualStyles();using(var f=new Form{Text="StarAtlas 실행 문제",Width=520,Height=300,StartPosition=FormStartPosition.CenterScreen,Font=new Font("Malgun Gothic",10),MinimizeBox=false,MaximizeBox=false}){var panel=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(14),RowCount=3,ColumnCount=1};panel.RowStyles.Add(new RowStyle(SizeType.Absolute,36));panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));panel.RowStyles.Add(new RowStyle(SizeType.Absolute,40));panel.Controls.Add(new Label{Text="실행하지 못했어요. 진행 기록은 안전합니다.",Dock=DockStyle.Fill});panel.Controls.Add(new TextBox{Text=report,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill});var row=new FlowLayoutPanel{Dock=DockStyle.Fill};var copy=new Button{Text="오류 정보 복사",Width=155,Height=32};copy.Click+=(s,e)=>{try{Clipboard.SetText(report);copy.Text="복사 완료 ✓";}catch{}};row.Controls.Add(copy);var open=new Button{Text="로그 폴더 열기",Width=145,Height=32,Enabled=logs!=null};open.Click+=(s,e)=>{try{Process.Start("explorer.exe","\""+logs+"\"");}catch{}};row.Controls.Add(open);var close=new Button{Text="닫기",Width=85,Height=32,DialogResult=DialogResult.OK};row.Controls.Add(close);panel.Controls.Add(row);f.Controls.Add(panel);f.AcceptButton=copy;f.CancelButton=close;f.ShowDialog();}}
@@ -74,9 +75,16 @@ internal static class StarAtlasLauncher {
       if(exited){if(code!=0)throw new InvalidDataException("프로그램이 시작 중 종료됨 (0x"+code.ToString("X8")+")");return;}
     }}
   }
+  static bool Elevated(){using(var identity=WindowsIdentity.GetCurrent())return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);}
+  static void RelaunchElevated(string root){var psi=new ProcessStartInfo(Application.ExecutablePath);psi.WorkingDirectory=root;psi.UseShellExecute=true;psi.Verb="runas";Process.Start(psi);}
   [STAThread] static int Main(string[] args) {
     bool validate=args.Length==1&&args[0]=="--validate-only";string root=AppDomain.CurrentDomain.BaseDirectory;string stage="설치 정보 검사";
-    try{Require(args.Length==0||validate);string exe=Resolve(root);if(validate)return 0;stage="지도 자료 검사";if(!StarAtlasAssetBootstrap.Ensure(root,exe))return 0;stage="프로그램 시작";Start(exe);return 0;}
-    catch(Exception ex){if(validate)return 1;if(ex is System.ComponentModel.Win32Exception&&((System.ComponentModel.Win32Exception)ex).NativeErrorCode==1223)return 0;string recovery="복구하지 못함";try{string old=RecoverPrevious(root);LogFailure(root,Note(root,stage,ex,"검증된 이전판으로 복귀, 실패 버전 재설치 방지"));Start(old);return 0;}catch(Exception rollback){recovery=Reason(rollback);}string report=Note(root,stage,ex,recovery);ShowFailure(report,LogFailure(root,report));return 1;}
+    try{Require(args.Length==0||validate);
+      // The packed app already requires elevation. Elevate before reading its
+      // private update-created folders, rather than after verification. This
+      // uses Windows' normal UAC; --validate-only remains strictly read-only.
+      if(!validate&&!Elevated()){stage="관리자 권한 확인";RelaunchElevated(root);return 0;}
+      string exe=Resolve(root);if(validate)return 0;stage="지도 자료 검사";if(!StarAtlasAssetBootstrap.Ensure(root,exe))return 0;stage="프로그램 시작";Start(exe);return 0;}
+    catch(Exception ex){if(validate)return 1;if(ex is System.ComponentModel.Win32Exception&&((System.ComponentModel.Win32Exception)ex).NativeErrorCode==1223)return 0;string recovery="복구하지 못함";try{Require(stage!="관리자 권한 확인","관리자 권한을 먼저 허용해 주세요.");string old=RecoverPrevious(root);LogFailure(root,Note(root,stage,ex,"검증된 이전판으로 복귀, 실패 버전 재설치 방지"));Start(old);return 0;}catch(Exception rollback){recovery=Reason(rollback);}string report=Note(root,stage,ex,recovery);ShowFailure(report,LogFailure(root,report));return 1;}
   }
 }
