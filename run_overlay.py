@@ -48,6 +48,12 @@ ACTIVE_INSTANCE_NAME = "active_instance.json"
 SINGLE_INSTANCE_MUTEX_NAME = "Local\\APStarAtlasOverlay_SingleInstance_v1"
 
 
+def _configure_qt_lifetime(qt):
+    # Both desktop and fallback are resident tray apps. Closing a route
+    # confirmation/catalog while the hub is hidden is not an application quit.
+    qt.setQuitOnLastWindowClosed(False)
+
+
 def _enable_per_monitor_dpi_awareness() -> None:
     if sys.platform != "win32":
         return
@@ -689,8 +695,7 @@ def main(argv=None):
             qt.setApplicationDisplayName(APP_DISPLAY_NAME)
             if ui_plan["compat_ui"]:
                 qt.setStyle("Fusion")
-            if web_hub_mode:
-                qt.setQuitOnLastWindowClosed(False)
+            _configure_qt_lifetime(qt)
         listener = None
         last_error = None
         candidate_ports = [args.port] if explicit_port else list(range(args.port, args.port + 11))
