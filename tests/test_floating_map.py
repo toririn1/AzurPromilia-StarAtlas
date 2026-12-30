@@ -197,6 +197,11 @@ class FloatingMapTests(unittest.TestCase):
         self.assertEqual(d.canvas.span,span)
         self.assertFalse(d.canvas.destination_line)
         self.assertIn("위치 확인",d.float_status.text())
+        self.snap.window_hwnd=7;self.snap.capture_mono=perf_counter()
+        d.refresh_existing(self.snap,self.state())
+        self.snap.window_hwnd=8;self.snap.capture_mono=perf_counter()-3
+        d._refresh_float_motion()
+        self.assertIsNone(d.canvas.player)
         self.assertIn("일시정지",guidance_summary(S(waypoints=[1],completed=False,active_idx=0,paused=True),None,{}))
     def test_discovery_position_does_not_change_route_or_completion(self):
         d=self.dialog;d.show_floating();self.app.processEvents()
