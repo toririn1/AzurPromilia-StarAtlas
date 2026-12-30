@@ -34,7 +34,9 @@ def main():
     def worker(path):
         try:
             result=upgrade(path,lambda n,total:messages.put(("progress",n,total)));messages.put(("success",result))
-        except delta.RecoveryRequired:messages.put(("error","이 설치판은 현재 업데이트와 맞지 않습니다. 새 설치판을 받아 주세요."))
+        except delta.RecoveryRequired:messages.put(("error","설치 파일이 현재 업데이트와 맞지 않습니다. 기존 기록은 그대로입니다."))
+        except delta.u.UpdateError as exc:
+            messages.put(("error","다운로드 폴더가 연결 폴더인 경우 StarAtlas 전체 폴더를 다른 일반 폴더에 옮긴 후 다시 선택하세요." if "linked or nonregular" in str(exc) else "설치 경로를 확인해 주세요. 기존 기록은 그대로입니다."))
         except Exception:messages.put(("error","업데이트를 완료하지 못했습니다. StarAtlas가 종료되었고 올바른 설치 폴더인지 확인해 주세요. 기존 기록은 그대로입니다."))
     def choose():
         folder=filedialog.askdirectory(title="기존 StarAtlas 설치 폴더 선택")

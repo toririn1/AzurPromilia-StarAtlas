@@ -65,19 +65,27 @@ def check_release(current_tag,*,fetch=_small):
         if rel.get('prerelease') is not (not bool(key[3])):continue
         options.append((key,tag,rel))
     if not options:return None
-    _,tag,rel=max(options,key=lambda a:a[0]);assets=rel.get('assets')
-    if not isinstance(assets,list):raise UpdateError('invalid asset list')
-    url,size,digest=_asset(assets,tag,'StarAtlas-update.json',32768);descriptor=fetch(url,size)
-    if len(descriptor)!=size or hashlib.sha256(descriptor).hexdigest()!=digest:raise UpdateError('descriptor verification failed')
-    d=json.loads(descriptor)
-    if not isinstance(d,dict) or d.get('tag')!=tag:raise UpdateError('invalid descriptor')
-    schema=d.get('schema')
-    if schema not in ('staratlas-update-v1','staratlas-update-delta-v2'):raise UpdateError('unsupported descriptor')
-    delta=schema=='staratlas-update-delta-v2'
-    name=f'StarAtlas-{tag}-'+('delta.zip' if delta else 'update.zip')
-    asset_url,archive_size,archive_digest=_asset(assets,tag,name,MAX_ARCHIVE)
-    if d.get('archive_name')!=name or d.get('archive_size')!=archive_size or d.get('archive_sha256')!=archive_digest:raise UpdateError('archive mismatch')
-    return parse_descriptor(d,asset_url,current_tag=current_tag)
+    for _,tag,rel in sorted(options,key=lambda a:a[0],reverse=True):
+        assets=rel.get('assets')
+        if not isinstance(assets,list):raise UpdateError('invalid asset list')
+        url,size,digest=_asset(assets,tag,'StarAtlas-update.json',32768);descriptor=fetch(url,size)
+        if len(descriptor)!=size or hashlib.sha256(descriptor).hexdigest()!=digest:raise UpdateError('descriptor verification failed')
+        d=json.loads(descriptor)
+        if not isinstance(d,dict) or d.get('tag')!=tag:raise UpdateError('invalid descriptor')
+        schema=d.get('schema')
+        if schema not in ('staratlas-update-v1','staratlas-update-delta-v2'):raise UpdateError('unsupported descriptor')
+        delta=schema=='staratlas-update-delta-v2'
+        name=f'StarAtlas-{tag}-'+('delta.zip' if delta else 'update.zip')
+        asset_url,archive_size,archive_digest=_asset(assets,tag,name,MAX_ARCHIVE)
+        if d.get('archive_name')!=name or d.get('archive_size')!=archive_size or d.get('archive_sha256')!=archive_digest:raise UpdateError('archive mismatch')
+        # A valid newer delta may require an intermediate version.
+        # Fully authenticate its descriptor before considering older releases.
+        if delta and d.get('base_tag')!=current_tag:
+            parse_descriptor(d,asset_url,current_tag=d.get('base_tag'))
+            continue
+        return parse_descriptor(d,asset_url,current_tag=current_tag)
+    from .portable_delta import RecoveryRequired
+    raise RecoveryRequired("no compatible update")
 
 def parse_descriptor(d,asset_url,*,current_tag):
     """Also used by the explicitly trusted offline bootstrap descriptor."""

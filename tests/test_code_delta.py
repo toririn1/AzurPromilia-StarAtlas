@@ -68,6 +68,18 @@ class Delta(unittest.TestCase):
         self.assertEqual((self.dest/"_internal/runtime.dll").read_bytes(),self.files["_internal/runtime.dll"])
         self.assertRaises(u.UpdateError,u._verify_manifest,self.dest,self.tag,a.EXE,self.commit)
         self.assertEqual(a.read_pointer(self.install),a.Pointer(self.old));self.unchanged()
+    def test_runtime_logs_preserved_without_copying(self):
+        logs=self.old_dir/"logs";logs.mkdir()
+        for name in ("xingtu_runtime.log","xingtu_runtime.log.1","fatal_native.log"):
+            (logs/name).write_bytes(b"diagnostic")
+        (logs/"unknown.exe").write_bytes(b"arbitrary")
+        self.assertRaises(d.RecoveryRequired,d.verified_base,self.install,self.release)
+        (logs/"unknown.exe").unlink()
+        self.assertEqual(self.stage(),self.dest)
+        self.assertFalse((self.dest/"logs").exists())
+        for name in ("xingtu_runtime.log","xingtu_runtime.log.1","fatal_native.log"):
+            self.assertEqual((logs/name).read_bytes(),b"diagnostic")
+
     def test_controller_one_click_activation_and_cached_stage(self):
         download=Mock(return_value=self.archive)
         with patch.object(ctl,"installed_root",return_value=self.install):

@@ -77,13 +77,19 @@ def provenance(p,*,tag=None,commit=None,tree=None,exe=None,local_only=False):
     for field,value in (("release_tag",tag),("source_commit",commit),("package_tree_sha256",tree),("exe_sha256",exe)):
         if value is not None and p.get(field)!=value:raise u.UpdateError("package identity mismatch")
     return r
-def verify_directory(path,p,*,has_delta=False):
+def verify_directory(path,p,*,has_delta=False,installed=False):
     path=_chain(path);r=provenance(p);actual={};keys=set()
     def error(e):raise e
     for current,dirs,files in os.walk(path,followlinks=False,onerror=error):
         for name in dirs:_safe(Path(current)/name,directory=True)
         for name in files:
-            f=_safe(Path(current)/name);rel=_rel(f.relative_to(path).as_posix());key=rel.casefold()
+            f=_safe(Path(current)/name);raw=f.relative_to(path).as_posix()
+            # Only known, locally generated plain diagnostic files are exempt
+            # in a previously installed base. They never enter the payload or
+            # target, and remain in the previous version for support/rollback.
+            if installed and re.fullmatch(r"logs/(?:fatal_native\.log|xingtu_runtime\.log(?:\.[1-9][0-9]*)?)",raw):
+                continue
+            rel=_rel(raw);key=rel.casefold()
             if key in keys:raise u.UpdateError("case alias")
             keys.add(key);actual[rel]=f
             if len(actual)>u.MAX_FILES+2:raise u.UpdateError("too many files")
@@ -147,7 +153,7 @@ def verified_base(root,release):
             old=_read(path/DELTA)
             if not isinstance(old,dict) or old.get("schema")!=SCHEMA or old.get("target_tree")!=p["package_tree_sha256"] or old.get("target_manifest_sha256")!=digest(p):
                 raise u.UpdateError("invalid prior delta metadata")
-        verify_directory(path,p,has_delta=(path/DELTA).exists())
+        verify_directory(path,p,has_delta=(path/DELTA).exists(),installed=True)
         return pointer,path,p
     except (OSError,ValueError) as e:raise RecoveryRequired("local base missing or changed") from e
 def _write_verified(inp,dest,size,h):

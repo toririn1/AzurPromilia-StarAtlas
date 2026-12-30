@@ -38,7 +38,7 @@ _session = None
 
 
 def log_directory(directory=None):
-    base = Path(sys.executable).parent if getattr(sys, "frozen", False) else app_meta.resource_root()
+    base = app_meta.state_dir() if getattr(sys, "frozen", False) else app_meta.resource_root()
     return Path(directory or os.environ.get("AP_LOG_DIR") or base / "logs").resolve()
 
 
