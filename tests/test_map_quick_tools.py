@@ -26,25 +26,21 @@ class MapQuickTests(unittest.TestCase):
         self.snap=S(window_found=True,window_hwnd=7,mode="big_map",big_map_view=object(),big_map_hold_frame=False,capture_mono=9.9,viewport_screen_rect=self.view.physical)
         self.quick=MapQuickTools(self.hub,read_view=lambda hwnd:self.view,read_foreground=lambda:self.foreground,clock=lambda:self.now)
         self.addCleanup(self.quick.dispose)
-    def test_icon_hover_shows_only_local_caption(self):
+    def test_named_toolbar_names_and_stable_hover_geometry(self):
         from unittest.mock import patch
         from ap_map_overlay.map_quick_tools import _QuickButton
-        owner=S(global_menu=True,launcher_mode="icon",toggle=Mock(),direct_action=Mock(),panel=None)
-        b=_QuickButton(owner);self.addCleanup(b.close);b.show()
-        self.app.processEvents()
+        owner=S(global_menu=True,launcher_mode="named",toggle=Mock(),direct_action=Mock(),panel=None)
+        b=_QuickButton(owner);self.addCleanup(b.close);b.show();self.app.processEvents()
         for scale in (100,150):
             with patch("ap_map_overlay.ui_text_scale.current_scale",return_value=scale):
-                child=b.direct_buttons["filter"]
-                b.eventFilter(child,QEvent(QEvent.Type.Enter))
-                self.assertTrue(b._direct_caption.isVisible())
-                self.assertEqual(b._direct_caption.text(),"수집·탐험")
-                self.assertGreater(b.height(),40);self.assertEqual(b.width(),188)
+                b.apply_mode("named");self.app.processEvents();child=b.direct_buttons["filter"];size=b.size()
+                self.assertEqual(child.text(),"수집·탐험")
+                self.assertTrue(child.isVisible());self.assertTrue(child.toolTip())
+                b.eventFilter(child,QEvent(QEvent.Type.Enter));self.assertEqual(b.size(),size)
+                b.eventFilter(child,QEvent(QEvent.Type.Leave));self.assertEqual(b.size(),size)
                 owner.direct_action.assert_not_called()
-                b.eventFilter(child,QEvent(QEvent.Type.Leave))
-                self.assertFalse(b._direct_caption.isVisible())
-                self.assertEqual(b.height(),40)
-        b.apply_mode("icon",narrow=True)
-        self.assertEqual(b.width(),44)
+        b.apply_mode("icon");self.assertEqual(b.width(),225);self.assertEqual(b.direct_buttons["filter"].text(),"")
+        b.apply_mode("icon",narrow=True);self.assertEqual(b.width(),44)
         self.assertFalse(b._direct_caption.isVisible())
 
     def test_scene_gate_and_geometry(self):

@@ -1506,7 +1506,7 @@ class ControlHubWindow(QWidget):
                     self.tray_menu.addAction("전체 지도 열기", self.open_native_map)
                     self.tray_menu.addAction("게임 위 지도 열기 / 숨기기 (F9)", self.toggle_floating_map)
                     if self._map_quick_tools is not None and self._map_quick_tools.global_menu:
-                        self.tray_game_menu_action=self.tray_menu.addAction("게임 메뉴 다시 표시",lambda:self._map_quick_tools.set_launcher_mode("icon"))
+                        self.tray_game_menu_action=self.tray_menu.addAction("게임 메뉴 다시 표시",lambda:self._map_quick_tools.set_launcher_mode("named"))
                         self.refresh_game_menu_mode()
                     self.tray_menu.addAction("웹 지도 열기 (선택)", lambda: QDesktopServices.openUrl(self.web_url))
                     self.tray_menu.addAction("공유 경로 창작마당", lambda: QDesktopServices.openUrl(self.workshop_url))
@@ -2409,7 +2409,7 @@ class ControlHubWindow(QWidget):
     def refresh_game_menu_mode(self):
         tools=self._map_quick_tools
         if tools is None or not tools.global_menu:return
-        for mode,btn in getattr(self,"game_menu_mode_buttons",{}).items():btn.setChecked(mode==tools.launcher_mode)
+        for mode,btn in getattr(self,"game_menu_mode_buttons",{}).items():btn.setChecked(mode==tools.launcher_mode or (mode=="collapsed" and tools.launcher_mode=="label"))
         action=getattr(self,"tray_game_menu_action",None)
         if action is not None:action.setVisible(tools.launcher_mode=="hidden")
 
@@ -2419,7 +2419,7 @@ class ControlHubWindow(QWidget):
         if tools is not None and tools.global_menu:
             col.addWidget(label("게임 메뉴", "section"))
             menu_row=box(horizontal=True,spacing=6);self.game_menu_mode_buttons={}
-            for mode,title in (("label","이름"),("icon","아이콘"),("hidden","숨기기")):
+            for mode,title in (("named","아이콘+이름"),("icon","아이콘만"),("collapsed","접기"),("hidden","숨기기")):
                 btn=button(title,lambda m=mode:(tools.set_launcher_mode(m),self.refresh_game_menu_mode()),"segment")
                 btn.setCheckable(True);btn.setMinimumHeight(30);btn.setChecked(tools.launcher_mode==mode)
                 btn.setToolTip("게임 메뉴만 변경합니다. 진행 중인 안내와 지도는 유지됩니다.")

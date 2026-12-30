@@ -4,9 +4,9 @@ import os
 import time
 from PyQt6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QSize, Qt
 from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF, QIcon, QPixmap
-from .game_menu_mode import load_game_menu_mode, save_game_menu_mode
+from .game_menu_mode import MODES, load_game_menu_mode, save_game_menu_mode
 from PyQt6.QtWidgets import (QApplication,QFrame,QGridLayout,QHBoxLayout,QLabel,QListWidget,QListWidgetItem,
-                             QPushButton,QScrollArea,QVBoxLayout,QWidget)
+                             QPushButton,QScrollArea,QVBoxLayout,QWidget,QToolButton)
 from .desktop_theme import desktop_qss
 from .alert_drag_editor import read_bound_viewport
 
@@ -205,10 +205,11 @@ class _QuickButton(QPushButton):
             layout=QVBoxLayout(self);layout.setContentsMargins(3,3,3,3);layout.setSpacing(2)
             row=QHBoxLayout();row.setContentsMargins(0,0,0,0);row.setSpacing(3)
             layout.addLayout(row)
-            for key,title in (("map","지도 열기 / 닫기"),("filter","수집·탐험"),("routes","경로"),("position","알림 위치 이동"),("menu","더 보기")):
-                child=QPushButton(self);child.setFixedSize(34,34);child.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            self._short_names={"map":"지도","filter":"수집·탐험","routes":"경로","position":"알림 위치","menu":"더 보기","collapse":"접기"}
+            for key,title in (("map","지도 열기 / 닫기"),("filter","수집·탐험"),("routes","경로"),("position","알림 위치 이동"),("menu","더 보기"),("collapse","게임 메뉴 접기")):
+                child=QToolButton(self);child.setFixedSize(34,34);child.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                 child.setAccessibleName(title);child.setToolTip(title)
-                child.setStyleSheet("QPushButton{background:#253741;border:1px solid #56717B;border-radius:5px;padding:3px;} QPushButton:hover{background:#365B60;border-color:#7ED1B4;}")
+                child.setStyleSheet(desktop_qss("QToolButton{font-family:@UI_FONT@;color:#EAF2F4;background:#253741;border:1px solid #56717B;border-radius:5px;padding:3px;} QToolButton:hover{background:#365B60;border-color:#7ED1B4;}"))
                 child.setIcon(self.direct_icon(key));child.setIconSize(QSize(22,22))
                 child.clicked.connect(lambda _=False,k=key:self._direct_click(k))
                 child.installEventFilter(self)
@@ -230,29 +231,14 @@ class _QuickButton(QPushButton):
         self.controller.direct_action(key)
 
     def _show_caption(self,child):
-        if not self._direct_mode or self._direct_caption is None:return
-        panel=getattr(self.controller,"panel",None)
-        if panel is not None and panel.isVisible():return
-        from .ui_text_scale import current_scale
-        key=next((k for k,b in self.direct_buttons.items() if b is child),"")
-        names={"map":"지도 열기 / 닫기","filter":"수집·탐험","routes":"경로","position":"알림 위치","menu":"더 보기"}
-        px=round(12*current_scale()/100)
-        h=max(18,px+6)
-        self._direct_caption.setStyleSheet(desktop_qss(f"QLabel{{font-family:@UI_FONT@;font-size:{px}px;font-weight:600;color:#EFF8F5;background:transparent;border:0;}}"))
-        self._direct_caption.setFixedHeight(h)
-        self._direct_caption.setText(names.get(key,child.accessibleName()))
-        self.setFixedSize(188,42+h)
-        self._direct_caption.show()
+        # The native tooltip already exposes the localized name. Never resize
+        # the toolbar during hover; named mode has permanent in-button labels.
+        return
 
     def _hide_caption(self):
-        if self._direct_caption is None:return
-        self._direct_caption.hide()
-        if self._direct_mode:self.setFixedSize(188,40)
+        if self._direct_caption is not None:self._direct_caption.hide()
 
     def eventFilter(self,watched,event):
-        if watched in self.direct_buttons.values():
-            if event.type()==QEvent.Type.Enter:self._show_caption(watched)
-            elif event.type()==QEvent.Type.Leave:self._hide_caption()
         return super().eventFilter(watched,event)
 
     def hideEvent(self,event):
@@ -274,21 +260,37 @@ class _QuickButton(QPushButton):
             p.drawLine(4,12,20,12);p.drawLine(12,4,12,20)
             for a,b,c in (((4,12),(7,9),(7,15)),((20,12),(17,9),(17,15)),((12,4),(9,7),(15,7)),((12,20),(9,17),(15,17))):
                 p.drawLine(*a,*b);p.drawLine(*a,*c)
+        elif key=="collapse":
+            p.drawLine(5,9,19,9);p.drawLine(8,14,12,18);p.drawLine(12,18,16,14)
         else:
             for y in (6,12,18):p.drawLine(5,y,19,y)
         p.end();return QIcon(pix)
 
     def apply_mode(self,mode,*,narrow=False):
         self._hide_caption()
-        direct=mode=="icon" and not narrow and bool(self.direct_buttons)
+        from .ui_text_scale import current_scale
+        from .font_ko import ko_font
+        direct=mode in ("named","icon") and not narrow and bool(self.direct_buttons)
         self._direct_mode=direct
-        for child in self.direct_buttons.values():child.setVisible(direct)
+        named=mode=="named"
+        px=max(12,round(13*current_scale()/100))
+        for key,child in self.direct_buttons.items():
+            child.setVisible(direct)
+            if not direct:continue
+            child.setText(self._short_names[key] if named else "")
+            child.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon if named else Qt.ToolButtonStyle.ToolButtonIconOnly)
+            font=ko_font();font.setPixelSize(px);child.setFont(font)
+            width=max(48,child.fontMetrics().horizontalAdvance(self._short_names[key])+14) if named else 34
+            child.setFixedSize(width,30+child.fontMetrics().height()+9 if named else 34)
         if direct:
-            self.setIcon(QIcon());self.setText("");self.setFixedSize(188,40)
+            self.setIcon(QIcon());self.setText("")
+            self.setFixedSize(sum(b.width() for b in self.direct_buttons.values())+3*(len(self.direct_buttons)-1)+6,max(b.height() for b in self.direct_buttons.values())+6)
+        elif mode=="collapsed":
+            self.setIcon(QIcon());self.setText("메뉴 ▸");self.setFixedSize(max(84,px*6),34)
         elif mode=="icon":
             self.setIcon(self.direct_icon("menu"));self.setIconSize(QSize(24,24));self.setText("");self.setFixedSize(44,40)
         else:
-            self.setIcon(QIcon());self.setText("StarAtlas ▾");self.setFixedSize(108,30)
+            self.setIcon(QIcon());self.setText("메뉴 ▾" if mode=="named" else "StarAtlas ▾");self.setFixedSize(108,34)
 
 class _FilterList(QListWidget):
     """A row is a checkbox target; native scrolling remains on the list."""
@@ -515,6 +517,7 @@ class MapQuickTools(QObject):
         self.hub=hub;self.read_view=read_view;self.read_foreground=read_foreground;self.clock=clock
         self.global_menu=bool(global_menu);self.menu_page="home";self._capture_ready=None
         self.launcher_mode=load_game_menu_mode() if self.global_menu else "label"
+        self._last_expanded_mode=self.launcher_mode if self.launcher_mode in ("named","icon") else "named"
         self.view=None;self.snapshot=None;self.button=None;self.panel=None
         self.last_notice="brief"
         self.filter_draft=None;self.filter_context=None;self.filter_kind="groups";self.filter_intent={};self.panel_context=None
@@ -522,9 +525,10 @@ class MapQuickTools(QObject):
         self._last_visibility_reason=None;self._last_visibility_log=None
         QApplication.instance().aboutToQuit.connect(self.dispose)
     def set_launcher_mode(self,mode):
-        if not self.global_menu or mode not in ("label","icon","hidden"):return False
+        if not self.global_menu or mode not in MODES:return False
         if mode!=self.launcher_mode and not save_game_menu_mode(mode):return False
         self.launcher_mode=mode
+        if mode in ("named","icon"):self._last_expanded_mode=mode
         self._direct_layout_key=None
         self.close_panel()
         if self.button is not None and mode!="hidden":self.button.apply_mode(mode)
@@ -558,6 +562,11 @@ class MapQuickTools(QObject):
         if self.global_menu:
             provider=getattr(self.hub,"floating_overlay_hwnd",None)
             if callable(provider):allowed.add(provider())
+            dialog=getattr(self.hub,"_native_map_dialog",None)
+            for widget in (self.button,self.panel,dialog if dialog is not None and getattr(dialog,"_floating",False) else None):
+                if widget is not None and widget.isVisible():
+                    try:allowed.add(int(widget.winId()))
+                    except (RuntimeError,AttributeError):pass
         if fg not in allowed:return None,"foreground-mismatch"
         view=self.read_view(snap.window_hwnd)
         # Keep strict original client geometry/foreground gate.
@@ -597,8 +606,10 @@ class MapQuickTools(QObject):
             self.hide();self._log_visibility("capture-policy-failed");return
         self._update_labels()
         if self.global_menu:
-            narrow=view.logical[2]<280
-            key=(self.launcher_mode,narrow)
+            from .ui_text_scale import current_scale
+            scale=current_scale()
+            narrow=view.logical[2]<(max(400,round(280*scale/100)+20) if self.launcher_mode=="named" else 280)
+            key=(self.launcher_mode,narrow,scale)
             if getattr(self,"_direct_layout_key",None)!=key:
                 self.button.apply_mode(self.launcher_mode,narrow=narrow);self._direct_layout_key=key
         rects=quick_rects(view,(self.button.width(),self.button.height()),(self.panel.width(),self.panel.sizeHint().height()))
@@ -619,7 +630,7 @@ class MapQuickTools(QObject):
         if self.filter_draft is not None or self._filter_recovery:return
         if self.global_menu:
             keys={k for k,_ in FLOAT_MENU_PAGES[self.menu_page]}
-            toolbar=self.menu_page=="home" and self.launcher_mode=="icon"
+            toolbar=self.menu_page=="home" and self.launcher_mode in ("named","icon")
             self.panel.use_toolbar(toolbar)
             active=bool(getattr(gps,"active",False))
             for key,button in self.panel.actions.items():
@@ -634,7 +645,7 @@ class MapQuickTools(QObject):
             mode=getattr(self.hub.db,"toast_display_mode","brief")
             if mode in ("brief","detail"):self.last_notice=mode
             self.panel.actions["notice"].setText("화면 알림 · "+("꺼짐" if mode=="off" else "켜짐"))
-            self.panel.actions["menu_style"].setText("아이콘 메뉴로 변경" if self.launcher_mode=="label" else "이름 있는 메뉴로 변경")
+            self.panel.actions["menu_style"].setText("아이콘 메뉴로 변경" if self.launcher_mode in ("label","named") else "이름 있는 메뉴로 변경")
             if toolbar:
                 # Same direct actions, short labels and native vector icons.
                 from PyQt6.QtWidgets import QStyle
@@ -662,6 +673,7 @@ class MapQuickTools(QObject):
         if mode in ("brief","detail"):self.last_notice=mode
         self.panel.actions["notice"].setText("◉ 알림 "+("꺼짐" if mode=="off" else "켜짐"))
     def direct_action(self,key):
+        if key=="collapse":self.set_launcher_mode("collapsed");return
         if key=="menu":self.toggle();return
         if self.view is None or self._eligible(self.snapshot)!=self.view:
             self.hide();return
@@ -674,6 +686,8 @@ class MapQuickTools(QObject):
         self.action(key)
 
     def toggle(self):
+        if self.global_menu and self.launcher_mode=="collapsed" and self.view is not None:
+            self.set_launcher_mode(self._last_expanded_mode);return
         if self._eligible(self.snapshot)!=self.view or self.view is None:
             self.hide();return
         if self.panel.isVisible():self.close_panel();return
@@ -726,7 +740,7 @@ class MapQuickTools(QObject):
             if key=="supportlog":
                 self.close_panel();self.hub.export_support_logs();return
             if key=="menu_style":
-                self.set_launcher_mode("icon" if self.launcher_mode=="label" else "label");return
+                self.set_launcher_mode("icon" if self.launcher_mode in ("label","named") else "named");return
             if key=="menu_hide":
                 self.set_launcher_mode("hidden");return
             if key in ("compact","recovery","advanced","history"):

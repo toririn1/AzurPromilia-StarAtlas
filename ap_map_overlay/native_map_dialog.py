@@ -1,5 +1,5 @@
 """Native atlas viewer; optional visible-only motion refresh from existing snapshots."""
-from math import isfinite,hypot
+from math import isfinite,hypot,ceil,sqrt,floor
 from time import perf_counter
 from collections import defaultdict
 from functools import lru_cache
@@ -151,16 +151,18 @@ class AtlasCanvas(QWidget):
         self.destination_line=False;self.manual_pan=None;self.zoom_centered=None
         self.draft_points=[];self.draft_path=QPainterPath()
         self.icon_mode=False;self.icon_urls={}
+        self._icon_grid_key=None;self._icon_grid=()
 
     def region(self,aid,extent):
         if aid==self.aid:return
         self.aid=aid;self.extent=extent;self.span=float(extent);self.center=QPointF(extent/2,extent/2)
         self.image=load_display_atlas(aid)
         self.route_token=None;self.route_paths=[];self.warp_lines=[];self.target=None
-        self.markers={};self.marker_groups={};self.icon_urls={};self.selected_id=None;self.player=None;self.player_stale=False;self.update()
+        self.markers={};self.marker_groups={};self.icon_urls={};self.selected_id=None;self.player=None;self.player_stale=False;self._icon_grid_key=None;self._icon_grid=();self.update()
 
     def clear_cache(self):
         self.aid=None;self.image=None;self.markers={};self.marker_groups={};self.icon_urls={}
+        self._icon_grid_key=None;self._icon_grid=()
         self.route_paths=[];self.warp_lines=[];self.target=None;self.player=None;self.player_stale=False;self.route_token=None
         self.draft_points=[];self.draft_path=QPainterPath()
 
@@ -195,10 +197,45 @@ class AtlasCanvas(QWidget):
         grouped=defaultdict(list)
         for p,status in self.markers.values():grouped[status].append(p)
         self.marker_groups={s:QPolygonF(q) for s,q in grouped.items()}
+        self._icon_grid_key=None;self._icon_grid=()
         if self.selected_id not in self.markers:self.selected_id=None
         self.update()
     def set_icons(self,urls,enabled):
-        self.icon_urls=urls if enabled else {};self.icon_mode=enabled;self.update()
+        urls=urls if enabled else {}
+        if self.icon_urls==urls and self.icon_mode==enabled:return
+        self.icon_urls=urls;self.icon_mode=enabled;self._icon_grid_key=None;self._icon_grid=();self.update()
+
+    def _stable_icon_grid(self,r):
+        """Map-anchored representatives, independent of player/pan position.
+
+        The grid spacing reserves edge cells so every viewport intersects at
+        most _ICON_LIMIT cells, avoiding a second unstable screen-order cap.
+        Zoom/resize or real filter/record changes may recompute representatives;
+        panning never changes them. Unrepresented points retain their dots.
+        """
+        w,h=max(1.,r.width()),max(1.,r.height())
+        key=(self.span,w,h)
+        if self._icon_grid_key==key:return self._icon_grid
+        px=max(26,ceil(sqrt(w*h/max(1,_ICON_LIMIT-12))))
+        while (ceil(w/px)+1)*(ceil(h/px)+1)>_ICON_LIMIT:px+=1
+        step=px*self.span/h
+        cells={}
+        for pid,(q,status) in self.markers.items():
+            if not self.icon_urls.get(pid):continue
+            cell=(floor(q.x()/step),floor(q.y()/step))
+            rank=(status=="done",str(pid))
+            prior=cells.get(cell)
+            if prior is None or rank<prior[0]:cells[cell]=(rank,pid,q,status)
+        self._icon_grid=tuple((pid,q,status) for _,pid,q,status in cells.values())
+        self._icon_grid_key=key
+        return self._icon_grid
+
+    def _visible_stable_icons(self,r):
+        x0,y0=self._origin();scale=r.height()/self.span
+        x1=x0+r.width()/scale;y1=y0+self.span
+        for pid,q,status in self._stable_icon_grid(r):
+            if x0<=q.x()<=x1 and y0<=q.y()<=y1:
+                yield pid,QPointF(r.left()+(q.x()-x0)*scale,r.top()+(q.y()-y0)*scale),status
 
     def set_route(self,state):
         token=(state.gps_version,state.active_idx,state.active_area_id,self.aid)
@@ -266,21 +303,11 @@ class AtlasCanvas(QWidget):
             if not r.contains(q):return
             p.setPen(self._pen("#12202C",2));p.setBrush(QColor(color));p.drawEllipse(q,radius,radius)
         if self.icon_mode:
-            occupied=set();count=0;attempts=0
-            # Draw sparse viewport-local icons over original dots; remaining dots
-            # remain visible. No new asset load when the icon view is disabled.
-            for pid,(q,status) in self.markers.items():
-                screen=self._screen(q)
-                if not r.contains(screen):continue
-                cell=(int(screen.x()/26),int(screen.y()/26))
-                if cell in occupied:continue
-                url=self.icon_urls.get(pid)
-                if not url:continue
-                attempts+=1
-                if attempts>2*_ICON_LIMIT:break
-                img=_small_icon(url)
+            # Representative identities are stable in world coordinates while
+            # the map follows the player. Only viewport entry/exit changes visibility.
+            for pid,screen,status in self._visible_stable_icons(r):
+                img=_small_icon(self.icon_urls[pid])
                 if img is None:continue
-                occupied.add(cell);count+=1
                 p.setOpacity(.50 if status=="done" else 1.)
                 p.drawImage(QPointF(screen.x()-img.width()/2,screen.y()-img.height()/2),img)
                 p.setOpacity(1.)
@@ -293,7 +320,6 @@ class AtlasCanvas(QWidget):
                     p.setPen(self._pen("#204137",1.4))
                     p.drawLine(badge+QPointF(-2.5,0),badge+QPointF(-.5,2))
                     p.drawLine(badge+QPointF(-.5,2),badge+QPointF(3,-2))
-                if count>=_ICON_LIMIT:break
         pin(self.target,"#FFD373",6)
         if self.selected_id in self.markers:pin(self.markers[self.selected_id][0],"#FFFFFF",7)
         pin(self.player,"#F0B966" if self.player_stale else "#4CDBFF",6)
