@@ -25,7 +25,7 @@ FLOAT_MENU_PAGES={
               ("editor","경로 직접 편집"),("pause","안내 일시정지"),("skip","다음 지점"),
               ("stop","안내 중지"),("timer","파밍 타이머"),("back","‹ 뒤로")),
     "display":(("overlay","오버레이 표시"),("points","큰 지도 표시"),("minimap","미니맵 길 안내"),("lane","경로 이탈 안내"),
-               ("compass","화면 중앙 안내"),("radar","특수 키보 아이콘"),("notice","화면 알림"),
+               ("compass","화면 중앙 안내"),("collectible_ring","수집물 방향 원호"),("radar","특수 키보 아이콘"),("notice","화면 알림"),
                ("position","알림 위치 편집"),("menu_style","게임 메뉴 표시 방식"),("menu_hide","게임 메뉴 숨기기"),("back","‹ 뒤로")),
     "records":(("hide_done","완료 지점 숨기기"),("auto_chest","상자·우미 자동 체크"),
                ("auto_kibo","키보·퍼즐 자동 체크"),("auto_melody","선율 자동 체크"),
@@ -646,6 +646,9 @@ class MapQuickTools(QObject):
             self.panel.actions["map"].setText("지도 숨기기" if dialog is not None and dialog.isVisible() else "지도 열기")
             for key,field in FLOAT_OPTIONS.items():
                 self.panel.actions[key].setText(FLOAT_LABELS[key]+" · "+("켜짐" if getattr(self.hub.db,field,False) else "꺼짐"))
+            opt=getattr(self.hub.db,"collectible_compass_options",None)
+            self.panel.actions["collectible_ring"].setText(FLOAT_LABELS["collectible_ring"]+" · "+("켜짐" if opt is not None and opt.enabled else "꺼짐"))
+            self.panel.actions["collectible_ring"].setEnabled(opt is not None)
             mode=getattr(self.hub.db,"toast_display_mode","brief")
             if mode in ("brief","detail"):self.last_notice=mode
             self.panel.actions["notice"].setText("화면 알림 · "+("꺼짐" if mode=="off" else "켜짐"))
@@ -752,6 +755,10 @@ class MapQuickTools(QObject):
                 self.menu_page="home" if key=="back" else key
                 self.panel.reset_scroll()
                 self.refresh(self.snapshot);return
+            if key=="collectible_ring":
+                opt=getattr(self.hub.db,"collectible_compass_options",None)
+                if opt is not None:self.hub.set_collectible_ring_enabled(not opt.enabled)
+                self._update_labels();return
             if key in FLOAT_OPTIONS:
                 field=FLOAT_OPTIONS[key]
                 self.hub.set_option(field,not getattr(self.hub.db,field))

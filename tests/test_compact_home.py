@@ -61,6 +61,25 @@ class CompactHomeTests(unittest.TestCase):
         h.compact_home_btn.click();c.recover.click();self.app.processEvents()
         self.assertIs(h.pages.currentWidget(),h.page_by_id["connection"])
         self.assertEqual(self.gps.get_snapshot(),before)
+    def test_collectible_ring_visible_options_and_persist(self):
+        h=self.h
+        h.select_page("display")
+        for scale in (100,150):
+            ui_text_scale.set_text_scale(scale);self.app.processEvents()
+            self.assertTrue(h.collectible_ring_btn.isVisible())
+            for name,btn in h.collectible_ring_groups.items():
+                self.assertTrue(btn.isVisible())
+                self.assertGreaterEqual(btn.width(),btn.fontMetrics().horizontalAdvance(btn.text())+8)
+        self.assertTrue(self.db.collectible_compass_options.enabled)
+        self.assertNotIn("egg",self.db.collectible_compass_options.groups)
+        h.collectible_ring_groups["egg"].click()
+        self.assertIn("egg",self.db.collectible_compass_options.groups)
+        h.collectible_ring_btn.click()
+        self.assertFalse(self.db.collectible_compass_options.enabled)
+        self.assertTrue(all(not b.isEnabled() for b in h.collectible_ring_groups.values()))
+        from ap_map_overlay.collectible_compass import load_options
+        self.assertEqual(load_options(self.db.state_file.with_name("collectible_compass.json")),self.db.collectible_compass_options)
+
     def test_support_log_one_click_no_crops(self):
         from ap_map_overlay import diagnostics
         from PyQt6.QtCore import QPoint, QRect

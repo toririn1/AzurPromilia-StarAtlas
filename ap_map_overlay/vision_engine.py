@@ -359,6 +359,7 @@ class VisionSnapshot:
     nearby_candidates: tuple[dict[str, Any], ...] = ()
     star_compass: StarCompassState = StarCompassState()
     nearby_hint: NearbyHint | None = None
+    camera_heading_deg: float | None = None  # direct paired-sector observation only
 
 
 class _OneEuroScalar:
@@ -1272,6 +1273,7 @@ class VisionEngine:
             snap = self._snapshot
             compass = StarCompassState()
             nearby_hint = None
+            direct_heading = None
             if snap.mode == "overworld":
                 with self.db.profile_access():
                     camera_heading = None
@@ -1289,13 +1291,16 @@ class VisionEngine:
                             waypoint_index=waypoint_index,
                             route_id=gps_snap.route_id if gps_snap is not None and target is not None else None,
                         )
+                        if (getattr(self._compass,"paired_sector",False) and self._compass.frame==snap.frame_id
+                                and self._compass.heading.sector_visible):
+                            direct_heading=self._compass.heading.angle_at(self._compass.last_observation+elapsed)
                         if getattr(self.db, "nearby_hint_enabled", False) and self._compass.heading.sector_visible:
                             camera_heading = self._compass.heading.angle_at(self._compass.last_observation + elapsed)
                     if getattr(self.db, "nearby_hint_enabled", False) or getattr(self.db,"nearby_vector_enabled",False):
                         nearby_hint = derive_nearby_hint(snap, self.db, camera_heading, time.perf_counter())
             elif self._compass.context is not None:
                 self._compass.reset()
-            return replace(snap, recent_toasts=tuple(active_toasts), star_compass=compass, nearby_hint=nearby_hint)
+            return replace(snap, recent_toasts=tuple(active_toasts), star_compass=compass, nearby_hint=nearby_hint, camera_heading_deg=direct_heading)
 
     def push_toast(self, title: str, detail: str, kind: str = "auto_done", *, poi_id=None, distance_m=None, record_ts=None, explicit_action=False) -> None:
         with self._lock:
@@ -3355,7 +3360,7 @@ class VisionEngine:
         pairs.sort(key=lambda item: item[0])
         # For the opt-in hint only, reuse the already computed associations.
         # A direction is not claimed if several plausible matches compete.
-        hint_enabled = getattr(self.db, "nearby_hint_enabled", False) or getattr(self.db,"nearby_vector_enabled",False)
+        hint_enabled = (getattr(self.db, "nearby_hint_enabled", False) or getattr(self.db,"nearby_vector_enabled",False) or getattr(getattr(self.db,"collectible_compass_options",None),"enabled",False))
         candidate_counts, blob_counts = {}, {}
         if hint_enabled:
             for _, pid, b_idx in pairs:

@@ -58,6 +58,7 @@ from .modules import sweep_footprint
 from .modules import free_follow_compass as follow
 from .raw_input_atw import WM_INPUT
 from .star_compass_render import COMPASS_FRAME_S, _StarCompassSmoother, paint_star_compass
+from .collectible_compass import CollectibleCompass,marker_layout
 from .vision_engine import VisionEngine, VisionSnapshot
 
 ICONS_DIR = RAW_APBM_DIR / "maps" / "poi" / "icons"
@@ -145,6 +146,7 @@ class MoonlightTransparentOverlay(QWidget):
 
         self._last_paint_sig: tuple[Any, ...] | None = None
         self._compass_smoother = _StarCompassSmoother()
+        self._collectible_compass=CollectibleCompass();self._collectible_marker=None
         self._center_alert = follow.CenterAlert()
         self._toolbar_hitboxes: list[tuple[QRectF, str, str]] = []
         self._rendered_pois: list[tuple[float, float, float, dict[str, Any]]] = []
@@ -704,6 +706,7 @@ class MoonlightTransparentOverlay(QWidget):
         snap = self.engine.get_snapshot()
         now = time.perf_counter()
         compass = self._compass_smoother.sample(snap, self.db, now)
+        self._collectible_marker=self._collectible_compass.sample(snap,self.db,now,blocked=should_hide_passive_hud(self.db))
         alert = self._center_alert.sample(snap, self.db, now)
         if (self._register_hotkeys_enabled and snap.window_found and self.db.overlay_enabled
                 and win32gui.GetForegroundWindow() in (snap.window_hwnd, int(self.winId()))):
@@ -784,7 +787,7 @@ class MoonlightTransparentOverlay(QWidget):
             route_sig = (self.engine.gps.gps_version, snap.active_area_id, snap.player_wx, snap.player_wz,
                          snap.minimap_cx, snap.minimap_cy, snap.minimap_ui_scale, snap.mm_1080_px_per_native)
         sig = (snap.mode, bv_sig, self.interactive, self.db.state_version, hov_sig, toast_sig, fade_sig,
-               gps_sig, compass, alert, route_sig)
+               gps_sig, compass, alert, route_sig,self._collectible_marker)
         if sig != self._last_paint_sig:
             self._last_paint_sig = sig
             self.update()
@@ -906,6 +909,20 @@ class MoonlightTransparentOverlay(QWidget):
             now = time.perf_counter()
             compass = self._compass_smoother.sample(snap, self.db, now)
             paint_star_compass(p, compass, w, h, *follow.compass_layout(self.db))
+            marker=self._collectible_compass.sample(snap,self.db,now,blocked=should_hide_passive_hud(self.db))
+            layout=marker_layout(marker,compass,w,h,*follow.compass_layout(self.db))
+            if layout is not None:
+                cx,cy,lx,ly,radius,font=layout
+                p.save();p.setOpacity(.92)
+                pix=self._get_pixmap(marker.icon)
+                if pix is not None and not pix.isNull():
+                    p.drawPixmap(QRectF(cx-radius,cy-radius,2*radius,2*radius),pix,QRectF(pix.rect()))
+                else:
+                    p.setPen(QPen(QColor("#F9C777"),2));p.setBrush(Qt.BrushStyle.NoBrush)
+                    p.drawEllipse(QRectF(cx-radius,cy-radius,2*radius,2*radius))
+                lbl=self._get_label_sprite(marker.label,"gold",max(12,font-2),True)
+                p.drawPixmap(round(max(2.,min(w-lbl.width()-2,lx-lbl.width()/2))),round(max(2.,min(h-lbl.height()-2,ly-lbl.height()/2))),lbl)
+                p.restore()
             alert = self._center_alert.sample(snap, self.db, now)
             if alert:
                 image, x, y, alpha = follow.alert_sprite(alert, w, h)

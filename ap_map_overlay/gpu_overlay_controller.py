@@ -80,6 +80,7 @@ from .raw_input_atw import WM_INPUT
 from .star_compass import StarCompassState
 from .nearby_hint import NearbyHintLatch
 from .nearby_vector import update_guide,vector_rows
+from .collectible_compass import CollectibleCompass,marker_layout
 from .exploration_preview import ExplorationPreview,preview_rows
 from .toast_display import select_events, card_lines, display_mode, alert_metrics, northup_wedge, event_age
 from .alert_layout import layout_for, positions, candidate_position, candidate_layout_for
@@ -977,6 +978,7 @@ class D3D11FrameLockedOverlay:
         self._exploration_preview=ExplorationPreview();self._preview_frame=None
         self._nearby_vector=None
         self._nearby_vector_now=0.
+        self._collectible_compass=CollectibleCompass();self._collectible_marker=None
         self._overworld_base = None
         self._overworld_base_epoch = None
         self._atlas_retry_pending = False
@@ -2113,6 +2115,10 @@ class D3D11FrameLockedOverlay:
         guide=guide_latch.sample(snap,self.db,now,blocked=blocked,route_context=route_context,presentation_mode="persistent",enabled_override=getattr(self.db,"nearby_vector_enabled",True))
         self._nearby_vector=update_guide(getattr(self,"_nearby_vector",None),snap,guide,self.db,now)
         self._nearby_vector_now=now
+        collector=getattr(self,"_collectible_compass",None)
+        if collector is None:collector=self._collectible_compass=CollectibleCompass()
+        preferred=getattr(getattr(guide,"hint",None),"poi_id",None)
+        self._collectible_marker=collector.sample(snap,self.db,now,blocked=blocked,preferred=preferred)
         preview=getattr(self,"_exploration_preview",None)
         if preview is None:preview=self._exploration_preview=ExplorationPreview()
         self._preview_frame=preview.sample(snap,self.db,now,blocked=blocked,gps=self.gps)
@@ -2151,9 +2157,9 @@ class D3D11FrameLockedOverlay:
         trace = getattr(getattr(self, "engine", None), "camera_scalar_trace", None)
         if trace is not None and trace.needs_frame and snap.frame_id == trace.last_frame:
             trace.annotate_hud(snap.frame_id, snap.star_compass, compass, manual_warp=getattr(self, "_manual_warp_render", False), slew_recovering=getattr(self._compass_smoother, "recovering", False))
-        return (compass,
-                self._center_alert.sample(snap, self.db, now),
-                self._sample_nearby(snap, now))
+        center=self._center_alert.sample(snap,self.db,now)
+        nearby=self._sample_nearby(snap,now)
+        return compass,center,nearby,getattr(self,"_collectible_marker",None)
 
     def _compass_rows(self, baker, state, w, h):
         # Base snapshot updates already establish the barrier; do not add a
@@ -2163,6 +2169,17 @@ class D3D11FrameLockedOverlay:
         for sprite in compass_sprites(state, w, h, *follow.compass_layout(self.db)):
             u0, v0, u1, v1, sw, sh = baker.atlas.ensure_qimage(("star_compass", sprite.image.cacheKey()), sprite.image)
             yield [sprite.cx, sprite.cy, sw, sh, u0, v0, u1, v1, sprite.opacity, w, 3.0, math.radians(sprite.rotation)]
+        marker=getattr(self,"_collectible_marker",None)
+        if marker is not None and not getattr(self,"_manual_warp_render",False):
+            layout=marker_layout(marker,state,w,h,*follow.compass_layout(self.db))
+            if layout is not None:
+                cx,cy,lx,ly,radius,font=layout
+                try:
+                    u0,v0,u1,v1,sw,sh,ax,ay=baker.get_marker(marker.icon,marker.group,marker.tier,"undone" if marker.map_only else "verified_undone",radius,False)
+                    yield [cx-ax,cy-ay,sw,sh,u0,v0,u1,v1,.92,w,0.,0.]
+                    u0,v0,u1,v1,lw,lh=baker.get_label(marker.label,"gold",max(12,font-2),pill_card=True)
+                    yield [max(2.,min(w-lw-2,lx-lw/2)),max(2.,min(h-lh-2,ly-lh/2)),lw,lh,u0,v0,u1,v1,.92,w,0.,0.]
+                except (OSError,ValueError):pass
         hold=getattr(self,"_minimap_hold",None)
         # Tracking loss suppresses directional rare guidance, not the
         # already latched nearby discovery card. The latch independently
@@ -3202,7 +3219,7 @@ class D3D11FrameLockedOverlay:
         fg_topmost_sticky = False
         next_fg_retry_mono = 0.0
         next_vision_mono = 0.
-        last_compass = (StarCompassState(), None, None)
+        last_compass = (StarCompassState(), None, None, None)
         last_base_key = None
         last_camera_pending = None
         last_toast_sig = ()
@@ -3244,6 +3261,7 @@ class D3D11FrameLockedOverlay:
                     self._center_alert.reset()
                     self._nearby_latch.reset()
                     self._nearby_vector_latch.reset()
+                    self._collectible_compass.reset();self._collectible_marker=None
                     self._exploration_preview.reset();self._preview_frame=None
                     if self._visible or was_locked_blit:
                         self._present(gpu, False, None)

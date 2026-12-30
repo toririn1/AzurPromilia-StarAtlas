@@ -2854,6 +2854,16 @@ class ControlHubWindow(QWidget):
         self.nearby_vector_btn.setCheckable(True);self.nearby_vector_btn.setMinimumHeight(32)
         self.nearby_vector_btn.setToolTip("발견한 대상의 지도 위치까지 황금색 점선으로 안내합니다. 루트 안내선과 별개입니다.")
         page_col.addWidget(self.nearby_vector_btn)
+        self.collectible_ring_btn=button("수집물 방향 원호",self.toggle_collectible_ring,"displayChoice")
+        self.collectible_ring_btn.setCheckable(True);self.collectible_ring_btn.setMinimumHeight(34)
+        self.collectible_ring_btn.setToolTip("가까운 확인된 수집물 1개를 원호에 표시합니다. 알은 지도 위치만 표시합니다.")
+        page_col.addWidget(self.collectible_ring_btn)
+        ring_row=box(horizontal=True,spacing=6);self.collectible_ring_groups={}
+        for group,title in (("chest","상자"),("astraxiom","선율"),("wumi","우미"),("egg","알(지도)")):
+            btn=button(title,lambda group=group:self.toggle_collectible_ring_group(group),"displayChoice")
+            btn.setCheckable(True);btn.setMinimumHeight(34);btn.setAccessibleName("수집물 원호 "+title)
+            self.collectible_ring_groups[group]=btn;ring_row.addWidget(btn,1)
+        page_col.addLayout(ring_row)
         self.exploration_preview_btn=button("미니맵 탐험 지점 미리보기",self.toggle_exploration_preview,"displayChoice")
         self.exploration_preview_btn.setCheckable(True);self.exploration_preview_btn.setMinimumHeight(32)
         self.exploration_preview_btn.setToolTip("실제 발견 전에도 지도에 기록된 가까운 미완료 퍼즐·도전 위치를 표시합니다.")
@@ -2959,6 +2969,12 @@ class ControlHubWindow(QWidget):
         self.nearby_vector_btn.setEnabled(True)
         self.nearby_vector_btn.setChecked(getattr(self.db,"nearby_vector_enabled",True))
         self.nearby_vector_btn.setText("미니맵 수집 안내선 · "+("켜짐" if self.nearby_vector_btn.isChecked() else "꺼짐"))
+        opt=getattr(self.db,"collectible_compass_options",None)
+        if opt is not None:
+            self.collectible_ring_btn.setChecked(opt.enabled)
+            self.collectible_ring_btn.setText("수집물 방향 원호 · "+("켜짐" if opt.enabled else "꺼짐"))
+            for group,btn in self.collectible_ring_groups.items():
+                btn.setChecked(group in opt.groups);btn.setEnabled(opt.enabled)
         self.exploration_preview_btn.setChecked(getattr(self.db,"exploration_preview_enabled",True))
         self.exploration_preview_btn.setText("미니맵 탐험 미리보기 · "+("켜짐" if self.exploration_preview_btn.isChecked() else "꺼짐"))
 
@@ -3049,6 +3065,19 @@ class ControlHubWindow(QWidget):
         try:self.db.set_nearby_vector_enabled(self.nearby_vector_btn.isChecked())
         except (OSError,ValueError) as error:
             QMessageBox.warning(self,"안내선 설정 저장 실패",meta.display_error_text(str(error)))
+        self.refresh_toast_display()
+
+    def toggle_collectible_ring(self):
+        self.set_collectible_ring_enabled(self.collectible_ring_btn.isChecked())
+
+    def set_collectible_ring_enabled(self,enabled):
+        try:self.db.set_collectible_compass(enabled=enabled)
+        except (OSError,ValueError) as error:QMessageBox.warning(self,"수집물 원호 설정 실패",meta.display_error_text(str(error)))
+        self.refresh_toast_display()
+
+    def toggle_collectible_ring_group(self,group):
+        try:self.db.set_collectible_compass(group=group,visible=self.collectible_ring_groups[group].isChecked())
+        except (OSError,ValueError) as error:QMessageBox.warning(self,"수집물 원호 설정 실패",meta.display_error_text(str(error)))
         self.refresh_toast_display()
 
     def toggle_exploration_preview(self):

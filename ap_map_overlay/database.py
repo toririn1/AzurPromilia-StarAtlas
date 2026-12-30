@@ -523,6 +523,8 @@ class MapDatabase:
         from .nearby_vector import load_vector_mode
         self.nearby_vector_enabled=load_vector_mode(self.state_file.with_name("nearby_vector_mode.txt"))
         self.exploration_preview_enabled=load_vector_mode(self.state_file.with_name("exploration_preview.txt"))
+        from .collectible_compass import load_options
+        self.collectible_compass_options=load_options(self.state_file.with_name("collectible_compass.json"))
         self.footprint_tracker = SweepFootprintTracker(self.areas)
         self._trips = {self.active_profile_id: self.footprint_tracker}
         diagnostics.sync_settings(self)
@@ -1293,6 +1295,21 @@ class MapDatabase:
             save_hint_mode(self.state_file.with_name("nearby_hint_mode.txt"),mode)
             self.nearby_hint_mode=mode
             self.nearby_hint_enabled=mode!="off"
+
+    def set_collectible_compass(self,enabled=None,group=None,visible=None):
+        from .collectible_compass import CollectibleOptions,GROUPS,save_options
+        with self._lock:
+            old=self.collectible_compass_options
+            groups=set(old.groups)
+            if group is not None:
+                if group not in GROUPS:raise ValueError("unknown collectible category")
+                if visible:groups.add(group)
+                else:groups.discard(group)
+            new=CollectibleOptions(old.enabled if enabled is None else bool(enabled),frozenset(groups))
+            if new!=old:
+                save_options(self.state_file.with_name("collectible_compass.json"),new)
+                self.collectible_compass_options=new
+            return new
 
     def set_exploration_preview_enabled(self,enabled):
         from .nearby_vector import save_vector_mode

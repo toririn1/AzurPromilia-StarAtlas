@@ -219,7 +219,11 @@ class MapQuickTests(unittest.TestCase):
         self.assertEqual(set(values["selected_kibo_species"]),{"local","other"})
         self.assertIn("capturable_kibo",values["active_groups"])
         self.hub.restore.assert_not_called()
-        self.foreground=8;self.quick.refresh(self.snap)
+        # Offscreen QWidget.winId() can be a small sequential integer,
+        # so 8 may accidentally be one of the legitimately owned widgets.
+        self.foreground=0x7FFFFFFF
+        self.assertNotIn(self.foreground,{int(self.quick.button.winId()),int(self.quick.panel.winId()),self.snap.window_hwnd})
+        self.quick.refresh(self.snap)
         self.assertFalse(self.quick.button.isVisible())
 
     def test_global_menu_survives_stale_capture_and_overlay_toggle(self):
