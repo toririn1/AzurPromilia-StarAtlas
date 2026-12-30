@@ -942,6 +942,17 @@ QCheckBox[diagnostic="true"]::indicator:checked {
     image: url("@UI_CHECK@");
 }
 QCheckBox[diagnostic="true"]::indicator:focus { border-color: #E5B85C; }
+QCheckBox[updatePreference="true"] { spacing: 7px; color: #DCE7EB; }
+QCheckBox[updatePreference="true"]::indicator {
+    width: 17px; height: 17px; border: 1px solid #78919D;
+    background: #17262F; border-radius: 4px;
+}
+QCheckBox[updatePreference="true"]::indicator:checked {
+    background: @UI_ACCENT@; border-color: @UI_ACCENT@; image: url("@UI_CHECK@");
+}
+QCheckBox[updatePreference="true"]::indicator:focus,
+QCheckBox[updatePreference="true"]::indicator:hover { border-color: #E5B85C; }
+
 QLineEdit {
     background: #17262F;
     border: 1px solid #24343D;

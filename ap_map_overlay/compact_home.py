@@ -75,7 +75,9 @@ class CompactHome(QWidget):
         self.game_update_notice.setToolTip("게임 중 미니맵 옆 업데이트 알림과 단축키를 표시합니다.")
         self.game_update_notice.setAccessibleName("게임 중 업데이트 알림")
         for w in (self.auto_install,self.game_update_notice):
-            w.setMinimumHeight(28);update_row.addWidget(w)
+            w.setProperty("updatePreference",True)
+            w.setCursor(Qt.CursorShape.PointingHandCursor)
+            w.setMinimumHeight(32);update_row.addWidget(w)
         update_row.addStretch()
         root.addLayout(update_row)
         self.sync_update_preferences()
