@@ -20,6 +20,7 @@ WM_LBUTTONDBLCLK = 0x0203
 WM_RBUTTONUP = 0x0205
 WM_APP = 0x8000
 WM_TRAYICON = WM_APP + 1
+WM_TRAYNOTICE = WM_APP + 2
 TIMER_RETRY_REGISTER = 1
 SM_CXSMICON = 49
 SM_CYSMICON = 50
@@ -30,6 +31,7 @@ NIM_DELETE = 0x00000002
 NIF_MESSAGE = 0x00000001
 NIF_ICON = 0x00000002
 NIF_TIP = 0x00000004
+NIF_INFO = 0x00000010
 
 IMAGE_ICON = 1
 LR_LOADFROMFILE = 0x00000010
@@ -176,10 +178,13 @@ class Win32TrayIcon:
         on_quit: Callable[[], None],
         get_update_label: Callable[[], str] | None = None,
         on_open_update: Callable[[], None] | None = None,
+        menu_provider: Callable[[], tuple] | None = None,
+        on_custom_command: Callable[[int], None] | None = None,
     ):
         self.tooltip = str(tooltip or "")[:127]
         self.icon_path = Path(icon_path) if icon_path else None
         self._get_update_label = get_update_label
+        self._menu_provider=menu_provider;self._on_custom_command=on_custom_command;self._notice=None
         self._callbacks: dict[int, Callable[[], None]] = {
             CMD_OPEN_WEB: on_open_web,
             CMD_OPEN_WORKSHOP: on_open_workshop,
@@ -216,7 +221,16 @@ class Win32TrayIcon:
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=2.0)
 
+    def notify(self,title,message):
+        self._notice=(str(title)[:63],str(message)[:255])
+        if self._hwnd and self._u32 is not None:
+            self._u32.PostMessageW(wintypes.HWND(self._hwnd),WM_TRAYNOTICE,0,0)
+
     def _dispatch_command(self, cmd: int, *, background_allowed: bool = False) -> None:
+        if self._on_custom_command is not None and int(cmd)>=2000:
+            try:self._on_custom_command(int(cmd))
+            except Exception:log.exception("Native tray custom action failed")
+            return
         cb = self._callbacks.get(int(cmd))
         if cb is None:
             return
@@ -282,6 +296,12 @@ class Win32TrayIcon:
             hmenu = u32.CreatePopupMenu()
             if not hmenu:
                 return None
+            if self._menu_provider is not None:
+                try:
+                    for cmd,text in self._menu_provider():
+                        u32.AppendMenuW(hmenu,MF_STRING if cmd else MF_SEPARATOR,cmd,text if cmd else None)
+                except Exception:log.exception("Native tray menu build failed")
+                return hmenu
             if self._get_update_label is not None:
                 try:
                     upd_text = self._get_update_label()
@@ -308,6 +328,7 @@ class Win32TrayIcon:
             if not hmenu:
                 menu_open[0] = False
                 return
+            cmd=0
             try:
                 u32.SetForegroundWindow(hwnd)
                 pt = wintypes.POINT()
@@ -317,6 +338,8 @@ class Win32TrayIcon:
                     pt.x, pt.y, hwnd, None,
                 )
                 u32.PostMessageW(hwnd, WM_NULL, 0, 0)
+            except Exception:
+                log.exception("Native tray popup failed")
             finally:
                 u32.DestroyMenu(hmenu)
                 menu_open[0] = False
@@ -333,6 +356,15 @@ class Win32TrayIcon:
                 if event in (WM_RBUTTONUP, WM_CONTEXTMENU):
                     _show_popup_menu(hwnd)
                     return 0
+            elif msg == WM_TRAYNOTICE:
+                nid=nid_holder[0];notice=self._notice;self._notice=None
+                if nid is not None and notice:
+                    flags=nid.uFlags
+                    try:
+                        nid.uFlags=NIF_INFO;nid.szInfoTitle=notice[0];nid.szInfo=notice[1]
+                        s32.Shell_NotifyIconW(NIM_MODIFY,ctypes.byref(nid))
+                    finally:nid.uFlags=flags
+                return 0
             elif msg == WM_TIMER and wparam == TIMER_RETRY_REGISTER:
                 if self.icon_registered or retry_left[0] <= 0:
                     u32.KillTimer(hwnd, TIMER_RETRY_REGISTER)

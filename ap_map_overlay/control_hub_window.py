@@ -1494,10 +1494,17 @@ class ControlHubWindow(QWidget):
         self._on_restore_normal_ui = on_restore_normal_ui
         if tray_enabled:
             try:
-                if QSystemTrayIcon.isSystemTrayAvailable():
-                    self.tray = QSystemTrayIcon(self.windowIcon(), self)
-                    self.tray.setToolTip(meta.APP_DISPLAY_NAME)
-                    self.tray_menu = QMenu(self)
+                native_tray=os.name=="nt" and QApplication.platformName()=="windows"
+                if native_tray or QSystemTrayIcon.isSystemTrayAvailable():
+                    if native_tray:
+                        from .native_desktop_tray import NativeDesktopTray
+                        self.tray=NativeDesktopTray(self,meta.APP_DISPLAY_NAME,meta.STATIC_DIR/"assets"/"lumi_icon.ico",self.restore)
+                        self.tray_menu=self.tray.menu
+                        QApplication.instance().aboutToQuit.connect(self.tray.stop)
+                    else:
+                        self.tray = QSystemTrayIcon(self.windowIcon(), self)
+                        self.tray.setToolTip(meta.APP_DISPLAY_NAME)
+                        self.tray_menu = QMenu(self)
                     self.tray_update_action = self.tray_menu.addAction("★ 새 버전 출시", self._open_update_from_tray)
                     self.tray_update_action.setVisible(False)
                     self.tray_update_sep = self.tray_menu.addSeparator()
@@ -1518,12 +1525,13 @@ class ControlHubWindow(QWidget):
                         self.tray_menu.addAction("기본 UI 렌더링 복원(다음 실행부터)", self._restore_normal_ui_mode)
                     self.tray_menu.addSeparator()
                     self.tray_menu.addAction("StarAtlas 종료", self.quit_application)
-                    self.tray.setContextMenu(self.tray_menu)
-                    self.tray.activated.connect(
-                        lambda reason: self.restore()
-                        if reason == QSystemTrayIcon.ActivationReason.Trigger
-                        else None
-                    )
+                    if not native_tray:
+                        self.tray.setContextMenu(self.tray_menu)
+                        self.tray.activated.connect(
+                            lambda reason: self.restore()
+                            if reason == QSystemTrayIcon.ActivationReason.Trigger
+                            else None
+                        )
             except Exception:
                 self.tray = None
 
@@ -1555,7 +1563,7 @@ class ControlHubWindow(QWidget):
             self._alert_drag_editor.cancel()
         # X-to-tray hides only the controller. Independent workspaces and
         # unfinished route drafts remain available via their own taskbar items.
-        if self.tray is None:
+        if self.tray is None or not self.tray.isVisible():
             if not self._close_route_workspaces():
                 event.ignore()
                 return
@@ -1566,7 +1574,7 @@ class ControlHubWindow(QWidget):
             if self._native_map_dialog is not None:
                 self._native_map_dialog.close()
         self._flush_opacity()
-        if self.tray is not None:
+        if self.tray is not None and self.tray.isVisible():
             self.hide()
             event.ignore()
         else:
