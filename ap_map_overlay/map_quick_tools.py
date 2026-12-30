@@ -199,19 +199,65 @@ class _QuickButton(QPushButton):
         self.setToolTip("지도·경로·표시·기록 바로 열기" if owner.global_menu else "지도 위 설정 바로 열기")
         self.clicked.connect(owner.toggle)
         self.direct_buttons={}
+        self._direct_caption=None
+        self._direct_mode=False
         if owner.global_menu:
-            row=QHBoxLayout(self);row.setContentsMargins(3,3,3,3);row.setSpacing(3)
+            layout=QVBoxLayout(self);layout.setContentsMargins(3,3,3,3);layout.setSpacing(2)
+            row=QHBoxLayout();row.setContentsMargins(0,0,0,0);row.setSpacing(3)
+            layout.addLayout(row)
             for key,title in (("map","지도 열기 / 닫기"),("filter","지도 표시 항목"),("routes","경로"),("position","알림 위치 이동"),("menu","더 보기")):
                 child=QPushButton(self);child.setFixedSize(34,34);child.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                 child.setAccessibleName(title);child.setToolTip(title)
                 child.setStyleSheet("QPushButton{background:#253741;border:1px solid #56717B;border-radius:5px;padding:3px;} QPushButton:hover{background:#365B60;border-color:#7ED1B4;}")
                 child.setIcon(self.direct_icon(key));child.setIconSize(QSize(22,22))
-                child.clicked.connect(lambda _=False,k=key:owner.direct_action(k))
+                child.clicked.connect(lambda _=False,k=key:self._direct_click(k))
+                child.installEventFilter(self)
                 self.direct_buttons[key]=child;row.addWidget(child)
+            self._direct_caption=QLabel(self)
+            self._direct_caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._direct_caption.setFixedHeight(18)
+            self._direct_caption.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            self._direct_caption.setStyleSheet(desktop_qss("QLabel{font-family:@UI_FONT@;font-size:12px;font-weight:600;color:#EFF8F5;background:transparent;border:0;}"))
+            layout.addWidget(self._direct_caption)
+            self._direct_caption.hide()
         self.setFixedSize(108 if owner.global_menu else 100,30)
         if owner.global_menu:self.apply_mode(owner.launcher_mode)
         self.setStyleSheet(desktop_qss("QPushButton{font-family:@UI_FONT@;font-size:13px;background:@UI_BUTTON@;color:#EAF2F4;border:1px solid @UI_ACCENT@;border-radius:6px;padding:3px;} QPushButton:hover{background:@UI_HOVER@;}"))
         _configure_quick_cursor(self)
+
+    def _direct_click(self,key):
+        self._hide_caption()
+        self.controller.direct_action(key)
+
+    def _show_caption(self,child):
+        if not self._direct_mode or self._direct_caption is None:return
+        panel=getattr(self.controller,"panel",None)
+        if panel is not None and panel.isVisible():return
+        from .ui_text_scale import current_scale
+        key=next((k for k,b in self.direct_buttons.items() if b is child),"")
+        names={"map":"지도 열기 / 닫기","filter":"표시 항목","routes":"경로","position":"알림 위치","menu":"더 보기"}
+        px=round(12*current_scale()/100)
+        h=max(18,px+6)
+        self._direct_caption.setStyleSheet(desktop_qss(f"QLabel{{font-family:@UI_FONT@;font-size:{px}px;font-weight:600;color:#EFF8F5;background:transparent;border:0;}}"))
+        self._direct_caption.setFixedHeight(h)
+        self._direct_caption.setText(names.get(key,child.accessibleName()))
+        self.setFixedSize(188,42+h)
+        self._direct_caption.show()
+
+    def _hide_caption(self):
+        if self._direct_caption is None:return
+        self._direct_caption.hide()
+        if self._direct_mode:self.setFixedSize(188,40)
+
+    def eventFilter(self,watched,event):
+        if watched in self.direct_buttons.values():
+            if event.type()==QEvent.Type.Enter:self._show_caption(watched)
+            elif event.type()==QEvent.Type.Leave:self._hide_caption()
+        return super().eventFilter(watched,event)
+
+    def hideEvent(self,event):
+        self._hide_caption()
+        super().hideEvent(event)
 
     @staticmethod
     def direct_icon(key):
@@ -233,7 +279,9 @@ class _QuickButton(QPushButton):
         p.end();return QIcon(pix)
 
     def apply_mode(self,mode,*,narrow=False):
+        self._hide_caption()
         direct=mode=="icon" and not narrow and bool(self.direct_buttons)
+        self._direct_mode=direct
         for child in self.direct_buttons.values():child.setVisible(direct)
         if direct:
             self.setIcon(QIcon());self.setText("");self.setFixedSize(188,40)
