@@ -25,6 +25,16 @@ class Transaction(unittest.TestCase):
         p=c.prepare_update(self.release,root=self.root,downloader=lambda *args,**kw:self.archive);c.arm_restart(p)
         with patch.object(c,'_launch_and_check',side_effect=[OSError('blocked'),Mock()]) as popen:self.assertFalse(c.finish_after_exit(0));self.assertEqual(popen.call_count,2)
         self.assertEqual(a.read_pointer(self.root).current,self.old);self.unchanged()
+    def test_failed_stage_verification_restarts_current(self):
+        p=c.prepare_update(self.release,root=self.root,downloader=lambda *args,**kw:self.archive);c.arm_restart(p)
+        with patch.object(c.staging,"_verify_manifest",side_effect=ValueError("fixture")),patch.object(c,"_launch_and_check",return_value=True) as launch:
+            self.assertFalse(c.finish_after_exit(0));launch.assert_called_once();self.assertEqual(launch.call_args.args[0],self.old_exe);self.assertFalse(launch.call_args.kwargs["monitor"])
+        self.assertEqual(a.read_pointer(self.root).current,self.old);self.unchanged()
+    def test_startup_timeout_not_reported_as_verified(self):
+        p=c.prepare_update(self.release,root=self.root,downloader=lambda *args,**kw:self.archive);c.arm_restart(p)
+        with patch.object(c,"_launch_and_check",return_value=False) as launch:
+            self.assertIsNone(c.finish_after_exit(0));launch.assert_called_once()
+        self.assertEqual(a.read_pointer(self.root).current,p.target);self.unchanged()
     def test_health_marker_success(self):
         def popen(argv,**kwargs):
             token=kwargs['env']['AP_UPDATE_HEALTH_TOKEN'];folder=self.root/'.staratlas-update-cache';(folder/('ready-'+token)).write_text(token,encoding='ascii');return Mock(poll=lambda:None)

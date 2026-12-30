@@ -99,7 +99,7 @@ def mark_startup_ready():
 
 def _launch_and_check(path,root,*,monitor,popen=subprocess.Popen,clock=time.monotonic,sleep=time.sleep):
     if not monitor:
-        popen([str(path)],cwd=str(path.parent),shell=False,env={**os.environ,"AP_UPDATE_RESUME_QUIET":"1"});return
+        popen([str(path)],cwd=str(path.parent),shell=False,env={**os.environ,"AP_UPDATE_RESUME_QUIET":"1","AP_UPDATE_RESUME_FAILED":"1"});return True
     folder=root/'.staratlas-update-cache';folder.mkdir(exist_ok=True)
     if not folder.is_dir() or folder.is_symlink() or folder.is_junction():raise OSError('unsafe health folder')
     token=secrets.token_hex(16);marker=folder/('ready-'+token)
@@ -110,13 +110,13 @@ def _launch_and_check(path,root,*,monitor,popen=subprocess.Popen,clock=time.mono
         if marker.is_file() and not marker.is_symlink() and not marker.is_junction():
             try:
                 if marker.read_text(encoding='ascii')==token:
-                    marker.unlink();return
+                    marker.unlink();return True
             except OSError:pass
         if child.poll() is not None:raise OSError('updated process exited before startup')
         sleep(.2)
     # A live process is not forcibly terminated. Native startup is unconfirmed,
     # but automatic rollback while it may still own the state would be unsafe.
-    return
+    return False
 
 def finish_after_exit(exit_code):
     """Entry script invokes after main() returns and all app cleanup finishes."""
@@ -131,6 +131,19 @@ def finish_after_exit(exit_code):
             else:staging._verify_manifest(path,v.tag,activation.EXE,p.release.source_commit)
             return activation._hash(path/activation.EXE)==v.exe_sha256
         except (OSError,ValueError):return False
+    health=[]
     def launch(path):
-        _launch_and_check(path,p.root,monitor=(path.parent.name==p.target.tag),popen=subprocess.Popen)
-    return activation.activate_after_clean_exit(p.root,expected_current=p.current,target=p.target,clean_exit=True,verify_stage=verified,launch=launch)
+        health.append(_launch_and_check(path,p.root,monitor=(path.parent.name==p.target.tag),popen=subprocess.Popen))
+    try:
+        activated=activation.activate_after_clean_exit(p.root,expected_current=p.current,target=p.target,clean_exit=True,verify_stage=verified,launch=launch)
+    except (OSError,ValueError):
+        # A verification failure before activation should not strand users with
+        # a closed overlay. Only relaunch the still-current verified old build.
+        if activation.read_pointer(p.root).current!=p.current:raise
+        old=activation.executable(p.root,p.current)
+        if activation.read_pointer(p.root).current!=p.current:raise
+        _launch_and_check(old,p.root,monitor=False,popen=subprocess.Popen)
+        return False
+    # Timed-out but running child: never terminate or launch a competing app.
+    # Pointer is already committed, but startup must not be reported verified.
+    return None if activated and health and health[-1] is False else activated

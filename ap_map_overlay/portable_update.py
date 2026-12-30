@@ -80,16 +80,24 @@ def stage_verified_zip(zip_path,portable_root,*,tag,digest,commit,exe_name):
         filekeys={rel.as_posix().casefold() for _,rel in files}
         if any(parent.as_posix().casefold() in filekeys for _,rel in files for parent in rel.parents if parent.as_posix()!='.'):raise UpdateError('file parent collision')
         stage=Path(tempfile.mkdtemp(prefix='.stage-',dir=versions))
-        for entry,rel in files:
-            dest=stage.joinpath(*rel.parts);dest.parent.mkdir(parents=True,exist_ok=True);count=0
-            with z.open(entry) as inp,dest.open('xb') as out:
-                for data in iter(lambda:inp.read(1024*1024),b''):
-                    count+=len(data)
-                    if count>entry.file_size:raise UpdateError('unexpected expanded size')
-                    out.write(data)
-            if count!=entry.file_size:raise UpdateError('short extraction')
-        _verify_manifest(stage,tag,exe_name,commit)
-        # Recheck original archive identity after extraction to close ordinary replacement races.
-        if _digest(archive)[1]!=digest or target.exists():raise UpdateError('archive or target changed')
-        os.rename(stage,target)
-        return target
+        stage_marker=None
+        from .portable_cleanup import mark_stage,clear_stage_marker
+        try:
+            stage_marker=mark_stage(root,stage)
+            for entry,rel in files:
+                dest=stage.joinpath(*rel.parts);dest.parent.mkdir(parents=True,exist_ok=True);count=0
+                with z.open(entry) as inp,dest.open('xb') as out:
+                    for data in iter(lambda:inp.read(1024*1024),b''):
+                        count+=len(data)
+                        if count>entry.file_size:raise UpdateError('unexpected expanded size')
+                        out.write(data)
+                if count!=entry.file_size:raise UpdateError('short extraction')
+            _verify_manifest(stage,tag,exe_name,commit)
+            # Recheck original archive identity after extraction to close ordinary replacement races.
+            if _digest(archive)[1]!=digest or target.exists():raise UpdateError('archive or target changed')
+            os.rename(stage,target)
+            stage=None
+            return target
+        finally:
+            if stage is not None:shutil.rmtree(stage,ignore_errors=True)
+            clear_stage_marker(stage_marker,stage)

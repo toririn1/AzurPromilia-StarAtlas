@@ -437,7 +437,7 @@ def play_kibo_chime():
         pass  # The user may have disabled system sounds or another sound is playing.
 
 
-def register_hotkeys(app, overlay, hub=None, *, resume_notice=False):
+def register_hotkeys(app, overlay, hub=None, *, resume_notice=False,resume_failed=False):
     from PyQt6.QtCore import QAbstractNativeEventFilter, QTimer, Qt
     import win32con
     log = logging.getLogger("ap_map_overlay.hotkeys")
@@ -516,7 +516,9 @@ def register_hotkeys(app, overlay, hub=None, *, resume_notice=False):
             lambda: hub.db.auto_check_update and hub.update_preferences.notify,
             hub.db.hotkey_bindings,
             overlay.set_update_hud,
-            completion_until=__import__("time").monotonic()+5 if resume_notice else 0,
+            completion_until=__import__("time").monotonic()+5 if resume_notice or resume_failed else 0,
+            resume_failed=resume_failed,
+            preferred=lambda:hub.update_preferences.shortcut,
         )
         def service_floating():
             floating_poll.poll()
@@ -548,6 +550,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     import re
     updated_resume=bool(re.fullmatch(r"[0-9a-f]{32}",os.environ.get("AP_UPDATE_HEALTH_TOKEN","")))
+    resume_failed=os.environ.pop("AP_UPDATE_RESUME_FAILED","")=="1"
     quiet_resume=(os.environ.pop("AP_UPDATE_RESUME_QUIET","")=="1" or updated_resume)
     resume_map_flag=os.environ.pop("AP_UPDATE_RESUME_MAP","")=="1"
     resume_map=quiet_resume and resume_map_flag
@@ -774,7 +777,7 @@ def main(argv=None):
                                 gpu_active=lambda: True, gpu_adapter=lambda: overlay.gpu_adapter_name,
                                 gpu_vram_mb=lambda: overlay.gpu_vram_mb, gpu_present_ms=lambda: overlay.gpu_present_ms,
                                 gpu_fps=lambda: overlay.gpu_fps_ema, wgc_info=lambda: overlay.wgc_info)
-                    hotkey_filter = register_hotkeys(qt, overlay, hub, resume_notice=updated_resume)
+                    hotkey_filter = register_hotkeys(qt, overlay, hub, resume_notice=updated_resume,resume_failed=resume_failed)
                     if hub:
                         hub.gpu_info = lambda: {"fps": overlay.gpu_fps_ema}
                         hub.hotkeys = hotkey_filter
@@ -806,6 +809,9 @@ def main(argv=None):
                         ).start()
                     from ap_map_overlay.portable_update_controller import mark_startup_ready
                     QTimer.singleShot(0, mark_startup_ready)
+                    if portable_root is not None:
+                        from ap_map_overlay.portable_cleanup import clean_after_startup
+                        QTimer.singleShot(1500,lambda:threading.Thread(target=clean_after_startup,name="staratlas-update-cleanup",daemon=True).start())
                     return qt.exec()
                 if args.open_browser:
                     webbrowser.open(f"http://127.0.0.1:{args.port}/")
@@ -833,7 +839,9 @@ if __name__ == "__main__":
     from ap_map_overlay import portable_update_controller
     if portable_update_controller.pending_restart():
         try:
-            portable_update_controller.finish_after_exit(exit_code)
+            update_result=portable_update_controller.finish_after_exit(exit_code)
+            if update_result is False:logging.getLogger("ap_map_overlay.update").warning("Update failed; prior verified overlay relaunched")
+            elif update_result is None:logging.getLogger("ap_map_overlay.update").warning("Update startup not confirmed; no competing relaunch")
         except (OSError, ValueError):
             # The app is already closed; prior progress and verified old version remain.
             if os.name == "nt":

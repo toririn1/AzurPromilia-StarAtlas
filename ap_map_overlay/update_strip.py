@@ -5,6 +5,7 @@ from .portable_delta import RecoveryRequired
 
 from dataclasses import dataclass
 import unicodedata
+import errno
 from threading import Thread, Lock
 
 from . import app_meta as meta
@@ -26,6 +27,7 @@ class UpdateView:
     version: str = ""
     notes: str = ""
     percent: int | None = None
+    reason: str = ""
 
 
 _BUSY = {"downloading", "verifying", "installing", "restarting", "requesting"}
@@ -193,7 +195,7 @@ class UpdateStrip(QFrame):
 
     def _request(self):
         v = self._view
-        if v is not None and v.phase == "check_failed":
+        if v is not None and v.phase in {"check_failed","failed","base_required"}:
             self.check()
             return
         if (not self._allowed or self._uncertain or self.controller is None or
@@ -219,7 +221,7 @@ class UpdateStrip(QFrame):
                 text = "요청 상태를 확인하지 못했어요. 진행 중일 수 있으니 다시 요청하지 마세요."
             elif phase not in {"idle", "current", "checking"} or self._manual_check:
                 kind = "worker"
-                title = _CAPTIONS[phase]
+                title = "저장 공간 부족" if phase=="failed" and v.reason=="disk_space" else _CAPTIONS[phase]
                 version = _plain(v.version, 48) if v else ""
                 percent = v.percent if v else None
                 if phase == "downloading" and type(percent) is int and 0 <= percent <= 100:
@@ -227,13 +229,13 @@ class UpdateStrip(QFrame):
                 actionable = bool(self._allowed and phase in {"available", "retryable"}
                                   and isinstance(v.offer_id, str) and 0 < len(v.offer_id) <= 128
                                   and self._request_revision != v.revision)
-                if self._allowed and phase == "check_failed":
+                if self._allowed and phase in {"check_failed","failed","base_required"}:
                     actionable = True
                 text = {
                     "available": "업데이트를 누르면 준비가 끝난 뒤 다시 실행합니다." if actionable else "자동 설치를 준비하지 못했어요.",
                     "retryable": "설치 준비가 끝났어요. 다시 시도하면 재시작합니다.",
                     "blocked": "지금 업데이트할 수 없어요. 업데이트를 지원하는 설치인지 확인하세요.",
-                    "failed": "업데이트를 마치지 못했어요. 현재 상태를 먼저 확인하세요.",
+                    "failed": "저장 공간이 부족해요. 공간을 확보하고 다시 확인하세요." if v.reason=="disk_space" else "업데이트를 마치지 못했어요. 기존 기록은 유지됩니다. 다시 확인해 주세요.",
                     "check_failed": "새 버전을 확인하지 못했어요. 다시 확인할 수 있어요.",
                     "base_required": "현재 설치 파일이 없거나 달라졌어요. 기존 기록은 그대로예요. 지원되는 설치판으로 복구한 뒤 다시 확인하세요.",
                     "unknown": "진행 상태를 확인할 수 없어요. 중복 요청하지 마세요.",
@@ -259,9 +261,9 @@ class UpdateStrip(QFrame):
         self.title.setToolTip(" · ".join(filter(None, (title, version))))
         self.title.setAccessibleName(self.title.toolTip())
         self.notes.setText("\n".join(filter(None, (version, text))) or title)
-        self.action.setText("다시 확인" if phase == "check_failed" else "다시 시도" if phase == "retryable" else "업데이트·재시작")
+        self.action.setText("다시 확인" if phase in {"check_failed","failed","base_required"} else "다시 시도" if phase == "retryable" else "업데이트·재시작")
         self.action.setAccessibleName(self.action.text())
-        self.action.setToolTip("새 버전을 다시 확인합니다." if phase == "check_failed" else "검증된 업데이트를 준비하고 정상 종료 후 다시 실행하도록 요청합니다.")
+        self.action.setToolTip("새 버전을 다시 확인합니다." if phase in {"check_failed","failed","base_required"} else "검증된 업데이트를 준비하고 정상 종료 후 다시 실행하도록 요청합니다.")
         self.action.setEnabled(actionable)
         self.action.setVisible(actionable)
         self.details.setVisible(bool(kind))
@@ -312,7 +314,7 @@ class PortableUpdateAdapter(QObject):
         self._offer = None
         self._pending = None
         self._automatic = False
-        self._auto_attempted = None
+        self._auto_attempted = getattr(getattr(hub,"update_preferences",None),"last_automatic_offer",None)
         self._auto_deferred = False
         self._prepared.connect(self._finish, Qt.ConnectionType.QueuedConnection)
 
@@ -320,13 +322,13 @@ class PortableUpdateAdapter(QObject):
         with self._lock:
             return self._view
 
-    def _publish(self, phase, *, release=None, percent=None):
+    def _publish(self, phase, *, release=None, percent=None, reason=""):
         with self._lock:
             old = self._view
             self._view = UpdateView(old.revision + 1, phase,
                 release.tag + ":" + release.archive_sha256[:32] if release else "",
                 meta.release_display_version(release.tag) if release else "",
-                "\n".join(release.notes) if release else "", percent)
+                "\n".join(release.notes) if release else "", percent, reason)
         self.changed.emit()
 
     def request_check(self):
@@ -361,7 +363,8 @@ class PortableUpdateAdapter(QObject):
         view=self.snapshot()
         if view.phase not in ("available","retryable"):return
         if not self.hub.can_auto_install_update():return
-        if view.phase=="available" and view.offer_id and view.offer_id!=self._auto_attempted:
+        attempted=getattr(getattr(self.hub,"update_preferences",None),"last_automatic_offer",self._auto_attempted)
+        if view.phase=="available" and view.offer_id and view.offer_id!=attempted:
             self.request_update(view.offer_id,automatic=True)
         elif view.phase=="retryable" and self._auto_deferred and self._pending is not None:
             self.request_update(view.offer_id,automatic=True)
@@ -370,14 +373,18 @@ class PortableUpdateAdapter(QObject):
         if automatic and not self.hub.can_auto_install_update():return
         view = self.snapshot()
         offer = self._offer
-        if (not self.channel_enabled or not self.hub.db.auto_check_update or
-                view.phase not in {"available", "retryable"} or
-                offer is None or offer_id != view.offer_id):
+        # A simultaneous HUD/home click can arrive after the first one.
+        # Ignore duplicates and stale offer ids; never replace a busy view.
+        if view.phase not in {"available","retryable"} or offer is None or offer_id!=view.offer_id:return
+        if not self.channel_enabled or not self.hub.db.auto_check_update:
             self._publish("blocked")
             return
         self._automatic=automatic
         self._auto_deferred=False
-        if automatic:self._auto_attempted=offer_id
+        if automatic:
+            remember=getattr(self.hub,"remember_update_attempt",None)
+            if remember is not None and not remember(offer_id):return
+            self._auto_attempted=offer_id
         if self._pending is not None:
             self._publish("installing", release=offer)
             self._finish(self._pending)
@@ -396,13 +403,15 @@ class PortableUpdateAdapter(QObject):
                     self._publish("verifying" if percent == 100 else "downloading",
                                   release=offer, percent=percent)
         try:
-            pending = self.backend.prepare_update(offer, progress=progress)
+            from .portable_cleanup import background_io
+            with background_io():pending = self.backend.prepare_update(offer, progress=progress)
         except RecoveryRequired:
             self._publish("base_required", release=offer)
             return
-        except Exception:
-            # Preparation failure is not automatically assumed safe to retry.
-            self._publish("failed", release=offer)
+        except Exception as error:
+            # Expose only a bounded, localized category, not raw paths or URLs.
+            no_space=(isinstance(error,OSError) and (error.errno==errno.ENOSPC or getattr(error,"winerror",None)==112)) or str(error)=="not enough free space"
+            self._publish("failed", release=offer,reason="disk_space" if no_space else "prepare_failed")
             return
         self._publish("installing", release=offer)
         self._prepared.emit(pending)

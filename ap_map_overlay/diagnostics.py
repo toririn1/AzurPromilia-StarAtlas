@@ -16,6 +16,7 @@ import platform
 import queue
 import re
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,11 @@ import zipfile
 from . import app_meta
 
 RUNTIME = "xingtu_runtime.log"
+RUNTIME_BYTES=2*1024*1024
+NATIVE_BYTES=1024*1024
+CRASH_BYTES=256*1024
+CRASH_KEEP=5
+MAX_RECORD_BYTES=1536*1024
 OPTIONS = ("overlay_enabled", "overlay_bigmap_enabled", "overlay_minimap_gps_enabled",
            "show_routes", "hide_done", "auto_verify_kibo_puzzle", "auto_verify_chest_wumi",
            "auto_verify_astraxiom", "debug_verbose_log", "debug_attach_crops")
@@ -56,9 +62,16 @@ def redact(text):
     return text
 
 
+def _bounded_text(text,limit):
+    if len(text)<=limit//4:return text
+    raw=text.encode("utf-8",errors="replace")
+    if len(raw)<=limit:return text
+    return raw[:limit-40].decode("utf-8",errors="ignore")+"\n[log record truncated]"
+
+
 class PrivateFormatter(logging.Formatter):
     def format(self, record):
-        return redact(super().format(record))
+        return _bounded_text(redact(super().format(record)),MAX_RECORD_BYTES)
 
 
 _NATIVE_GETWINVER = getattr(sys, "getwindowsversion", None)
@@ -195,11 +208,61 @@ def _dated_path(directory, stem, suffix):
     return path
 
 
+def _regular_log(path):
+    try:
+        st=path.lstat()
+        return stat.S_ISREG(st.st_mode) and not path.is_symlink() and not path.is_junction()
+    except OSError:return False
+
+
+def _read_log_tail(path,limit):
+    if not _regular_log(path):return b""
+    with path.open("rb") as f:
+        f.seek(max(0,path.stat().st_size-limit));return f.read(limit)
+
+
+def _trim_native_history(directory):
+    # run_overlay checks the previous crash/offset before Diagnostics is created.
+    # Only rotate while the faulthandler file is not open; preserve latest crash.
+    path=directory/"fatal_native.log";temp=None
+    try:
+        if not _regular_log(path) or path.stat().st_size<=NATIVE_BYTES:return
+        data=_read_log_tail(path,NATIVE_BYTES)
+        with tempfile.NamedTemporaryFile("wb",dir=directory,prefix=".native-history-",delete=False) as f:
+            temp=Path(f.name);f.write(data);f.flush()
+        os.replace(temp,path);temp=None
+    except OSError:pass
+    finally:
+        if temp is not None:
+            try:temp.unlink(missing_ok=True)
+            except OSError:pass
+
+
+def _crash_history(directory):
+    paths=[]
+    for path in directory.glob("crash_*.log"):
+        try:
+            if re.fullmatch(r"crash_\d{8}_\d{6}(?:_\d+)?\.log",path.name) and _regular_log(path):
+                paths.append((path.stat().st_mtime_ns,path.name,path))
+        except OSError:continue
+    return [p for _,_,p in sorted(paths,reverse=True)]
+
+
+def _trim_crash_history(directory):
+    # Only automatically produced crash logs in the dedicated log directory.
+    # User-exported support bundles and other files are never deleted.
+    for path in _crash_history(directory)[CRASH_KEEP:]:
+        try:
+            if _regular_log(path):path.unlink()
+        except OSError:pass
+
+
 class Diagnostics:
     def __init__(self, directory, debug, gui):
         self.directory = log_directory(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
-        self.file = RotatingFileHandler(self.directory / RUNTIME, maxBytes=2*1024*1024,
+        _trim_native_history(self.directory);_trim_crash_history(self.directory)
+        self.file = RotatingFileHandler(self.directory / RUNTIME, maxBytes=RUNTIME_BYTES,
                                         backupCount=3, encoding="utf-8")
         self.file.setFormatter(PrivateFormatter(
             "%(asctime)s.%(msecs)03d [%(threadName)s] %(levelname)s %(name)s %(message)s",
@@ -504,10 +567,15 @@ class Diagnostics:
     def record_crash(self, typ, value, tb):
         report = redact(json.dumps(self.summary(), ensure_ascii=False) + "\n" +
                         "".join(traceback.format_exception(typ, value, tb)))
+        raw=report.encode("utf-8",errors="replace")
+        if len(raw)>CRASH_BYTES:
+            # Keep summary and traceback tail, not an unbounded exception payload.
+            raw=raw[:4096]+b"\n[older exception text omitted]\n"+raw[-(CRASH_BYTES-4160):]
         with self.crash_lock:
             path = _dated_path(self.directory, "crash_", ".log")
-            path.write_text(report, encoding="utf-8")
-        log.critical("未捕获 Python 异常 %s\n%s", path.name, report)
+            path.write_bytes(raw)
+            _trim_crash_history(self.directory)
+        log.critical("未捕获 Python 异常 %s (%d bytes)", path.name,len(raw))
         self.pending.join()
         if self.gui:
             ctypes.windll.user32.MessageBoxW(None, "오류가 발생했습니다. logs 폴더에 진단 로그를 저장했어요. 필요할 때 직접 공유해 주세요.",
@@ -576,19 +644,15 @@ class Diagnostics:
                 for name in [RUNTIME, *(f"{RUNTIME}.{n}" for n in range(1, 4))]:
                     path = self.directory / name
                     if path.is_file() and not path.is_symlink():
-                        files[name] = path.read_bytes()
+                        files[name] = _read_log_tail(path,RUNTIME_BYTES)
             finally:
                 self.file.release()
             with self.crash_lock:
-                crashes = sorted((p for p in self.directory.glob("crash_*.log")
-                                  if re.fullmatch(r"crash_\d{8}_\d{6}(?:_\d+)?\.log", p.name)
-                                  and p.is_file() and not p.is_symlink()),
-                                 key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)[:5]
-                for path in crashes:
-                    files[path.name] = path.read_bytes()
+                for path in _crash_history(self.directory)[:CRASH_KEEP]:
+                    files[path.name] = _read_log_tail(path,CRASH_BYTES)
             native_path = self.directory / "fatal_native.log"
             if native_path.is_file() and native_path.stat().st_size and not native_path.is_symlink():
-                files[native_path.name] = native_path.read_bytes()
+                files[native_path.name] = _read_log_tail(native_path,NATIVE_BYTES)
             with tempfile.NamedTemporaryFile(dir=self.directory, suffix=".tmp", delete=False) as f:
                 tmp = Path(f.name)
             try:

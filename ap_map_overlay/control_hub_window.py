@@ -3094,6 +3094,18 @@ class ControlHubWindow(QWidget):
             row.addWidget(widget)
             col.addWidget(row_w)
 
+        update_key_row=box(horizontal=True,spacing=8)
+        update_key_row.addWidget(label("업데이트 단축키","row_name"))
+        update_key_row.addStretch()
+        self.update_shortcut=QComboBox()
+        from .update_hud import UPDATE_SHORTCUTS
+        self.update_shortcut.addItems(UPDATE_SHORTCUTS)
+        self.update_shortcut.setCurrentText(self.update_preferences.shortcut)
+        self.update_shortcut.setAccessibleName("업데이트 단축키")
+        self.update_shortcut.setToolTip("새 업데이트가 있을 때만 작동합니다. 다른 오버레이 단축키와 겹치면 다른 키를 표시합니다.")
+        self.update_shortcut.currentTextChanged.connect(lambda key:self.set_update_preference("shortcut",key))
+        update_key_row.addWidget(self.update_shortcut)
+        col.addLayout(update_key_row)
         col.addSpacing(4)
         col.addWidget(label("고정 조작키", "section"))
         kgrid = QGridLayout()
@@ -3390,14 +3402,14 @@ class ControlHubWindow(QWidget):
             col.addWidget(online_btn)
 
         col.addSpacing(2)
-        update_check = DiagnosticCheck("시작 시 업데이트 확인")
+        update_check = DiagnosticCheck("새 업데이트 자동 확인")
         update_check.setProperty("diagnostic", True)
         update_check.setObjectName("auto_check_update")
         update_check.setCursor(Qt.CursorShape.PointingHandCursor)
         update_check.clicked.connect(partial(self.set_option, "auto_check_update"))
         self.switches["auto_check_update"] = update_check
         update_check.setToolTip(
-            "현재 확인된 배포 채널은 없습니다. 향후 안전하게 설정된 채널에서만 버전 번호를 보내 확인하며, 설치 식별 번호는 전송하지 않습니다. 체크를 해제하면 자동 확인을 끕니다."
+            "앱을 시작할 때와 실행 중 5분마다 공개 배포 정보만 확인합니다. 체크를 해제하면 자동 확인과 업데이트 알림을 끕니다."
         )
         col.addWidget(update_check)
         col.addStretch()
@@ -4116,12 +4128,28 @@ class ControlHubWindow(QWidget):
 
     def set_update_preference(self,key,value):
         from dataclasses import replace
-        from .update_hud import save_preferences
-        if key not in ("automatic","notify"):return
-        pref=replace(self.update_preferences,**{key:bool(value)})
+        from .update_hud import save_preferences,UPDATE_SHORTCUTS
+        if key=="shortcut":
+            if value not in UPDATE_SHORTCUTS:return
+        elif key in ("automatic","notify"):value=bool(value)
+        else:return
+        pref=replace(self.update_preferences,**{key:value})
+        if key=="automatic" and value and not self.update_preferences.automatic:pref=replace(pref,last_automatic_offer="")
         if save_preferences(self.update_preferences_path,pref):self.update_preferences=pref
         if self._compact_home is not None:self._compact_home.sync_update_preferences()
+        shortcut=getattr(self,"update_shortcut",None)
+        if shortcut is not None:
+            with QSignalBlocker(shortcut):shortcut.setCurrentText(self.update_preferences.shortcut)
         if key=="automatic" and self.update_preferences.automatic:self._maybe_auto_update()
+
+    def remember_update_attempt(self,offer_id):
+        from dataclasses import replace
+        from .update_hud import save_preferences
+        if not isinstance(offer_id,str) or not 0<len(offer_id)<=128:return False
+        pref=replace(self.update_preferences,last_automatic_offer=offer_id)
+        if not save_preferences(self.update_preferences_path,pref):return False
+        self.update_preferences=pref
+        return True
 
     def _maybe_auto_update(self):
         controller=self.update_strip.controller

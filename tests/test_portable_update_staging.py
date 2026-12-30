@@ -15,7 +15,9 @@ class Stage(unittest.TestCase):
             for k,v in extras:z.writestr(k,v)
         return p,H(p.read_bytes())
     def stage(self,p,d):return stage_verified_zip(p,self.root,tag=self.tag,digest=d,commit=self.commit,exe_name='StarAtlas.exe')
-    def assert_old(self):self.assertEqual((self.root/'state'/'user_progress.json').read_bytes(),b'prior-progress');self.assertEqual((self.old/'StarAtlas.exe').read_bytes(),b'old-not-a-real-exe')
+    def assert_old(self):
+        self.assertFalse(list((self.root/"staratlas-versions").glob(".stage-*")))
+        self.assertEqual((self.root/'state'/'user_progress.json').read_bytes(),b'prior-progress');self.assertEqual((self.old/'StarAtlas.exe').read_bytes(),b'old-not-a-real-exe')
     def test_success_keeps_state_and_old(self):
         p,d=self.archive(); target=self.stage(p,d);self.assertEqual(target.name,self.tag);self.assertEqual((target/'StarAtlas.exe').read_bytes(),b'new-not-a-real-exe');self.assert_old();self.assertRaises(UpdateError,self.stage,p,d)
     def test_bad_digest_and_invalid_zip_path(self):

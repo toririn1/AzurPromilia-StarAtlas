@@ -1340,8 +1340,13 @@ class VisionEngine:
                 if frame.mode != "overworld" or not frame.player_known:
                     return "待定位"
                 return "已定位" if frame.minimap_confidence > 0 else "短时续航"
-            if gps_status(old) != gps_status(snap):
-                log.info("GPS %s", gps_status(snap))
+            status=gps_status(snap)
+            if gps_status(old)!=status:
+                # Recognition flicker must not flood the log/queue every frame.
+                now=time.monotonic();recent=getattr(self,"_gps_log_recent",None)
+                if recent is None:recent=self._gps_log_recent={}
+                if now>=recent.get(status,0):
+                    recent[status]=now+2.0;log.info("GPS %s",status)
         if map_image is not None and (session.verbose or session.attach_crops):
             try:
                 session.sample(snap, map_image, minimap_source, client_rect=rect)

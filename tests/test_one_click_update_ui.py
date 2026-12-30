@@ -82,6 +82,10 @@ class UpdateUI(unittest.TestCase):
     self.h._compact_home.game_update_notice.setChecked(False)
     self.assertEqual(load_preferences(self.h.update_preferences_path),UpdatePreferences(True,False))
     self.assertEqual(self.h.update_preferences,UpdatePreferences(True,False))
+    self.h.update_shortcut.setCurrentText("F12")
+    self.assertEqual(load_preferences(self.h.update_preferences_path),UpdatePreferences(True,False,"F12"))
+    self.h.update_preferences_path.write_text('{"automatic":true,"notify":false}',encoding="utf-8")
+    self.assertEqual(load_preferences(self.h.update_preferences_path),UpdatePreferences(True,False,"F10"))
     self.unchanged()
  def test_auto_waits_for_safe_state_and_no_retry_loop(self):
     self.bind();self.wait("available")
@@ -104,6 +108,15 @@ class UpdateUI(unittest.TestCase):
         self.adapter.request_auto_update();self.wait("failed")
         for _ in range(3):self.adapter.request_auto_update()
         self.backend.prepare_update.assert_called_once();self.backend.arm_restart.assert_not_called()
+        from ap_map_overlay.update_hud import load_preferences
+        self.h.update_preferences=load_preferences(self.h.update_preferences_path)
+        self.assertTrue(self.h.update_preferences.last_automatic_offer)
+        other=u.PortableUpdateAdapter(self.h,self.backend,channel_enabled=True)
+        other.request_check();deadline=time.monotonic()+2
+        while other.snapshot().phase=="checking" and time.monotonic()<deadline:QTest.qWait(5)
+        self.assertEqual(other.snapshot().phase,"available")
+        with patch.object(self.h,"can_auto_install_update",return_value=True):other.request_auto_update()
+        self.backend.prepare_update.assert_called_once()
  def test_auto_install_guard_active_route(self):
     from ap_map_overlay.update_hud import UpdatePreferences
     self.h.update_preferences=UpdatePreferences(True,True)
@@ -168,6 +181,10 @@ class UpdateUI(unittest.TestCase):
         self.wait("downloading");self.assertIn("40%",self.s.title.text())
         self.assertTrue(self.s.action.isHidden())
         self.s._request();self.assertEqual(self.backend.prepare_update.call_count,1)
+        self.adapter.request_update(self.adapter.snapshot().offer_id)
+        self.adapter.request_update("stale offer")
+        self.assertEqual(self.adapter.snapshot().phase,"downloading")
+        self.adapter.request_check();self.assertEqual(self.backend.check_available.call_count,1)
         self.shot("progress")
         gate.set();self.wait("retryable")
         self.backend.arm_restart.assert_called_once_with(self.pending)
@@ -190,13 +207,24 @@ class UpdateUI(unittest.TestCase):
     self.click(self.s.action);self.wait("available")
     self.backend.prepare_update.side_effect=ValueError("fixture verification")
     self.click(self.s.action);self.wait("failed")
-    self.assertTrue(self.s.action.isHidden())
+    self.assertTrue(self.s.action.isVisible());self.assertEqual(self.s.action.text(),"다시 확인")
     self.backend.arm_restart.assert_not_called();self.backend.cancel_restart.assert_not_called()
     self.click(self.s.details);self.shot("error")
     self.backend.installed_root.return_value=None
     self.h.check_update();self.wait("blocked")
     self.assertEqual(self.backend.check_available.call_count,2)
     self.assertTrue(self.s.action.isHidden())
+    self.unchanged()
+ def test_disk_space_failure_has_direct_recheck(self):
+    self.bind();self.wait("available")
+    self.backend.prepare_update.side_effect=ValueError("not enough free space")
+    self.click(self.s.action);self.wait("failed")
+    self.assertEqual(self.adapter.snapshot().reason,"disk_space")
+    self.assertIn("저장 공간 부족",self.s.title.text())
+    self.assertTrue(self.s.action.isVisible())
+    self.backend.prepare_update.side_effect=None
+    self.click(self.s.action);self.wait("available")
+    self.backend.arm_restart.assert_not_called()
     self.unchanged()
  def test_optout_and_unknown(self):
     self.bind();self.wait("available")

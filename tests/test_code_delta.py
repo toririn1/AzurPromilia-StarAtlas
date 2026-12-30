@@ -133,7 +133,7 @@ class Delta(unittest.TestCase):
             p=ctl.prepare_update(self.release,root=self.install,downloader=lambda *a,**k:self.archive)
             ctl.arm_restart(p);(self.dest/"_internal/runtime.dll").write_bytes(b"bad")
             with patch.object(ctl,"_launch_and_check") as launch:
-                self.assertRaises(a.ActivationError,ctl.finish_after_exit,0);launch.assert_not_called()
+                self.assertFalse(ctl.finish_after_exit(0));launch.assert_called_once();self.assertEqual(launch.call_args.args[0],self.old_dir/"StarAtlas.exe");self.assertFalse(launch.call_args.kwargs["monitor"])
         self.assertEqual(a.read_pointer(self.install),a.Pointer(self.old));self.unchanged()
     def test_bootstrap_old_client_and_fresh_reject(self):
         path=self.output/"StarAtlas-update.json";h=H(path.read_bytes())

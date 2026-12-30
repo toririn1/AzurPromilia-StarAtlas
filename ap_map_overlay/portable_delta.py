@@ -174,7 +174,8 @@ def stage_delta(archive,root,release):
     if target_dir.exists() or target_dir.is_symlink() or target_dir.is_junction():raise u.UpdateError("existing target")
     archive=Path(archive);_chain(archive.absolute().parent);_safe(archive)
     if u._digest(archive)!=(release.archive_size,release.archive_sha256):raise u.UpdateError("archive digest mismatch")
-    stage=None
+    stage=None;stage_marker=None
+    from .portable_cleanup import mark_stage,clear_stage_marker
     try:
         with zipfile.ZipFile(archive) as z:
             entries=z.infolist();index={};total=0
@@ -196,6 +197,7 @@ def stage_delta(archive,root,release):
                 raise u.UpdateError("unexpected delta payload")
             if shutil.disk_usage(versions).free<sum(n for n,_ in records.values())+u.MAX_MANIFEST*2:raise u.UpdateError("not enough free space")
             stage=Path(tempfile.mkdtemp(prefix=".delta-stage-",dir=versions))
+            stage_marker=mark_stage(root,stage)
             for name,(size,h) in records.items():
                 dest=stage/name
                 if name in payload:
@@ -213,3 +215,4 @@ def stage_delta(archive,root,release):
         return target_dir
     finally:
         if stage is not None:shutil.rmtree(stage,ignore_errors=True)
+        clear_stage_marker(stage_marker,stage)
