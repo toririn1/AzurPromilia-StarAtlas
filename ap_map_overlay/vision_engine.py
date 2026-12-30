@@ -1116,8 +1116,11 @@ class VisionEngine:
         self._thread = threading.Thread(target=self._loop, name="DesktopVisionLoop", daemon=True)
         self._thread.start()
 
-    def stop(self) -> None:
+    def stop(self, *, wait=False) -> bool:
         self._running = False
+        thread=self._thread
+        if wait and thread is not None and thread is not threading.current_thread():thread.join(5.)
+        return thread is None or not thread.is_alive()
 
     def _configure_compass(self, snap: VisionSnapshot) -> bool:
         return self._compass.configure(snap, self.db.overlay_enabled and self.db.star_compass_enabled,

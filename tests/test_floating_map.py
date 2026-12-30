@@ -230,6 +230,33 @@ class FloatingMapTests(unittest.TestCase):
             d._close_drawer_page();self.app.processEvents()
             self.assertEqual(d.geometry(),before);self.assertFalse(d.float_filter_btn.isChecked())
 
+    def test_detail_size_cluster_and_hint_persist_without_progress(self):
+        from PyQt6.QtCore import QRect
+        d=self.dialog;d.show_floating();self.app.processEvents()
+        before=(self.gps.get_snapshot(),self.db.state_version)
+        d.resize(440,380);self.app.processEvents()
+        compact=d.geometry()
+        d._set_float_compact(False);self.app.processEvents()
+        self.assertGreater(d.width(),compact.width())
+        self.assertGreater(d.height(),compact.height())
+        d.resize(min(850,d.screen().availableGeometry().width()),620);d.move(40,40);self.app.processEvents()
+        detail=d.geometry()
+        with patch.object(d,"_drawer_available_geometry",return_value=QRect(0,0,1920,1080)):
+            d.float_settings_btn.setChecked(True);self.app.processEvents()
+            self.assertTrue(d.float_drawer.isVisible())
+            d.float_hint_buttons["brief"].click()
+            d.float_hint_seconds.setValue(7)
+            self.assertEqual(self.db.nearby_hint_seconds,7)
+            d._close_drawer_page();self.app.processEvents()
+            self.assertEqual(d.geometry(),detail)
+        d.float_cluster_btn.click();self.assertFalse(d.canvas.cluster_icons)
+        self.assertFalse(load_preferences().cluster_icons)
+        d._set_float_compact(True);self.app.processEvents()
+        self.assertEqual(d.geometry().size(),compact.size())
+        d._set_float_compact(False);self.app.processEvents()
+        self.assertEqual(d.geometry().size(),detail.size())
+        self.assertEqual((self.gps.get_snapshot(),self.db.state_version),before)
+
     def test_selected_point_stays_in_compact_map(self):
         d=self.dialog;d.show_floating();self.app.processEvents()
         self.snap.capture_mono=perf_counter();d.refresh_existing(self.snap,self.state())

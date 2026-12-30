@@ -36,6 +36,24 @@ def save_hint_mode(path,mode):
         if tmp is not None and tmp.exists():tmp.unlink()
 
 
+def load_hint_seconds(path,default=3):
+    try:
+        with Path(path).open("rb") as f:raw=f.read(16)
+        value=int(raw)
+        if 1<=value<=30:return value
+    except (OSError,ValueError,TypeError):pass
+    return default
+
+def save_hint_seconds(path,value):
+    if type(value) is not int or not 1<=value<=30:raise ValueError("invalid nearby display seconds")
+    path=Path(path);tmp=None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent,prefix=".nearby-seconds-",delete=False,mode="w",encoding="ascii") as f:
+            tmp=Path(f.name);f.write(str(value));f.flush();os.fsync(f.fileno())
+        os.replace(tmp,path);tmp=None
+    finally:
+        if tmp is not None and tmp.exists():tmp.unlink()
+
 @dataclass(frozen=True, slots=True)
 class NearbyHint:
     text: str
@@ -138,6 +156,8 @@ class NearbyHintLatch:
 
     def sample(self, snap, db, now, *, blocked=False, route_context=None, presentation_mode=None, enabled_override=None):
         mode=presentation_mode or getattr(db,"nearby_hint_mode","brief")
+        hold=getattr(db,"nearby_hint_seconds",self.HOLD_S)
+        if not _finite(hold) or not 1<=hold<=30:hold=self.HOLD_S
         if self.mode is not None and self.mode!=mode:self.reset()
         self.mode=mode
         if mode=="persistent":return self._persistent(snap,db,now,blocked=blocked,route_context=route_context,enabled_override=enabled_override)
@@ -185,7 +205,7 @@ class NearbyHintLatch:
             cat_enabled = (db.auto_verify_astraxiom if category == "astraxiom" else
                            db.auto_verify_chest_wumi if category in ("chest", "wumi") else db.auto_verify_kibo_puzzle)
             if (db.is_done(self.current.poi_id) or not cat_enabled
-                    or now-self.started >= self.HOLD_S+self.FADE_S):
+                    or now-self.started >= hold+self.FADE_S):
                 self.current = None
             elif self.current.map_octant is not None:
                 # Bearing belongs to the discovery snapshot. Hide it permanently
@@ -209,7 +229,7 @@ class NearbyHintLatch:
         if self.current is None:
             self.state = None
         else:
-            t = max(0., min(1., (self.HOLD_S+self.FADE_S-(now-self.started))/self.FADE_S))
+            t = max(0., min(1., (hold+self.FADE_S-(now-self.started))/self.FADE_S))
             # Quantize just the short fade to avoid repeated identical uploads.
             opacity = round(t*t*(3-2*t)*16)/16
             self.state = NearbyPresentation(self.current, opacity) if opacity > 0 else None

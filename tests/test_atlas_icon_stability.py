@@ -4,7 +4,7 @@ os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
 from PyQt6.QtCore import QPointF
 from PyQt6.QtGui import QImage
 from PyQt6.QtWidgets import QApplication
-from ap_map_overlay.native_map_dialog import AtlasCanvas,_ICON_LIMIT
+from ap_map_overlay.native_map_dialog import AtlasCanvas
 
 class Stability(unittest.TestCase):
     @classmethod
@@ -12,13 +12,13 @@ class Stability(unittest.TestCase):
     def test_world_anchored_representatives_and_bound(self):
         c=AtlasCanvas(None,lambda *a:None);self.addCleanup(c.close);c.resize(440,380);c.extent=4000;c.span=1200;c.center=QPointF(2000,2000)
         rows=[(f"{x}:{y}",x,y,"undone") for x in range(100,3900,40) for y in range(100,3900,40)]
-        c.set_markers(rows);c.set_icons({p:"/assets/icon/kibo.png" for p,*_ in rows},True)
-        r=c._rect();grid=c._stable_icon_grid(r);first={pid for pid,_,_ in c._visible_stable_icons(r)};self.assertTrue(first);self.assertLessEqual(len(first),_ICON_LIMIT)
+        c.set_markers(rows);c.set_icons({p:"/assets/icon/kibo.png" for p,*_ in rows},True,(p for p,*_ in rows))
+        r=c._rect();grid=c._stable_icon_grid(r);first={pid for pid,_,_ in c._visible_stable_icons(r)};self.assertTrue(first);self.assertLessEqual(len(first),400)
         for dx in range(1,121,3):
             c.center=QPointF(2000+dx,2000+dx/2)
             self.assertIs(c._stable_icon_grid(r),grid)
             visible={pid for pid,_,_ in c._visible_stable_icons(r)}
-            self.assertLessEqual(len(visible),_ICON_LIMIT)
+            self.assertLessEqual(len(visible),400)
             # Any previously represented point still within the visible world rect remains.
             for pid in first:
                 q,_=c.markers[pid]
@@ -27,7 +27,7 @@ class Stability(unittest.TestCase):
     def test_clusters_count_all_markers_and_split_on_zoom(self):
         c=AtlasCanvas(None,lambda *_:None);self.addCleanup(c.close);c.resize(440,380);c.extent=4000;c.span=1200;c.center=QPointF(2000,2000)
         c.set_markers([("a",2000,2000,"undone"),("b",2010,2010,"undone"),("c",2050,2050,"undone")])
-        c.set_icons({"a":"a","b":"b"},True)
+        c.set_icons({"a":"a","b":"a"},True,("a","b"))
         c._stable_icon_grid(c._rect())
         self.assertEqual(sum(c._icon_cluster_counts.values()),3)
         self.assertGreater(max(c._icon_cluster_counts.values()),1)
@@ -47,10 +47,18 @@ class Stability(unittest.TestCase):
             q=c._native(r.center()+QPointF(10,15))
             self.assertLess((c._screen(q)-(r.center()+QPointF(10,15))).manhattanLength(),.00001)
         c.set_fill_viewport(False);self.assertLess(c._rect().width(),c.width()-12)
-    def test_stable_rep_prefers_uncompleted_and_invalidates_on_filter(self):
+    def test_landmarks_never_merge_with_resources_and_toggle_all(self):
         c=AtlasCanvas(None,lambda *a:None);self.addCleanup(c.close);c.resize(440,380);c.extent=4000;c.span=1200;c.center=QPointF(2000,2000)
-        c.set_markers([("a",2000,2000,"done"),("b",2000,2000,"undone")]);c.set_icons({"a":"a","b":"b"},True)
-        self.assertEqual([x[0] for x in c._stable_icon_grid(c._rect())],["b"])
-        c.set_markers([("a",2000,2000,"done")]);self.assertEqual([x[0] for x in c._stable_icon_grid(c._rect())],["a"])
+        rows=[("plantA",2000,2000,"undone"),("plantB",2001,2001,"undone"),("otherPlant",2000,2000,"undone"),("vista",2000,2000,"undone"),("chest",2000,2000,"undone"),("donePlant",2000,2000,"done")]
+        c.set_markers(rows);c.set_icons({"plantA":"a","plantB":"a","otherPlant":"b","vista":"v","chest":"c","donePlant":"a"},True,("plantA","plantB","otherPlant","donePlant"))
+        grid=c._stable_icon_grid(c._rect());ids=[x[0] for x in grid]
+        self.assertEqual(len(ids),5)
+        self.assertEqual(sum(c._icon_cluster_counts.values()),6)
+        self.assertEqual(ids[-2:],["vista","chest"])
+        self.assertEqual(c._icon_cluster_counts["otherPlant"],1)
+        self.assertEqual(c._icon_cluster_counts["donePlant"],1)
+        c.set_cluster_icons(False)
+        self.assertEqual(len(c._stable_icon_grid(c._rect())),6)
+        self.assertEqual(set(c._icon_cluster_counts.values()),{1})
 
 if __name__=="__main__":unittest.main()

@@ -194,6 +194,16 @@ class NearbyHintTests(unittest.TestCase):
         self.assertIsNone(latch.sample(frame(16.7,a,10),self.db,16.7))
         self.assertIsNone(latch.sample(frame(25.,b,11),self.db,25.))
 
+    def test_brief_duration_uses_user_value(self):
+        latch=NearbyHintLatch();hint=self.derive()
+        self.db.nearby_hint_seconds=7
+        def sample(t,i):
+            return latch.sample(replace(self.snap,frame_id=i,capture_mono=t,nearby_hint=hint),self.db,t)
+        self.assertEqual(sample(10,1).hint,hint)
+        self.assertEqual(sample(13.4,2).opacity,1.)
+        self.assertEqual(sample(17.15,3).opacity,.5)
+        self.assertIsNone(sample(17.4,4))
+
     def test_latch_rearms_on_real_departure_and_clears_context(self):
         latch=NearbyHintLatch()
         hint=self.derive()

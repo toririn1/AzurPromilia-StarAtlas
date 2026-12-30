@@ -121,10 +121,13 @@ class UpdateUI(unittest.TestCase):
  def test_auto_install_guard_active_route(self):
     from ap_map_overlay.update_hud import UpdatePreferences
     self.h.update_preferences=UpdatePreferences(True,True)
-    with patch.object(self.gps,"get_snapshot",return_value=S(active=True)):
-        self.assertFalse(self.h.can_auto_install_update())
-    with patch.object(self.gps,"get_snapshot",return_value=S(active=False)):
-        self.assertTrue(self.h.can_auto_install_update())
+    self.assertTrue(self.gps.get_snapshot().active)
+    self.assertTrue(self.h.can_auto_install_update())
+    with patch.object(self.gps,"restart_ready",return_value=False):self.assertFalse(self.h.can_auto_install_update())
+    with patch.object(self.h,"quit_application",return_value=True) as quit:
+        self.bind();self.wait("restarting");quit.assert_called_once()
+    self.backend.arm_restart.assert_called_once()
+    self.unchanged()
  def test_periodic_check_skips_offer_and_download(self):
     adapter=self.bind();self.wait("available")
     self.assertTrue(self.h.portable_update_check.isActive())

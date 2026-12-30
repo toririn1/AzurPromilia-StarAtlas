@@ -38,6 +38,9 @@ class FloatingPreferences:
     geometry: tuple[int, int, int, int] | None = None
     refresh_rate: int = 4
     icons: bool = False
+    compact_geometry: tuple[int,int,int,int] | None = None
+    detail_geometry: tuple[int,int,int,int] | None = None
+    cluster_icons: bool = True
 
 def preference_file():
     return app_meta.state_dir() / "floating_map.json"
@@ -54,16 +57,19 @@ def load_preferences(path=None):
             return FloatingPreferences()
         compact = data.get("compact", True)
         opacity = data.get("opacity", 85)
-        g = data.get("geometry")
-        if (not isinstance(g, list) or len(g) != 4
-                or any(type(n) is not int or abs(n) > 100000 for n in g)
-                or not (200 <= g[2] <= 10000 and 200 <= g[3] <= 10000)):
-            g = None
+        def geometry(key):
+            g=data.get(key)
+            if (not isinstance(g,list) or len(g)!=4 or any(type(n) is not int or abs(n)>100000 for n in g)
+                    or not (200<=g[2]<=10000 and 200<=g[3]<=10000)):return None
+            return tuple(g)
+        g=geometry("geometry")
         return FloatingPreferences(compact if type(compact) is bool else True,
                                    opacity if type(opacity) is int and opacity in OPACITIES else 85,
                                    tuple(g) if g is not None else None,
                                    data.get("refresh_rate") if type(data.get("refresh_rate")) is int and data["refresh_rate"] in MAP_REFRESH_RATES else 4,
-                                   data.get("icons") if type(data.get("icons")) is bool else False)
+                                   data.get("icons") if type(data.get("icons")) is bool else False,
+                                   geometry("compact_geometry"),geometry("detail_geometry"),
+                                   data.get("cluster_icons") if type(data.get("cluster_icons")) is bool else True)
     except (OSError, ValueError, TypeError, UnicodeError):
         return FloatingPreferences()
 
@@ -76,7 +82,8 @@ def save_preferences(pref, path=None):
                                          prefix=".floating-", delete=False) as f:
             tmp = Path(f.name)
             json.dump({"compact": pref.compact, "opacity": pref.opacity,
-                       "geometry": pref.geometry, "refresh_rate": pref.refresh_rate, "icons": pref.icons}, f)
+                       "geometry": pref.geometry, "refresh_rate": pref.refresh_rate, "icons": pref.icons,
+                       "compact_geometry":pref.compact_geometry,"detail_geometry":pref.detail_geometry,"cluster_icons":pref.cluster_icons}, f)
         os.replace(tmp, path)
         return True
     except OSError:

@@ -565,6 +565,7 @@ def main(argv=None):
     updated_resume=bool(re.fullmatch(r"[0-9a-f]{32}",os.environ.get("AP_UPDATE_HEALTH_TOKEN","")))
     resume_failed=os.environ.pop("AP_UPDATE_RESUME_FAILED","")=="1"
     quiet_resume=(os.environ.pop("AP_UPDATE_RESUME_QUIET","")=="1" or updated_resume)
+    repeat_resume=os.environ.pop("AP_UPDATE_REPEAT_RESUME","")
     resume_map_flag=os.environ.pop("AP_UPDATE_RESUME_MAP","")=="1"
     resume_map=quiet_resume and resume_map_flag
     _enable_per_monitor_dpi_awareness()
@@ -731,6 +732,9 @@ def main(argv=None):
             if first_portable_run:
                 db.update_filters(auto_check_update=True)
             gps = GpsNavigator(db, state_dir() / "gps_route.json")
+            if quiet_resume and repeat_resume and len(repeat_resume)<=512:
+                try:gps.restore_update_session(json.loads(repeat_resume))
+                except (ValueError,TypeError):pass
             ctrl, gpu_status = {}, {}
             overlay = hub = None
             web_hub_tray = hotkey_filter = None
@@ -841,7 +845,17 @@ def main(argv=None):
                     overlay.stop()
                 if web_hub_tray is not None:
                     web_hub_tray.stop()
-                engine.stop()
+                if portable_update_controller.pending_restart():
+                    # Finish the existing capture/route writer before changing
+                    # the version pointer. No extra route save/archive needed.
+                    if not engine.stop(wait=True) or not gps.restart_ready():
+                        portable_update_controller.cancel_restart()
+                        log.error("Update deferred: route writer did not settle safely")
+                    else:
+                        session=gps.update_resume_session()
+                        if session is not None:os.environ["AP_UPDATE_REPEAT_RESUME"]=json.dumps(session,separators=(",", ":"))
+                        else:os.environ.pop("AP_UPDATE_REPEAT_RESUME",None)
+                else:engine.stop()
                 _remove_active_instance()
                 log.info("领航台正常退出")
     finally:

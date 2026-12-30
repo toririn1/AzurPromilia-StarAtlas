@@ -150,7 +150,7 @@ class AtlasCanvas(QWidget):
         self.target=None;self.player=None;self.player_stale=False;self._drag=None;self._press=None
         self.destination_line=False;self.manual_pan=None;self.zoom_centered=None
         self.draft_points=[];self.draft_path=QPainterPath()
-        self.icon_mode=False;self.icon_urls={}
+        self.icon_mode=False;self.icon_urls={};self.icon_groupable=set();self.cluster_icons=True
         self._icon_grid_key=None;self._icon_grid=();self._icon_cluster_counts={}
 
     def region(self,aid,extent):
@@ -210,37 +210,40 @@ class AtlasCanvas(QWidget):
         self._icon_grid_key=None;self._icon_grid=()
         if self.selected_id not in self.markers:self.selected_id=None
         self.update()
-    def set_icons(self,urls,enabled):
-        urls=urls if enabled else {}
-        if self.icon_urls==urls and self.icon_mode==enabled:return
-        self.icon_urls=urls;self.icon_mode=enabled;self._icon_grid_key=None;self._icon_grid=();self.update()
+    def set_icons(self,urls,enabled,groupable=()):
+        urls=urls if enabled else {};groupable=set(groupable) if enabled else set()
+        if self.icon_urls==urls and self.icon_mode==enabled and self.icon_groupable==groupable:return
+        self.icon_urls=urls;self.icon_mode=enabled;self.icon_groupable=groupable
+        self._icon_grid_key=None;self._icon_grid=();self.update()
+
+    def set_cluster_icons(self,enabled):
+        if self.cluster_icons==bool(enabled):return
+        self.cluster_icons=bool(enabled);self._icon_grid_key=None;self._icon_grid=();self.update()
 
     def _stable_icon_grid(self,r):
-        """Map-anchored representatives, independent of player/pan position.
-
-        The grid spacing reserves edge cells so every viewport intersects at
-        most _ICON_LIMIT cells, avoiding a second unstable screen-order cap.
-        Zoom/resize or real filter/record changes may recompute representatives;
-        panning never changes them. Every cell has one icon or fallback and
-        an explicit count; dense items never silently turn into dots.
+        """Only identical, dense resource markers may share one 24px cell.
+        Never hide a landmark or a collectible behind a different category.
+        World-anchoring keeps identities stable during pan/follow motion.
         """
         w,h=max(1.,r.width()),max(1.,r.height())
-        view_span=self._view_span();key=(view_span,w,h)
+        view_span=self._view_span();key=(view_span,w,h,self.cluster_icons)
         if self._icon_grid_key==key:return self._icon_grid
-        px=max(26,ceil(sqrt(w*h/max(1,_ICON_LIMIT-12))))
-        while (ceil(w/px)+1)*(ceil(h/px)+1)>_ICON_LIMIT:px+=1
-        step=px*view_span/h
-        cells={};counts=defaultdict(int)
+        step=24*view_span/h
+        cells={};counts=defaultdict(int);individual=[]
         for pid,(q,status) in self.markers.items():
-            cell=(floor(q.x()/step),floor(q.y()/step));counts[cell]+=1
-            # Prefer a representative near its stable cell center, so badges
-            # on neighboring clusters don't bunch at their shared boundary.
-            cx=(cell[0]+.5)*step;cy=(cell[1]+.5)*step
-            rank=(status=="done",not bool(self.icon_urls.get(pid)),(q.x()-cx)**2+(q.y()-cy)**2,str(pid))
+            url=self.icon_urls.get(pid)
+            if not self.cluster_icons or pid not in self.icon_groupable or not url:
+                individual.append((pid,q,status));continue
+            x,y=floor(q.x()/step),floor(q.y()/step)
+            cell=(x,y,url,status);counts[cell]+=1
+            cx=(x+.5)*step;cy=(y+.5)*step
+            rank=((q.x()-cx)**2+(q.y()-cy)**2,str(pid))
             prior=cells.get(cell)
             if prior is None or rank<prior[0]:cells[cell]=(rank,pid,q,status)
-        self._icon_grid=tuple((pid,q,status) for _,pid,q,status in cells.values())
+        # Draw landmarks and collectible objects above bulk resources.
+        self._icon_grid=tuple((pid,q,status) for _,pid,q,status in cells.values())+tuple(individual)
         self._icon_cluster_counts={row[1]:counts[cell] for cell,row in cells.items()}
+        self._icon_cluster_counts.update((pid,1) for pid,_,_ in individual)
         self._icon_grid_key=key
         return self._icon_grid
 
@@ -425,6 +428,8 @@ class NativeMapDialog(QDialog):
         self._float_overlay_hwnd=lambda:0
         self._float_hover=False;self._float_filter_token=None;self._float_filter_rows={}
         self._drawer_base=None;self._drawer_open_geometry=None;self._drawer_page=None;self._drawer_transition=False
+        self._drawer_body_sizes=None;self._drawer_left=False;self._float_mode_geometry={}
+        self._inline_expand_base=None
         # Default remains the hub's 250 ms update; faster motion is opt-in.
         self._motion_timer=QTimer(self)
         self._motion_timer.setTimerType(Qt.TimerType.PreciseTimer)
@@ -500,11 +505,16 @@ class NativeMapDialog(QDialog):
         self.float_discovery_btn.setToolTip("최근 인식된 지도 지점의 위치 보기 · 기존 경로는 유지")
         self.float_discovery_btn.clicked.connect(self._show_discovery)
         self._discovery_id=None
+        self.float_cluster_btn=QPushButton("묶기: 켜짐");self.float_cluster_btn.setCheckable(True);self.float_cluster_btn.setChecked(True)
+        self.float_cluster_btn.setToolTip("같은 채집물만 겹칠 때 묶습니다. 끄면 모든 아이콘을 개별 표시합니다.")
+        self.float_cluster_btn.clicked.connect(self._float_cluster_changed)
         self.float_controls=(self.float_recenter,self.float_follow,self.float_marker_btn,
-                              self.float_done_btn,self.float_filter_btn,self.float_discovery_btn)
+                              self.float_done_btn,self.float_filter_btn,self.float_discovery_btn,self.float_cluster_btn)
         floating.addWidget(self.float_btn,0,0,1,3)
         for i,w in enumerate(self.float_controls):
-            floating.addWidget(w,1+i//3,i%3);w.hide()
+            if w is self.float_cluster_btn:floating.addWidget(w,3,0,1,3)
+            else:floating.addWidget(w,1+i//3,i%3)
+            w.hide()
         for col in range(3):floating.setColumnStretch(col,1)
         self.float_menu_layout.addLayout(floating)
         # Inline settings page: no new window or focus transition.
@@ -514,7 +524,19 @@ class NativeMapDialog(QDialog):
         settings.addWidget(speed,0,0);settings.addWidget(self.float_rate,0,1,1,2)
         settings.addWidget(QLabel("불투명도"),1,0);settings.addWidget(self.float_opacity,1,1,1,2)
         settings.addWidget(self.float_lock_btn,2,0,1,3)
-        settings.setRowStretch(3,1)
+        settings.addWidget(QLabel("근처 발견물 안내"),3,0,1,3)
+        self.float_hint_buttons={}
+        for i,(mode,title) in enumerate((("brief","잠깐"),("persistent","계속"),("off","끄기"))):
+            btn=QPushButton(title);btn.setCheckable(True);btn.setAccessibleName("근처 발견물 안내 "+title)
+            btn.clicked.connect(lambda _=False,m=mode:self._set_float_hint_mode(m))
+            self.float_hint_buttons[mode]=btn;settings.addWidget(btn,4,i)
+        from PyQt6.QtWidgets import QSpinBox
+        self.float_hint_time_label=QLabel("잠깐 표시 시간")
+        self.float_hint_seconds=QSpinBox();self.float_hint_seconds.setRange(1,30);self.float_hint_seconds.setSuffix("초")
+        self.float_hint_seconds.setAccessibleName("근처 발견물 표시 시간")
+        self.float_hint_seconds.valueChanged.connect(self._set_float_hint_seconds)
+        settings.addWidget(self.float_hint_time_label,5,0,1,2);settings.addWidget(self.float_hint_seconds,5,2)
+        settings.setRowStretch(6,1)
         for col in range(3):settings.setColumnStretch(col,1)
         self.float_settings.hide();self.float_menu_layout.addWidget(self.float_settings)
         self.float_settings_btn.toggled.connect(self._float_settings_open)
@@ -728,11 +750,21 @@ class NativeMapDialog(QDialog):
         recovery=getattr(self,"_window_recovery",None)
         if recovery is not None:recovery.nominal_minimum=QSize(w,h)
 
+    def _float_cluster_changed(self,checked):
+        self.canvas.set_cluster_icons(checked)
+        self.float_cluster_btn.setChecked(checked)
+        self.float_cluster_btn.setText("묶기: 켜짐" if checked else "묶기: 꺼짐")
+        if not self._loading_float_prefs:self._save_floating()
+
     def _save_floating(self):
         if not self._floating:return
-        g=self._drawer_map_geometry() if self._drawer_base is not None else self.geometry()
+        g=self._drawer_map_geometry() if self._drawer_base is not None else (self._inline_expand_base or self.geometry())
+        self._float_mode_geometry[self._float_compact]=QRect(g)
+        def stored(mode):
+            r=self._float_mode_geometry.get(mode)
+            return None if r is None else (r.x(),r.y(),r.width(),r.height())
         self._float_prefs=FloatingPreferences(self._float_compact,
-             int(self.float_opacity.currentData() or 85),(g.x(),g.y(),g.width(),g.height()),int(self.float_rate.currentData() or 4),self.icon_btn.isChecked())
+             int(self.float_opacity.currentData() or 85),(g.x(),g.y(),g.width(),g.height()),int(self.float_rate.currentData() or 4),self.icon_btn.isChecked(),stored(True),stored(False),self.canvas.cluster_icons)
         save_preferences(self._float_prefs)
 
     def _show_floating_window(self):
@@ -765,12 +797,15 @@ class NativeMapDialog(QDialog):
             self._float_normal_geometry=self.geometry()
             self._float_normal_min=self.minimumSize()
             self._float_prefs=load_preferences()
+            self._float_mode_geometry={mode:QRect(*g) for mode,g in ((True,self._float_prefs.compact_geometry),(False,self._float_prefs.detail_geometry)) if g is not None}
+            if self._float_prefs.geometry:self._float_mode_geometry[self._float_prefs.compact]=QRect(*self._float_prefs.geometry)
             self._float_near=self.near_btn.isChecked()
             self._float_filter=self.map_filter_btn.isChecked()
             self._floating=True
             self.canvas.set_fill_viewport(True)
         self._loading_float_prefs=True
         self.float_rate.setCurrentIndex(self.float_rate.findData(self._float_prefs.refresh_rate))
+        self._float_cluster_changed(self._float_prefs.cluster_icons)
         self._loading_float_prefs=False
         self._float_locked=False;self._float_text_input=False;self._float_interaction=False;self._float_alt_attempted=False
         self.float_btn.hide();self.float_bulk_controls.setVisible(self.float_filter_btn.isChecked())
@@ -795,7 +830,7 @@ class NativeMapDialog(QDialog):
                 self.setGeometry(QRect(*self._float_prefs.geometry))
             else:
                 avail=self.screen().availableGeometry()
-                width,height=(440,380) if self._float_compact else (870,570)
+                width,height=self._preset_float_size(self._float_compact,avail)
                 self.resize(min(width,avail.width()),min(height,avail.height()))
                 self.move(avail.right()-self.width()-18,avail.top()+48)
         self.update_float_hover()
@@ -837,9 +872,15 @@ class NativeMapDialog(QDialog):
         self.winId();apply_capture_policy(self,True)
         self.show();self.raise_();self.activateWindow()
 
+    @staticmethod
+    def _preset_float_size(compact,avail):
+        return (440,380) if compact else (min(1200,max(850,round(avail.width()*.62))),min(900,max(650,round(avail.height()*.82))))
+
     def _set_float_compact(self,compact,*,resize=True):
-        self._float_compact=bool(compact);self._float_text_input=False;self._float_interaction=False;self._float_alt_attempted=False
+        if resize and self._floating:
+            self._float_mode_geometry[self._float_compact]=QRect(self._drawer_map_geometry() if self._drawer_base is not None else self.geometry())
         self.float_filter_btn.setChecked(False);self.float_settings_btn.setChecked(False)
+        self._float_compact=bool(compact);self._float_text_input=False;self._float_interaction=False;self._float_alt_attempted=False
         if compact:
             self.near_btn.setChecked(False);self.map_filter_btn.setChecked(False)
         for w in (self.top_controls,self.mode_controls,self.note,self.status,self.bottom_controls):
@@ -853,12 +894,16 @@ class NativeMapDialog(QDialog):
                 if compact:restore_game_focus(self,self.engine,self.isActiveWindow())
                 self._show_floating_window()
             avail=self.screen().availableGeometry()
-            w,h=(440,380) if compact else (870,570)
-            self.resize(min(w,avail.width()),min(h,avail.height()))
+            remembered=self._float_mode_geometry.get(bool(compact))
+            if remembered is not None:self.setGeometry(remembered)
+            else:
+                w,h=self._preset_float_size(compact,avail)
+                self.resize(min(w,avail.width()),min(h,avail.height()))
             from .window_recovery import fit_frame
             fitted=fit_frame(self.frameGeometry(),avail)
             self.move(fitted.topLeft())
             self.update_float_hover()
+        self._float_opacity_changed()
 
     def _apply_float_menu_mode(self):
         """Keep the map geometry unchanged on hover. Controls are a child overlay,
@@ -956,6 +1001,11 @@ class NativeMapDialog(QDialog):
     def _drawer_map_geometry(self):
         if self._drawer_base is None:return self.geometry()
         if self.geometry()==self._drawer_open_geometry:return QRect(self._drawer_base)
+        if not self._float_compact:
+            g=QRect(self.geometry());deduct=self.float_drawer.width()+self.body_layout.handleWidth()
+            if self._drawer_left:g.setLeft(g.left()+deduct)
+            else:g.setRight(g.right()-deduct)
+            return g
         return QRect(self.canvas.mapToGlobal(QPoint(0,0)),self.canvas.size())
 
     def _close_drawer_page(self):
@@ -974,26 +1024,38 @@ class NativeMapDialog(QDialog):
             page.setVisible(self.float_settings_btn.isChecked() if page is self.float_settings else self.float_filter_btn.isChecked())
             self.float_drawer.hide();self.float_drawer.setParent(self)
             self._drawer_page=None;self._drawer_base=None;self._drawer_open_geometry=None
-            self._floating_minimum(380,300)
+            self._floating_minimum(380,300) if self._float_compact else self._floating_minimum(560,400)
             self.setGeometry(base)
             self.body_layout.setStretchFactor(0,1)
-            self.body_layout.setSizes([max(1,base.width()),0])
+            sizes=self._drawer_body_sizes or [max(1,base.width()),0]
+            self.body_layout.setSizes(sizes);self._drawer_body_sizes=None
             self._place_map_tools()
         finally:self._drawer_transition=False
 
     def _sync_float_drawer(self):
         if self._drawer_transition or not hasattr(self,"float_drawer"):return
         page=None
-        if self._floating and self._float_compact and self._float_hover and not self._float_locked:
+        if self._floating and (not self._float_compact or self._float_hover) and not self._float_locked:
             if self.float_settings_btn.isChecked():page=self.float_settings
             elif self.float_filter_btn.isChecked():page=self.float_filters
-        if page is self._drawer_page:return
+        if page is self._drawer_page and page is not None:return
         if self._drawer_page is not None:self._close_float_drawer()
-        if page is None:return
+        if page is None:
+            if self._inline_expand_base is not None:
+                base=self._inline_expand_base;self._inline_expand_base=None;self.setGeometry(base)
+            return
         base=QRect(self.geometry());avail=self._drawer_available_geometry();handle=max(4,self.body_layout.handleWidth())
         width=min(320,avail.width()-base.width()-handle)
         # On genuinely narrow screens the inline page remains usable; no off-screen window.
-        if width<236:return
+        if width<236:
+            # A narrow monitor cannot fit both panes. Expand vertically to a
+            # bounded window so the settings still have proper scroll space.
+            if not self._float_compact and self._inline_expand_base is None:
+                self._inline_expand_base=QRect(base)
+                height=min(avail.height(),max(base.height(),820))
+                self.setGeometry(base.x(),max(avail.top(),min(base.y(),avail.bottom()-height+1)),base.width(),height)
+                if page is self.float_filters:page.setMinimumHeight(min(280,max(100,height//3)));page.setMaximumHeight(min(420,max(100,height//2)))
+            return
         side_left=base.x()-avail.x()>=width+handle
         if not side_left and avail.right()-base.right()<width+handle:
             side_left=base.x()-avail.x()>avail.right()-base.right()
@@ -1001,7 +1063,7 @@ class NativeMapDialog(QDialog):
         total=base.width()+width+handle;x=max(avail.x(),min(x,avail.right()-total+1))
         self._drawer_transition=True
         try:
-            self._drawer_base=base;self._drawer_page=page
+            self._drawer_base=base;self._drawer_page=page;self._drawer_left=side_left;self._drawer_body_sizes=self.body_layout.sizes()
             self.float_menu_layout.removeWidget(page);page.setParent(self.float_drawer)
             if page is self.float_filters:page.setMinimumHeight(0);page.setMaximumHeight(16777215)
             self.float_drawer_layout.addWidget(page,1)
@@ -1011,7 +1073,7 @@ class NativeMapDialog(QDialog):
             self.body_layout.setStretchFactor(1 if side_left else 0,1)
             self.body_layout.setStretchFactor(0 if side_left else 1,0)
             page.show();self.float_drawer.show()
-            self._floating_minimum(380+236+handle,300)
+            self._floating_minimum(380+236+handle,300) if self._float_compact else self._floating_minimum(560+236+handle,400)
             self.setGeometry(x,base.y(),total,base.height())
             self.layout().activate()
             self.body_layout.setSizes([width,base.width(),0] if side_left else [base.width(),width,0])
@@ -1077,8 +1139,22 @@ class NativeMapDialog(QDialog):
             restore_game_focus(self,self.engine,self.isActiveWindow())
             self._show_floating_window()
 
+    def _sync_float_hint_settings(self):
+        mode=getattr(self.db,"nearby_hint_mode","brief")
+        for value,button in self.float_hint_buttons.items():button.setChecked(mode==value)
+        self.float_hint_time_label.setVisible(mode=="brief");self.float_hint_seconds.setVisible(mode=="brief")
+        self.float_hint_seconds.blockSignals(True);self.float_hint_seconds.setValue(getattr(self.db,"nearby_hint_seconds",3));self.float_hint_seconds.blockSignals(False)
+    def _set_float_hint_mode(self,mode):
+        try:self.db.set_nearby_hint_mode(mode)
+        except (OSError,ValueError):self.float_status.setText("발견 안내 저장 실패")
+        self._sync_float_hint_settings()
+    def _set_float_hint_seconds(self,value):
+        try:self.db.set_nearby_hint_seconds(value)
+        except (OSError,ValueError):self.float_status.setText("발견 안내 시간 저장 실패")
+        self._sync_float_hint_settings()
     def _float_settings_open(self,on):
-        if on:self.float_filter_btn.setChecked(False)
+        if on:
+            self.float_filter_btn.setChecked(False);self._sync_float_hint_settings()
         self._sync_float_pages()
         self._sync_float_point()
         if self._floating and self._float_compact:self._place_float_menu()
@@ -1093,6 +1169,7 @@ class NativeMapDialog(QDialog):
         self.float_filter_btn.setText("필터 닫기" if filters else "수집·탐험")
         self._sync_float_drawer()
         self._sync_float_control_visibility(settings,filters)
+        self._float_opacity_changed()
 
     def _sync_float_control_visibility(self,settings=None,filters=None):
         if settings is None:settings=self._floating and self.float_settings_btn.isChecked()
@@ -1233,7 +1310,9 @@ class NativeMapDialog(QDialog):
         self._show_floating_window()
 
     def _float_opacity_changed(self,*_):
-        if self._floating:self.setWindowOpacity((self.float_opacity.currentData() or 85)/100)
+        if self._floating:
+            editing=not self._float_compact or self.float_settings_btn.isChecked() or self.float_filter_btn.isChecked()
+            self.setWindowOpacity(1.0 if editing else (self.float_opacity.currentData() or 85)/100)
 
     def _follow_changed(self,on):
         self._float_follow_first=bool(on)
@@ -1390,7 +1469,8 @@ class NativeMapDialog(QDialog):
         selected=[(row,p) for row,p in rows if p is not None and (not key or row["group_id"]==key)]
         self.canvas.set_markers((p.id,p.native_px,p.native_py,row["status"]) for row,p in selected)
         self.canvas.set_icons({p.id:row.get("icon_url") or _near_icon(self.db,p) for row,p in selected}
-                              if self.icon_btn.isChecked() else {},self.icon_btn.isChecked())
+                              if self.icon_btn.isChecked() else {},self.icon_btn.isChecked(),
+                              (p.id for _,p in selected if p.group_id=="collect" or p.category=="collect"))
         if self._selected not in self.canvas.markers:self._selected=None
         self.canvas.selected_id=self._selected
 

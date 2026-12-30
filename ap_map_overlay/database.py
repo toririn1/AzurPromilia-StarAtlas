@@ -516,9 +516,10 @@ class MapDatabase:
         self._load_or_init_progress()
         # Default presentation only when an existing verifier is already enabled.
         # This is session state, not a new capture/detector or persisted profile value.
-        from .nearby_hint import load_hint_mode
+        from .nearby_hint import load_hint_mode,load_hint_seconds
         default_hint="brief" if (self.auto_verify_kibo_puzzle or self.auto_verify_chest_wumi or self.auto_verify_astraxiom) else "off"
         self.nearby_hint_mode=load_hint_mode(self.state_file.with_name("nearby_hint_mode.txt"),default_hint)
+        self.nearby_hint_seconds=load_hint_seconds(self.state_file.with_name("nearby_hint_seconds.txt"))
         self.nearby_hint_enabled=self.nearby_hint_mode!="off"
         from .nearby_vector import load_vector_mode
         self.nearby_vector_enabled=load_vector_mode(self.state_file.with_name("nearby_vector_mode.txt"))
@@ -1295,6 +1296,13 @@ class MapDatabase:
             save_hint_mode(self.state_file.with_name("nearby_hint_mode.txt"),mode)
             self.nearby_hint_mode=mode
             self.nearby_hint_enabled=mode!="off"
+
+    def set_nearby_hint_seconds(self,value):
+        from .nearby_hint import save_hint_seconds
+        with self._lock:
+            if value==self.nearby_hint_seconds:return
+            save_hint_seconds(self.state_file.with_name("nearby_hint_seconds.txt"),value)
+            self.nearby_hint_seconds=value
 
     def set_collectible_compass(self,enabled=None,group=None,visible=None):
         from .collectible_compass import CollectibleOptions,GROUPS,save_options

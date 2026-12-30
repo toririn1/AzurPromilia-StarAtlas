@@ -45,6 +45,21 @@ class RepeatGuidanceTests(unittest.TestCase):
         self.assertEqual(active,stored)
         self.assertEqual(active.to_api_dict(for_storage=True),stored.to_api_dict(for_storage=True))
         self.assertNotEqual(active,replace(stored,active_idx=1))
+    def test_update_repeat_handoff_requires_exact_persisted_route(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as d:
+            p=Path(d)/"route.json";self.nav=GpsNavigator(self.db,p)
+            self.nav._publish((self.wp("a",0),self.wp("b",50)),0);self.enable()
+            self.fix(0);self.fix(50)
+            self.assertTrue(self.nav.restart_ready())
+            token=self.nav.update_resume_session();before=p.read_bytes()
+            fresh=GpsNavigator(self.db,p);self.assertFalse(fresh.get_snapshot().repeat_enabled)
+            self.assertFalse(fresh.restore_update_session({**token,"gps_version":token["gps_version"]+1}))
+            self.assertTrue(fresh.restore_update_session(token))
+            self.assertEqual(fresh.get_snapshot().lap,2);self.assertTrue(fresh.get_snapshot().repeat_enabled)
+            self.assertEqual(p.read_bytes(),before)
+            p.write_text("{}",encoding="utf8");self.assertFalse(self.nav.restart_ready())
     def test_free_repeat_rearms_first_point(self):
         from ap_map_overlay.feature_modules import override_modules
         self.db.gps_follow_mode="free"

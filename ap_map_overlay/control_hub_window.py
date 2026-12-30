@@ -2854,6 +2854,13 @@ class ControlHubWindow(QWidget):
             self.nearby_hint_buttons[choice]=btn;nearby_row.addWidget(btn)
         self.nearby_hint_btn=self.nearby_hint_buttons["brief"]
         page_col.addLayout(nearby_row)
+        from PyQt6.QtWidgets import QSpinBox
+        self.nearby_time_row=QWidget();time_row=box(self.nearby_time_row,horizontal=True,spacing=6)
+        time_row.addWidget(label("잠깐 표시 시간","quiet"));time_row.addStretch(1)
+        self.nearby_hint_seconds=QSpinBox();self.nearby_hint_seconds.setRange(1,30);self.nearby_hint_seconds.setSuffix("초")
+        self.nearby_hint_seconds.setAccessibleName("근처 발견물 표시 시간")
+        self.nearby_hint_seconds.valueChanged.connect(self.set_nearby_hint_seconds);time_row.addWidget(self.nearby_hint_seconds)
+        page_col.addWidget(self.nearby_time_row)
         self.nearby_vector_btn=button("미니맵 수집 안내선",self.toggle_nearby_vector,"displayChoice")
         self.nearby_vector_btn.setCheckable(True);self.nearby_vector_btn.setMinimumHeight(32)
         self.nearby_vector_btn.setToolTip("발견한 대상의 지도 위치까지 황금색 점선으로 안내합니다. 루트 안내선과 별개입니다.")
@@ -2965,11 +2972,13 @@ class ControlHubWindow(QWidget):
         selected=getattr(self.db,"nearby_hint_mode","brief" if self.db.nearby_hint_enabled else "off")
         detail=("화면 알림이 꺼져 있어 표시 대기 중" if mode=="off" else
                 "도착 또는 완료까지 표시 · 멀어지면 숨김" if selected=="persistent" else
-                "발견 후 잠깐 표시" if selected=="brief" else "발견물 안내 숨김")
+                f"발견 후 {getattr(self.db,'nearby_hint_seconds',3)}초 표시" if selected=="brief" else "발견물 안내 숨김")
         self.nearby_hint_detail.setText(detail)
         for choice,btn in self.nearby_hint_buttons.items():
             btn.setChecked(choice==selected);btn.setEnabled(mode!="off");btn.setToolTip(detail)
         self.nearby_hint_btn.setAccessibleDescription(detail)
+        self.nearby_time_row.setVisible(selected=="brief" and mode!="off")
+        with QSignalBlocker(self.nearby_hint_seconds):self.nearby_hint_seconds.setValue(getattr(self.db,"nearby_hint_seconds",3))
         self.nearby_vector_btn.setEnabled(True)
         self.nearby_vector_btn.setChecked(getattr(self.db,"nearby_vector_enabled",True))
         self.nearby_vector_btn.setText("미니맵 수집 안내선 · "+("켜짐" if self.nearby_vector_btn.isChecked() else "꺼짐"))
@@ -3063,6 +3072,11 @@ class ControlHubWindow(QWidget):
         try:self.db.set_nearby_hint_mode(mode)
         except (OSError,ValueError) as error:
             QMessageBox.warning(self,"발견 안내 저장 실패",meta.display_error_text(str(error)))
+        self.refresh_toast_display()
+
+    def set_nearby_hint_seconds(self,value):
+        try:self.db.set_nearby_hint_seconds(value)
+        except (OSError,ValueError) as error:QMessageBox.warning(self,"발견 안내 저장 실패",meta.display_error_text(str(error)))
         self.refresh_toast_display()
 
     def toggle_nearby_vector(self):
@@ -4226,7 +4240,9 @@ class ControlHubWindow(QWidget):
 
     def can_auto_install_update(self):
         if not (self.update_preferences.automatic and self.db.auto_check_update):return False
-        if self.gps.get_snapshot().active:return False
+        # Active runs already persist every cursor/route change atomically.
+        # Verify that ordinary storage instead of forcing users to end a run.
+        if not self.gps.restart_ready():return False
         if QApplication.activeModalWidget() is not None:return False
         for name in ("_route_builder","_route_catalog_dialog","_farm_timer_dialog",
                      "_native_route_editor","_alert_drag_editor","release_dialog"):

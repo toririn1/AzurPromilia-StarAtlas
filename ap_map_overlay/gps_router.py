@@ -1030,6 +1030,34 @@ class GpsNavigator:
         with self._lock:
             return self._state
 
+    def restart_ready(self) -> bool:
+        """Read-only verification of the existing atomic route persistence.
+        No special archive, pause, cursor change, or additional progress write.
+        """
+        with self._lock:
+            if self.editing_mode:return False
+            if not self._state.waypoints and not self._state.saved_routes:return True
+            if self._path is None:return False
+            try:return self._load()==self._state
+            except (OSError,ValueError,TypeError):return False
+
+    def update_resume_session(self):
+        """Only session-only repeat state needs a one-shot update handoff."""
+        with self._lock:
+            s=self._state
+            return {"route_id":s.route_id,"gps_version":s.gps_version,"lap":s.lap} if s.repeat_enabled and s.active else None
+
+    def restore_update_session(self,token):
+        with self._lock:
+            s=self._state
+            if (not isinstance(token,dict) or set(token)!={"route_id","gps_version","lap"}
+                    or token.get("route_id")!=s.route_id or type(token.get("gps_version")) is not int
+                    or token["gps_version"]!=s.gps_version or type(token.get("lap")) is not int
+                    or not 1<=token["lap"]<=10**9 or not s.active or not s.repeat_available):return False
+            # Session-only repeat never changes the on-disk route or progress.
+            self._state=replace(s,repeat_enabled=True,lap=token["lap"])
+            return True
+
     def remember_local_height_cues(self, route, snapshot):
         from .target_height_cue import local_route_cues
         cues=local_route_cues(route,snapshot,getattr(self._db,'poi_by_id',{}))
