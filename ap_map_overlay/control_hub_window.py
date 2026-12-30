@@ -1235,6 +1235,10 @@ class ControlHubWindow(QWidget):
         self.startup_check = QTimer(self, singleShot=True, interval=update_checker.STARTUP_DELAY_MS)
         self.startup_check.setTimerType(Qt.TimerType.PreciseTimer)
         self.startup_check.timeout.connect(partial(self.check_update, automatic=True))
+        # App update availability is independent of game capture. One tiny
+        # metadata check every five minutes, only for a verified portable channel.
+        self.portable_update_check=QTimer(self,interval=5*60*1000)
+        self.portable_update_check.timeout.connect(self._periodic_portable_update)
         self.startup_notes_timer = QTimer(self, singleShot=True, interval=STARTUP_NOTES_DELAY_MS)
         self.startup_notes_timer.timeout.connect(self._show_startup_release_notes)
 
@@ -1550,6 +1554,7 @@ class ControlHubWindow(QWidget):
             event.ignore()
         else:
             self.startup_check.stop()
+            self.portable_update_check.stop()
             self.startup_notes_timer.stop()
             if self.release_dialog is not None:
                 self.release_dialog.close()
@@ -4060,9 +4065,16 @@ class ControlHubWindow(QWidget):
         from .update_strip import PortableUpdateAdapter
         adapter = PortableUpdateAdapter(self, portable_update_controller, channel_enabled=channel_enabled)
         self.bind_update_controller(adapter)
-        if channel_enabled and self.db.auto_check_update:
-            adapter.request_check()
+        if channel_enabled:
+            self.portable_update_check.start()
+            if self.db.auto_check_update:adapter.request_check()
         return adapter
+
+    def _periodic_portable_update(self):
+        controller=self.update_strip.controller
+        if controller is None or not self.db.auto_check_update:return
+        if controller.snapshot().phase in ("idle","current","check_failed","blocked"):
+            controller.request_check()
 
     def bind_update_controller(self, controller):
         """Called only by the local verified updater composition root."""

@@ -74,6 +74,22 @@ class UpdateUI(unittest.TestCase):
         self.assertLess(self.h._compact_home.geometry().bottom(),self.s.geometry().top())
         self.assertTrue(self.h._compact_home.stop.isVisible())
         self.assertTrue(self.h._compact_home.stop.isEnabled())
+ def test_periodic_check_skips_offer_and_download(self):
+    adapter=self.bind();self.wait("available")
+    self.assertTrue(self.h.portable_update_check.isActive())
+    with patch.object(adapter,"request_check") as ask:
+        for phase in ("available","downloading","verifying","installing","restarting","unknown"):
+            with patch.object(adapter,"snapshot",return_value=S(phase=phase)):
+                self.h._periodic_portable_update()
+        ask.assert_not_called()
+        with patch.object(adapter,"snapshot",return_value=S(phase="current")):
+            self.h._periodic_portable_update()
+        ask.assert_called_once()
+        self.db.update_filters(auto_check_update=False)
+        with patch.object(adapter,"snapshot",return_value=S(phase="current")):
+            self.h._periodic_portable_update()
+        self.assertEqual(ask.call_count,1)
+
  def test_disabled_and_history(self):
     self.assertTrue(self.s.isHidden())
     self.h.check_update()
