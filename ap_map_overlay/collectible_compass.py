@@ -63,22 +63,51 @@ def _target(snap,poi,distance,map_only=False):
 class CollectibleCompass:
     """One marker, max eight current detections; optional egg map lookup 4Hz."""
     def __init__(self):self.reset()
+    HOLD_S=1.25
+    POSE_GRACE_S=.25
+    MAX_DISTANCE_M=55.
     def reset(self):
         self.ctx=None;self.key=None;self.marker=None;self.egg_at=-1e9;self.egg_ids=()
-    def sample(self,snap,db,now,*,blocked=False,preferred=None):
+        self.last_confirmed=-1e9;self.last_pose=-1e9;self.last_player=None
+    def _still_allowed(self,db,opt,snap):
+        if self.marker is None:return False
+        poi=db.poi_by_id.get(self.marker.pid)
+        if poi is None or poi.area_id!=snap.active_area_id or db.is_done(self.marker.pid):return False
+        group=_group(poi.category)
+        return group in opt.groups and (self.marker.map_only or (_enabled(db,group) and self.marker.pid in db.verified_undone))
+    def _held(self,snap,db,now):
+        if self.marker is None or self.marker.map_only or now-self.last_confirmed>self.HOLD_S:return None
+        poi=db.poi_by_id.get(self.marker.pid)
+        if poi is None or not _finite(poi.world_x,poi.world_z,poi.native_px,poi.native_py):return None
+        distance=math.hypot(poi.world_x-snap.player_wx,poi.world_z-snap.player_wz)
+        if not 5<=distance<=self.MAX_DISTANCE_M:return None
+        return _target(snap,poi,distance)
+    def sample(self,snap,db,now,*,blocked=False,preferred=None,preferred_confirmed=False):
         opt=getattr(db,"collectible_compass_options",None)
         if (blocked or opt is None or not opt.enabled or not opt.groups or not getattr(db,"star_compass_enabled",False)
-                or not getattr(db,"overlay_enabled",False) or not snap.window_found or snap.mode!="overworld"
-                or not snap.player_known or not _finite(now,snap.capture_mono,snap.minimap_confidence,
-                    snap.player_npx,snap.player_npy,snap.player_wx,snap.player_wz,getattr(snap,"camera_heading_deg",None))
-                or not 0<=now-snap.capture_mono<=.5 or snap.minimap_confidence<.54):
+                or not getattr(db,"overlay_enabled",False) or not snap.window_found or snap.mode=="big_map" or not _finite(now)):
             self.reset();return None
-        ctx=(getattr(db,"profile_revision",0),snap.window_hwnd,snap.active_area_id,snap.viewport_screen_rect,opt,getattr(db,"state_version",0))
+        # General database state_version also changes for unrelated map/filter
+        # updates. Validate the marker itself instead of discarding its latch.
+        ctx=(getattr(db,"profile_revision",0),snap.window_hwnd,snap.active_area_id,snap.viewport_screen_rect,opt)
         if ctx!=self.ctx:
             self.reset();self.ctx=ctx
-        key=(snap.frame_id,preferred)
+        if self.marker and not self._still_allowed(db,opt,snap):self.marker=None
+        fresh=(snap.mode=="overworld" and snap.player_known and _finite(snap.capture_mono,snap.minimap_confidence,
+                    snap.player_npx,snap.player_npy,snap.player_wx,snap.player_wz,getattr(snap,"camera_heading_deg",None))
+                and 0<=now-snap.capture_mono<=.5 and snap.minimap_confidence>=.54)
+        if not fresh:
+            # Do not extrapolate heading from an invalid image. Only retain the
+            # last rendered marker through a very short transient gap.
+            if self.marker is not None and now-self.last_pose<=self.POSE_GRACE_S:return self.marker
+            self.marker=None;self.key=None;return None
+        player=(snap.player_wx,snap.player_wz)
+        if self.last_player is not None and math.dist(player,self.last_player)>70.:
+            self.reset();self.ctx=ctx
+        self.last_player=player;self.last_pose=snap.capture_mono
+        key=(snap.frame_id,preferred,preferred_confirmed)
         if key==self.key:
-            if self.marker and db.is_done(self.marker.pid):self.marker=None
+            if self.marker and not self.marker.map_only and now-self.last_confirmed>self.HOLD_S:self.marker=None
             return self.marker
         self.key=key
         candidates=[]
@@ -91,6 +120,19 @@ class CollectibleCompass:
             if group not in opt.groups or not _enabled(db,group) or _map_octant(snap,row,poi) is None:continue
             target=_target(snap,poi,row["dist_m"])
             if target is not None:candidates.append((row["dist_m"],target))
+        # The orange minimap vector already validates a static association.
+        # Re-use only that exact point, not an unconfirmed hint or another egg.
+        if preferred_confirmed and preferred and preferred in db.verified_undone and not db.is_done(preferred):
+            poi=db.poi_by_id.get(preferred)
+            if poi is not None and poi.area_id==snap.active_area_id:
+                group=_group(poi.category)
+                if group in opt.groups and _enabled(db,group) and _finite(poi.world_x,poi.world_z,poi.native_px,poi.native_py):
+                    distance=math.hypot(poi.world_x-snap.player_wx,poi.world_z-snap.player_wz)
+                    if 5<=distance<=self.MAX_DISTANCE_M:
+                        marker=_target(snap,poi,distance)
+                        if marker is not None:
+                            self.marker=marker;self.last_confirmed=snap.capture_mono
+                            return marker
         if candidates:
             # Align with the existing confirmed dotted guide if that category is
             # enabled. Else choose nearest, with 3m hysteresis to avoid swaps.
@@ -99,7 +141,12 @@ class CollectibleCompass:
                 d,best=min(candidates,key=lambda x:(x[0],x[1].pid))
                 old=next((t for od,t in candidates if self.marker is not None and t.pid==self.marker.pid and od<=d+3),None)
                 chosen=old or best
-            self.marker=chosen;return chosen
+            self.marker=chosen;self.last_confirmed=snap.capture_mono;return chosen
+        # A brief missed icon is not a newly discovered location: re-evaluate
+        # only the already associated static map point with the current fix.
+        held=self._held(snap,db,now)
+        if held is not None:
+            self.marker=held;return held
         # Eggs have no verified detector in this build. Optional *map-only*
         # guidance is explicitly labeled, never promoted to confirmed discovery.
         if "egg" in opt.groups and hasattr(db,"query_visible_pois_indexed"):

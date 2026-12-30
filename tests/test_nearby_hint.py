@@ -125,9 +125,11 @@ class NearbyHintTests(unittest.TestCase):
             self.assertEqual(fields[0][1],"지도 후보")
             self.assertEqual(fields[0][3],"game/mapnode_box.png")
             self.assertEqual(octants,[0])
+            host._drawn_collectible_pid=state.hint.poi_id
             self.db.toast_display_mode="brief"
             D3D11FrameLockedOverlay._append_nearby_hint(host,baker,state,1920,1080,1.,sink)
             self.assertEqual(len(sink),2)
+            self.assertEqual(octants,[0,None])
             self.db.toast_display_mode="off"
             D3D11FrameLockedOverlay._append_nearby_hint(host,baker,state,1920,1080,1.,sink)
             self.assertEqual(len(sink),2)

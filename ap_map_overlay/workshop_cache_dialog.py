@@ -1,5 +1,5 @@
 """Native cached public-workshop browser. Network only on explicit refresh/detail or opt-in startup."""
-from threading import Thread
+from threading import Thread, Event
 from PyQt6.QtCore import QObject, Qt, pyqtSignal
 from PyQt6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
                              QLineEdit,QListWidget,QListWidgetItem,QComboBox,QMessageBox)
@@ -20,6 +20,7 @@ def confirm_public_access(parent):
 class WorkshopSync(QObject):
     changed=pyqtSignal()
     completed=pyqtSignal(str,object,str)
+    batch_progress=pyqtSignal(int,int)
     _result=pyqtSignal(str,object,str)
     def __init__(self,db,parent=None):
         super().__init__(parent)
@@ -29,6 +30,7 @@ class WorkshopSync(QObject):
         self.busy=False
         self.message=""
         self._startup_attempted=False
+        self._batch_cancel=Event()
         self._result.connect(self._finished,Qt.ConnectionType.QueuedConnection)
     def read_local(self):
         if not self.loaded:
@@ -42,7 +44,7 @@ class WorkshopSync(QObject):
             self.refresh()
     def _start(self,kind,fn):
         if self.busy or not cache.permitted():return False
-        self.busy=True;self.message="공개 목록 갱신 중…" if kind=="list" else "선택 경로 읽는 중…"
+        self.busy=True;self.message={"list":"공개 목록 갱신 중…","batch":"지도 한꺼번에 받는 중…"}.get(kind,"선택 경로 읽는 중…")
         self.changed.emit()
         def work():
             try:value=fn();error=""
@@ -57,11 +59,18 @@ class WorkshopSync(QObject):
         return self._start("list",lambda:cache.refresh(self.db))
     def detail(self,identifier):
         return self._start("detail",lambda:cache.fetch_selected(self.db,identifier))
+    def details(self,identifiers):
+        if self.busy:return False
+        self._batch_cancel.clear()
+        return self._start("batch",lambda:cache.fetch_many(
+            self.db,identifiers,cancelled=self._batch_cancel.is_set,progress=self.batch_progress.emit))
+    def cancel_batch(self):
+        self._batch_cancel.set()
     def _finished(self,kind,value,error):
         self.busy=False
         if not error and kind=="list":
             self.data=value;self.loaded=True
-        self.message=error or ("공개 목록 갱신 완료" if kind=="list" else "선택 경로 확인 완료")
+        self.message=error or {"list":"공개 목록 갱신 완료","batch":"지도 읽기 완료"}.get(kind,"선택 경로 확인 완료")
         self.changed.emit()
         self.completed.emit(kind,value,error)
 

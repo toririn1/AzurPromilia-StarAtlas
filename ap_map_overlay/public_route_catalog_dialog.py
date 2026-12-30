@@ -795,7 +795,7 @@ class PublicRouteCatalogDialog(QDialog):
             QDialog#publicRouteCatalog QToolButton:checked, QDialog#publicRouteCatalog QPushButton:checked { background: @UI_SELECTED@; border-color: @UI_ACCENT@; }
             QDialog#publicRouteCatalog QToolButton:pressed, QDialog#publicRouteCatalog QPushButton:pressed { background: @UI_PRESSED@; }
             QDialog#publicRouteCatalog QToolButton:focus, QDialog#publicRouteCatalog QPushButton:focus { border-color: @UI_FOCUS@; }
-            QDialog#publicRouteCatalog QPushButton#catalogStart:enabled { background: @UI_ACCENT@; color: @UI_ACCENT_INK@; border-color: @UI_ACCENT@; font-weight: 600; }
+            QDialog#publicRouteCatalog QPushButton#catalogBatch:enabled, QDialog#publicRouteCatalog QPushButton#catalogStart:enabled { background: @UI_ACCENT@; color: @UI_ACCENT_INK@; border-color: @UI_ACCENT@; font-weight: 600; }
             QDialog#publicRouteCatalog QPushButton#catalogStart:enabled:pressed { background: @UI_ACCENT_PRESSED@; }
             QDialog#publicRouteCatalog QPushButton#catalogStart:enabled:focus { border-color: #EDF8F4; }
             QDialog#publicRouteCatalog QPushButton:disabled { color: @UI_DISABLED_INK@; background: @UI_DISABLED@; border-color: @UI_DISABLED_BORDER@; }
@@ -828,6 +828,7 @@ class PublicRouteCatalogDialog(QDialog):
         self._guide_meta=catalog_meta.read_guide_metadata()
         self._online_meta=catalog_meta.online_metadata()
         self._online_pending=None
+        self._batch_context=None
         self._remote_by_key={}
         from . import route_catalog_bookmarks as bookmarks
         self._bookmarks=bookmarks.load()
@@ -851,12 +852,15 @@ class PublicRouteCatalogDialog(QDialog):
         catalog_layout=QVBoxLayout(self.catalog_controls);catalog_layout.setContentsMargins(0,0,0,0);catalog_layout.setSpacing(4)
         col.addWidget(self.catalog_controls)
         header = QHBoxLayout()
-        self.open_button = QPushButton("저장 목록 열기…")
+        self.open_button = QPushButton("기존 경로 목록 열기…")
         self.open_button.clicked.connect(self.choose_index)
         header.addWidget(self.open_button)
         self.shared_import_button = QPushButton("파일 가져오기…")
         self.shared_import_button.clicked.connect(self.open_shared_import)
         header.addWidget(self.shared_import_button)
+        self.merge_catalog_button=QPushButton("기존 경로 목록 추가…")
+        self.merge_catalog_button.setToolTip("가이드·바이브 등 내 PC에 저장한 index.json 목록을 현재 목록과 합칩니다.")
+        self.merge_catalog_button.clicked.connect(self.choose_merge_index)
         if self._db is not None:
             self.ai_route_button=QPushButton("새 경로 만들기")
             self.ai_route_button.clicked.connect(self.open_ai_route)
@@ -867,6 +871,7 @@ class PublicRouteCatalogDialog(QDialog):
         catalog_layout.addLayout(header)
         source_row=QHBoxLayout()
         source_row.addWidget(self.name,1)
+        source_row.addWidget(self.merge_catalog_button)
         if self._workshop_sync is not None:
             self.online_button=QPushButton("공유 목록 새로고침")
             self.online_button.setMinimumHeight(30)
@@ -877,7 +882,13 @@ class PublicRouteCatalogDialog(QDialog):
             source_row.addWidget(self.online_button)
             self._workshop_sync.completed.connect(self._online_completed)
             self._workshop_sync.changed.connect(self._online_changed)
-        self.online_status=QLabel("공유 경로 · 저장된 목록")
+            self._workshop_sync.batch_progress.connect(self._batch_progress)
+            self.batch_button=QPushButton("지도 한꺼번에 받기")
+            self.batch_button.setObjectName("catalogBatch")
+            self.batch_button.setMinimumHeight(30)
+            self.batch_button.setToolTip("현재 검색 결과의 아직 받지 않은 지도 전부를 저장합니다. 기존 지도와 진행 기록은 유지됩니다.")
+            self.batch_button.clicked.connect(self._fetch_online_batch)
+        self.online_status=QLabel("다른 유저가 만든 공유 경로")
         self.online_status.setWordWrap(True)
         self.online_status.setToolTip("가이드·바이브 자료는 기존 저장본입니다. 새로고침은 중국 창작마당 공개 목록만 갱신합니다.")
         source_row.insertWidget(0,self.online_status,1)
@@ -931,6 +942,7 @@ class PublicRouteCatalogDialog(QDialog):
         self._count_base = "0개 루트"
         self.count = QLabel(self._count_base)
         nav.addWidget(self.count, 1)
+        if self._workshop_sync is not None:nav.addWidget(self.batch_button)
         self.prev_page = QPushButton("이전")
         self.next_page = QPushButton("다음")
         self.page_label = QLabel("0 / 0")
@@ -1170,6 +1182,7 @@ class PublicRouteCatalogDialog(QDialog):
         self.online_button.setEnabled(not self._workshop_sync.busy)
         if self._workshop_sync.message:self.online_status.setText(self._workshop_sync.message)
         if self._selected_remote:self.fetch_online_button.setEnabled(not self._workshop_sync.busy)
+        self._update_batch_button()
 
     def _online_allowed(self):
         from . import workshop_cache as cache
@@ -1190,6 +1203,9 @@ class PublicRouteCatalogDialog(QDialog):
             self._workshop_sync.refresh()
 
     def _online_completed(self,kind,value,error):
+        if kind=="batch":
+            self._complete_batch(value,error)
+            return
         if error:
             self._online_pending=None
             return
@@ -1224,12 +1240,63 @@ class PublicRouteCatalogDialog(QDialog):
             except (OSError,ValueError,TypeError,KeyError,OverflowError,RecursionError) as err:
                 self.online_status.setText("경로 저장 실패: "+str(err))
 
+    def _batch_ids(self):
+        return tuple(dict.fromkeys(r["entry"]["route_id"] for r in self._filtered_rows if r.get("remote")))
+    def _update_batch_button(self):
+        if self._workshop_sync is None:return
+        active=self._batch_context is not None
+        remaining=len(self._batch_ids())
+        self.batch_button.setText("지도 받기 중단" if active else f"지도 한꺼번에 받기 ({remaining})")
+        self.batch_button.setEnabled(active or (remaining>0 and not self._workshop_sync.busy))
+        self.merge_catalog_button.setEnabled(not self._workshop_sync.busy)
+        self.open_button.setEnabled(not self._workshop_sync.busy)
+    def _fetch_online_batch(self):
+        if self._batch_context is not None:
+            self._workshop_sync.cancel_batch()
+            self.batch_button.setEnabled(False)
+            self.online_status.setText("받은 지도는 저장하고 중단합니다…")
+            return
+        ids=self._batch_ids()
+        if not ids or not self._online_allowed():return
+        self._batch_context=(self._root,self._index)
+        if not self._workshop_sync.details(ids):self._batch_context=None
+        self._update_batch_button()
+    def _batch_progress(self,done,total):
+        if self._batch_context is not None:
+            self.online_status.setText(f"지도 받는 중 · {done}/{total}")
+    def _complete_batch(self,value,error):
+        context=self._batch_context
+        if context is None:return
+        self._batch_context=None
+        self._update_batch_button()
+        if error or not isinstance(value,dict):
+            self.online_status.setText(error or "지도를 받지 못했어요. 기존 목록 유지");return
+        if context!=(self._root,self._index):
+            self.online_status.setText("목록이 변경되어 받기를 중단했어요. 기존 목록은 유지됩니다.");return
+        from .shared_route_snapshot import preview_changes,save_snapshot
+        try:
+            routes=value["routes"]
+            changes=preview_changes(self._index,routes)
+            added=len(changes["add"])+len(changes["revised"])
+            if added:
+                folder=state_dir()/"catalog_imports";folder.mkdir(parents=True,exist_ok=True)
+                path=save_snapshot(folder,self._root,self._index,routes,expected=changes)
+                self.open_index(path,preserve_filters=True)
+            skipped=value["total"]-value["done"]
+            msg=f"지도 {added}개 저장 완료"
+            if changes["same"]:msg+=f" · 이미 있음 {len(changes['same'])}"
+            if changes["conflict"]:msg+=f" · 충돌 {len(changes['conflict'])}"
+            if value["failed"]:msg+=f" · 실패 {value['failed']}"
+            if skipped:msg+=f" · 중단 {skipped}"
+            self.online_status.setText(msg)
+        except (OSError,ValueError,TypeError,KeyError,OverflowError,RecursionError):
+            self.online_status.setText("지도 저장 실패 · 기존 목록 유지")
     def _select_remote(self,key):
         row=self._remote_by_key[key];self._selected_remote=row
         self.preview_toggle.setEnabled(True)
         self.detail.setText(row["title"]+" · "+row["author"]+"\n"+row["source"]+"\n"+display_description(row["entry"],self._aliases)+"\n"+catalog_meta.detail(row["meta"]))
         self.sketch.clear("아직 지도 파일을 받지 않은 경로예요.")
-        self.warning.setText("온라인 목록에 있는 새 경로입니다. 지도 받기를 눌러 이 PC에 저장하세요.")
+        self.warning.setText("지도 받기 또는 목록의 지도 한꺼번에 받기로 저장할 수 있어요.")
         self.fetch_online_button.show()
         self.fetch_online_button.setEnabled(self._workshop_sync is not None and not self._workshop_sync.busy)
         self._update_coverage()
@@ -1386,7 +1453,35 @@ class PublicRouteCatalogDialog(QDialog):
             try: self.open_index(path)
             except (OSError,ValueError,TypeError,KeyError) as err:
                 QMessageBox.warning(self,"목록 열기 실패",str(err))
-    def open_index(self,path,*,remember=True):
+    def choose_merge_index(self):
+        if self._workshop_sync is not None and self._workshop_sync.busy:return
+        path,_=QFileDialog.getOpenFileName(self,"기존 경로 목록 추가",self._last_index,"경로 목록 (index.json)")
+        if not path:return
+        try:
+            selected=Path(path)
+            if selected.name!="index.json":raise ValueError("index.json 파일을 선택하세요.")
+            root=selected.parent.resolve()
+            index=route_catalog.read_index(root)
+            from .shared_route_snapshot import preview_changes,save_snapshot,MAX_COMBINED_BYTES
+            if self._index is None:
+                self.open_index(selected);self.online_status.setText("기존 경로 목록 연결 완료");return
+            routes=[];total=0
+            for key in index["entries"]:
+                route,_=route_catalog.load_selected(root,index,key)
+                total+=len(route_catalog._encode(route))
+                if total>MAX_COMBINED_BYTES:raise ValueError("경로 목록 크기 제한")
+                routes.append(route)
+            changes=preview_changes(self._index,routes)
+            added=len(changes["add"])+len(changes["revised"])
+            if added:
+                folder=state_dir()/"catalog_imports";folder.mkdir(parents=True,exist_ok=True)
+                dest=save_snapshot(folder,self._root,self._index,routes,expected=changes)
+                self.open_index(dest,preserve_filters=True)
+            self.online_status.setText(f"기존 경로 {added}개 추가 · 이미 있음 {len(changes['same'])} · 충돌 {len(changes['conflict'])}")
+        except (OSError,ValueError,TypeError,KeyError,OverflowError,RecursionError) as err:
+            QMessageBox.warning(self,"경로 목록 추가 실패",str(err))
+
+    def open_index(self,path,*,remember=True,preserve_filters=False):
         path=Path(path)
         if path.name != "index.json":
             raise ValueError("경로 카탈로그의 index.json 파일을 선택하세요.")
@@ -1408,13 +1503,18 @@ class PublicRouteCatalogDialog(QDialog):
         for widget,caption,values in ((self.source,"모든 플랫폼",{r["source"] for r in rows}),
                 (self.region,"모든 지역",{r["region"] for r in rows}),
                 (self.category,"모든 분류",{t for r in rows for t in r["categories"]})):
+            previous=widget.currentData()
             widget.blockSignals(True)
             widget.clear();widget.addItem(caption,"")
             for item in sorted(values): widget.addItem(item,item)
+            if preserve_filters:widget.setCurrentIndex(max(0,widget.findData(previous)))
             widget.blockSignals(False)
         mine_only = self.mine_button.isChecked()
-        self.reset_filters()
-        if mine_only:self.mine_button.setChecked(True)
+        if preserve_filters:
+            self._filter()
+        else:
+            self.reset_filters()
+            if mine_only:self.mine_button.setChecked(True)
     def _clear_selection(self):
         self._selected=None
         self._selected_key=None
@@ -1493,6 +1593,7 @@ class PublicRouteCatalogDialog(QDialog):
         rows=bookmarks.filter_rows(rows,self._bookmarks,view)
         if view=="all":rows=catalog_meta.order_rows(rows,self.sort_order.currentData())
         self._filtered_rows=rows
+        self._update_batch_button()
         self._page=0
         empty={"favorites":"이 목록에 즐겨찾기한 경로 없음 · 다른 목록의 기록은 보존","recent":"이 목록에 최근 시작한 경로 없음 · 다른 목록의 기록은 보존"}.get(view,"검색 결과 없음 · 필터 초기화를 눌러 전체 경로 보기")
         if self._task_filter and not rows and view=="all":
@@ -1644,6 +1745,7 @@ class PublicRouteCatalogDialog(QDialog):
             self._card_timer.start()
     def hideEvent(self,event):
         self._card_timer.stop()
+        if self._batch_context is not None:self._workshop_sync.cancel_batch()
         super().hideEvent(event)
     def resizeEvent(self,event):
         super().resizeEvent(event)
@@ -1659,7 +1761,7 @@ class PublicRouteCatalogDialog(QDialog):
             button.setIcon(QIcon())  # Never keep a stale successful image on refresh or fallback.
             note.hide()
             if row.get("remote"):
-                note.setText("지도 받기 필요");note.show();continue
+                note.setText("미리보기 지도 미수신");note.show();continue
             size=_card_payload_size(self._root,row) if self._root is not None else None
             if size is None or size>budget:
                 note.setText("선택하면 큰 미리보기");note.show()

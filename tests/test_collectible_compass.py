@@ -45,6 +45,32 @@ class RingTests(unittest.TestCase):
         self.assertEqual(self.ring.sample(self.snap,self.db,10.).pid,"chest")
         self.done.add("chest")
         self.assertIsNone(self.ring.sample(self.snap,self.db,10.))
+    def test_short_misses_hold_current_bearing_without_rescan(self):
+        self.assertEqual(self.ring.sample(self.snap,self.db,10.).pid,"chest")
+        self.db.state_version+=1
+        missed=replace(self.snap,nearby_candidates=(),camera_heading_deg=90.,frame_id=2,capture_mono=10.1)
+        marker=self.ring.sample(missed,self.db,10.1)
+        self.assertEqual((marker.pid,marker.angle_deg),("chest",-90.))
+        self.assertIsNotNone(self.ring.sample(replace(missed,player_known=False,frame_id=3,capture_mono=10.2),self.db,10.2))
+        self.assertIsNone(self.ring.sample(replace(missed,frame_id=4,capture_mono=11.3),self.db,11.3))
+        self.db.query_visible_pois_indexed.assert_not_called()
+    def test_held_marker_clears_on_done_or_leaving_range(self):
+        self.ring.sample(self.snap,self.db,10.)
+        self.done.add("chest")
+        missed=replace(self.snap,nearby_candidates=(),frame_id=2,capture_mono=10.1)
+        self.assertIsNone(self.ring.sample(missed,self.db,10.1))
+        self.done.clear()
+        self.ring.sample(replace(self.snap,frame_id=3,capture_mono=10.2),self.db,10.2)
+        self.assertIsNone(self.ring.sample(replace(missed,frame_id=4,capture_mono=10.3,player_wz=60.,player_npy=60.),self.db,10.3))
+    def test_confirmed_vector_keeps_ring_on_same_point(self):
+        self.db.collectible_compass_options=CollectibleOptions(True,frozenset({"chest","egg"}))
+        missed=replace(self.snap,nearby_candidates=())
+        marker=self.ring.sample(missed,self.db,10.,preferred="chest",preferred_confirmed=True)
+        self.assertEqual(marker.pid,"chest")
+        self.db.query_visible_pois_indexed.assert_not_called()
+        self.ring.reset()
+        marker=self.ring.sample(missed,self.db,10.,preferred="chest")
+        self.assertEqual(marker.pid,"egg")
     def test_egg_map_only_opt_in_bounded_query(self):
         self.db.collectible_compass_options=CollectibleOptions(True,frozenset({"egg"}))
         m=self.ring.sample(self.snap,self.db,10.)

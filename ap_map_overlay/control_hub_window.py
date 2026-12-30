@@ -1358,7 +1358,7 @@ class ControlHubWindow(QWidget):
             nav_btn.hide()
 
         side.addStretch()
-        open_workshop = button("공유 경로", self.open_cached_workshop, "workshop")
+        open_workshop = button("다른 유저의 공유 경로", self.open_cached_workshop, "workshop")
         open_workshop.setToolTip("다른 유저가 만든 경로를 찾아보고 지도에서 확인합니다.")
         side.addWidget(open_workshop)
         self.online_workshop_link = open_workshop
@@ -1893,8 +1893,8 @@ class ControlHubWindow(QWidget):
             route_actions.setColumnStretch(i, 1)
         quick.addLayout(route_actions)
         shared_row = box(horizontal=True, spacing=8)
-        self.shared_routes_btn = button("공유 경로", self.open_public_route_catalog, "segment")
-        self.shared_routes_btn.setFixedHeight(34)
+        self.shared_routes_btn = button("다른 유저의 공유 경로 보기", self.open_public_route_catalog, "primary")
+        self.shared_routes_btn.setFixedHeight(38)
         self.shared_routes_btn.setToolTip("프로밀리아 가이드 · 아주르 바이브 · 중국 StarAtlas 창작마당의 경로를 한곳에서 찾아봅니다.")
         shared_row.addWidget(self.shared_routes_btn,1)
         quick.addLayout(shared_row)

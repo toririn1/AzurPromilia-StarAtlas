@@ -2117,8 +2117,9 @@ class D3D11FrameLockedOverlay:
         self._nearby_vector_now=now
         collector=getattr(self,"_collectible_compass",None)
         if collector is None:collector=self._collectible_compass=CollectibleCompass()
-        preferred=getattr(getattr(guide,"hint",None),"poi_id",None)
-        self._collectible_marker=collector.sample(snap,self.db,now,blocked=blocked,preferred=preferred)
+        preferred=getattr(self._nearby_vector,"target",None)
+        confirmed=bool(preferred and 0<=now-self._nearby_vector.at<=.5)
+        self._collectible_marker=collector.sample(snap,self.db,now,blocked=blocked,preferred=preferred,preferred_confirmed=confirmed)
         preview=getattr(self,"_exploration_preview",None)
         if preview is None:preview=self._exploration_preview=ExplorationPreview()
         self._preview_frame=preview.sample(snap,self.db,now,blocked=blocked,gps=self.gps)
@@ -2169,6 +2170,7 @@ class D3D11FrameLockedOverlay:
         for sprite in compass_sprites(state, w, h, *follow.compass_layout(self.db)):
             u0, v0, u1, v1, sw, sh = baker.atlas.ensure_qimage(("star_compass", sprite.image.cacheKey()), sprite.image)
             yield [sprite.cx, sprite.cy, sw, sh, u0, v0, u1, v1, sprite.opacity, w, 3.0, math.radians(sprite.rotation)]
+        self._drawn_collectible_pid=None
         marker=getattr(self,"_collectible_marker",None)
         if marker is not None and not getattr(self,"_manual_warp_render",False):
             layout=marker_layout(marker,state,w,h,*follow.compass_layout(self.db))
@@ -2179,6 +2181,7 @@ class D3D11FrameLockedOverlay:
                     yield [cx-ax,cy-ay,sw,sh,u0,v0,u1,v1,.92,w,0.,0.]
                     u0,v0,u1,v1,lw,lh=baker.get_label(marker.label,"gold",max(12,font-2),pill_card=True)
                     yield [max(2.,min(w-lw-2,lx-lw/2)),max(2.,min(h-lh-2,ly-lh/2)),lw,lh,u0,v0,u1,v1,.92,w,0.,0.]
+                    if not marker.map_only:self._drawn_collectible_pid=marker.pid
                 except (OSError,ValueError):pass
         hold=getattr(self,"_minimap_hold",None)
         # Tracking loss suppresses directional rare guidance, not the
@@ -2427,7 +2430,7 @@ class D3D11FrameLockedOverlay:
         layout = candidate_layout_for(self.db)
         metrics = alert_metrics(w,h,ui_scale,layout.size)
         u0,v0,u1,v1,pw,ph = self._alert_card_sprite(baker, (label,), "verified_undone", metrics,
-                                                       semantic=semantic,map_octant=state.hint.map_octant,
+                                                       semantic=semantic,map_octant=(None if getattr(self,"_drawn_collectible_pid",None)==state.hint.poi_id else state.hint.map_octant),
                                                        progress=alert_progress(self,poi))
         x,y = candidate_position(layout,w,h,metrics,pw,ph)
         rows.append([float(x),float(y),float(pw),float(ph),u0,v0,u1,v1,state.opacity*layout.opacity/100,w,0.,0.])

@@ -93,6 +93,23 @@ def refresh(db,path=None):
     _write(Path(path) if path is not None else cache_path(),data)
     return data
 
+def fetch_many(db, identifiers, *, cancelled, progress):
+    """Read a bounded explicit batch sequentially, without download counters or retries."""
+    ids=tuple(dict.fromkeys(ws.route_id(rid) for rid in identifiers))
+    if not ids or len(ids)>LIMIT or not permitted():
+        raise ValueError("공개 목록 범위 오류")
+    routes=[];failed=0;done=0
+    for rid in ids:
+        if cancelled() or not permitted():break
+        try:route=fetch_selected(db,rid)
+        except Exception:
+            failed+=1
+        else:routes.append(route)
+        done+=1
+        progress(done,len(ids))
+    if not permitted():raise ValueError("공개 열람 설정이 변경되었습니다.")
+    return {"routes":routes,"failed":failed,"total":len(ids),"done":done}
+
 def fetch_selected(db,identifier):
     """Explicit single detail GET, never count downloads or upload identity."""
     if not permitted():raise ValueError("공개 열람이 꺼져 있습니다.")
