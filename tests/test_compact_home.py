@@ -61,6 +61,11 @@ class CompactHomeTests(unittest.TestCase):
         h.compact_home_btn.click();c.recover.click();self.app.processEvents()
         self.assertIs(h.pages.currentWidget(),h.page_by_id["connection"])
         self.assertEqual(self.gps.get_snapshot(),before)
+    def test_unhandled_native_event_has_integral_result(self):
+        # This bypasses raw MSG pointer interpretation, exercising the
+        # unhandled-event contract that caused native QtCore AV on Windows.
+        self.assertEqual(self.h.nativeEvent(b"offscreen_unhandled",0),(False,0))
+
     def test_collectible_ring_visible_options_and_persist(self):
         h=self.h
         h.select_page("display")

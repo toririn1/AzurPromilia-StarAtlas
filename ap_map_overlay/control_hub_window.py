@@ -1603,7 +1603,11 @@ class ControlHubWindow(QWidget):
                     QTimer.singleShot(0,self.restore)
                     return True,0
         except (OSError,ValueError,TypeError,AttributeError):pass
-        return super().nativeEvent(event_type,message)
+        # QWidget's default nativeEvent returns (False, None) in PyQt6.
+        # Returning None from this Python override can crash while the binding
+        # converts qintptr on Windows; the unhandled message must have a
+        # concrete integral result. Qt still performs its normal dispatch.
+        return False,0
 
     def start_background(self):
         """Updater restart must not activate or display the management window."""
