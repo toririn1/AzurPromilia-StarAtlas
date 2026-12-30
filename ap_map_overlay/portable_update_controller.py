@@ -99,11 +99,11 @@ def mark_startup_ready():
 
 def _launch_and_check(path,root,*,monitor,popen=subprocess.Popen,clock=time.monotonic,sleep=time.sleep):
     if not monitor:
-        popen([str(path)],cwd=str(path.parent),shell=False);return
+        popen([str(path)],cwd=str(path.parent),shell=False,env={**os.environ,"AP_UPDATE_RESUME_QUIET":"1"});return
     folder=root/'.staratlas-update-cache';folder.mkdir(exist_ok=True)
     if not folder.is_dir() or folder.is_symlink() or folder.is_junction():raise OSError('unsafe health folder')
     token=secrets.token_hex(16);marker=folder/('ready-'+token)
-    env={**os.environ,'AP_UPDATE_HEALTH_TOKEN':token}
+    env={**os.environ,'AP_UPDATE_HEALTH_TOKEN':token,'AP_UPDATE_RESUME_QUIET':'1'}
     child=popen([str(path)],cwd=str(path.parent),shell=False,env=env)
     deadline=clock()+25
     while clock()<deadline:

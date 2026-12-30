@@ -311,6 +311,9 @@ class PortableUpdateAdapter(QObject):
         self._view = UpdateView(0, "idle")
         self._offer = None
         self._pending = None
+        self._automatic = False
+        self._auto_attempted = None
+        self._auto_deferred = False
         self._prepared.connect(self._finish, Qt.ConnectionType.QueuedConnection)
 
     def snapshot(self):
@@ -354,7 +357,17 @@ class PortableUpdateAdapter(QObject):
         self._offer = offer
         self._publish("available" if offer else "current", release=offer)
 
-    def request_update(self, offer_id):
+    def request_auto_update(self):
+        view=self.snapshot()
+        if view.phase not in ("available","retryable"):return
+        if not self.hub.can_auto_install_update():return
+        if view.phase=="available" and view.offer_id and view.offer_id!=self._auto_attempted:
+            self.request_update(view.offer_id,automatic=True)
+        elif view.phase=="retryable" and self._auto_deferred and self._pending is not None:
+            self.request_update(view.offer_id,automatic=True)
+
+    def request_update(self, offer_id, *, automatic=False):
+        if automatic and not self.hub.can_auto_install_update():return
         view = self.snapshot()
         offer = self._offer
         if (not self.channel_enabled or not self.hub.db.auto_check_update or
@@ -362,6 +375,9 @@ class PortableUpdateAdapter(QObject):
                 offer is None or offer_id != view.offer_id):
             self._publish("blocked")
             return
+        self._automatic=automatic
+        self._auto_deferred=False
+        if automatic:self._auto_attempted=offer_id
         if self._pending is not None:
             self._publish("installing", release=offer)
             self._finish(self._pending)
@@ -397,6 +413,10 @@ class PortableUpdateAdapter(QObject):
         self._pending = pending
         if not self.hub.db.auto_check_update:
             self._publish("blocked", release=self._offer)
+            return
+        if self._automatic and not self.hub.can_auto_install_update():
+            self._auto_deferred=True
+            self._publish("retryable",release=self._offer)
             return
         armed = False
         try:

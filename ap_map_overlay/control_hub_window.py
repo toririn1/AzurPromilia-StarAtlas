@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 from functools import partial
+from pathlib import Path
 import os
 import logging
 from time import monotonic
@@ -1181,6 +1182,11 @@ class ControlHubWindow(QWidget):
             )
         super().__init__(None, flags)
         self.db, self.engine, self.gps = db, engine, gps
+        from .update_hud import load_preferences as load_update_preferences
+        self.update_preferences_path=Path(db.state_file).parent/"update_ui_preferences.json"
+        self.update_preferences=load_update_preferences(self.update_preferences_path)
+        self._resume_float_after_update=False
+        self._auto_was_active=False
         self.capture_preference = capture_preference
         self.compat_ui = bool(compat_ui)
         self.web_url = QUrl(f"http://127.0.0.1:{web_port}/")
@@ -1560,8 +1566,19 @@ class ControlHubWindow(QWidget):
                 self.release_dialog.close()
             event.accept()
 
+    def start_background(self):
+        """Updater restart must not activate or display the management window."""
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating,True)
+        if self.tray is not None:
+            try:
+                self.tray.show();self._tray_shown=True
+                if self.tray.isVisible():return
+            except Exception:self.tray=None
+        self.showMinimized()
+
     def restore(self):
         self._floating_menu_start_pending=False
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating,False)
         present_workspace(self)
 
     def toggle_maximized(self):
@@ -3637,6 +3654,8 @@ class ControlHubWindow(QWidget):
         return True
 
     def quit_application(self):
+        floating=self._native_map_dialog
+        keep_map=bool(floating is not None and getattr(floating,"_floating",False) and floating.isVisible())
         if self._close_route_workspaces():
             editor = self._native_route_editor
             if editor is not None and editor.isVisible() and not editor.close():
@@ -3645,6 +3664,10 @@ class ControlHubWindow(QWidget):
                 if not self._native_map_dialog.close():
                     return False
             self._flush_opacity()
+            from .portable_update_controller import pending_restart
+            if pending_restart():
+                if keep_map:os.environ["AP_UPDATE_RESUME_MAP"]="1"
+                else:os.environ.pop("AP_UPDATE_RESUME_MAP",None)
             QApplication.instance().quit()
             return True
         return False
@@ -4070,16 +4093,44 @@ class ControlHubWindow(QWidget):
             if self.db.auto_check_update:adapter.request_check()
         return adapter
 
+    def can_auto_install_update(self):
+        if not (self.update_preferences.automatic and self.db.auto_check_update):return False
+        if self.gps.get_snapshot().active:return False
+        if QApplication.activeModalWidget() is not None:return False
+        for name in ("_route_builder","_route_catalog_dialog","_farm_timer_dialog",
+                     "_native_route_editor","_alert_drag_editor","release_dialog"):
+            widget=getattr(self,name,None)
+            if widget is not None and (not hasattr(widget,"isVisible") or widget.isVisible()):return False
+        return True
+
+    def set_update_preference(self,key,value):
+        from dataclasses import replace
+        from .update_hud import save_preferences
+        if key not in ("automatic","notify"):return
+        pref=replace(self.update_preferences,**{key:bool(value)})
+        if save_preferences(self.update_preferences_path,pref):self.update_preferences=pref
+        if self._compact_home is not None:self._compact_home.sync_update_preferences()
+        if key=="automatic" and self.update_preferences.automatic:self._maybe_auto_update()
+
+    def _maybe_auto_update(self):
+        controller=self.update_strip.controller
+        if controller is not None and self.update_preferences.automatic:
+            request=getattr(controller,"request_auto_update",None)
+            if request is not None:request()
+
     def _periodic_portable_update(self):
         controller=self.update_strip.controller
         if controller is None or not self.db.auto_check_update:return
         if controller.snapshot().phase in ("idle","current","check_failed","blocked"):
             controller.request_check()
+        elif controller.snapshot().phase in ("available","retryable"):
+            self._maybe_auto_update()
 
     def bind_update_controller(self, controller):
         """Called only by the local verified updater composition root."""
         self.startup_check.stop()
         self.update_strip.bind(controller)
+        controller.changed.connect(self._maybe_auto_update,Qt.ConnectionType.QueuedConnection)
         self._sync_update_tray()
 
     def _sync_update_tray(self):
@@ -4395,6 +4446,8 @@ class ControlHubWindow(QWidget):
 
         self.show_update_result()
         gps = self.gps.get_snapshot()
+        if self._auto_was_active and not gps.active:self._maybe_auto_update()
+        self._auto_was_active=bool(gps.active)
         self._refresh_guidance_cards(gps)
 
         self._refresh_daily_status(gps)
@@ -4413,6 +4466,10 @@ class ControlHubWindow(QWidget):
                 self._floating_menu_start_pending=False
                 if self.tray is not None and self.tray.isVisible() and not (self.release_dialog and self.release_dialog.isVisible()):
                     self.hide()
+        if self._resume_float_after_update and getattr(snap,"window_found",False):
+            self._resume_float_after_update=False
+            if self._native_map_dialog is None or not self._native_map_dialog.isVisible():
+                self._ensure_native_map().show_floating()
         self._refresh_home_region(snap)
         self._refresh_tracking_status(snap, gps, self.gpu_info())
         if self._compact_active:

@@ -74,6 +74,43 @@ class UpdateUI(unittest.TestCase):
         self.assertLess(self.h._compact_home.geometry().bottom(),self.s.geometry().top())
         self.assertTrue(self.h._compact_home.stop.isVisible())
         self.assertTrue(self.h._compact_home.stop.isEnabled())
+ def test_auto_preferences_independent_and_persist(self):
+    from ap_map_overlay.update_hud import load_preferences,UpdatePreferences
+    self.assertEqual(self.h.update_preferences,UpdatePreferences(False,True))
+    self.assertTrue(self.h._compact_home.game_update_notice.isChecked())
+    self.h._compact_home.auto_install.setChecked(True)
+    self.h._compact_home.game_update_notice.setChecked(False)
+    self.assertEqual(load_preferences(self.h.update_preferences_path),UpdatePreferences(True,False))
+    self.assertEqual(self.h.update_preferences,UpdatePreferences(True,False))
+    self.unchanged()
+ def test_auto_waits_for_safe_state_and_no_retry_loop(self):
+    self.bind();self.wait("available")
+    with patch.object(self.h,"can_auto_install_update",return_value=False):
+        self.adapter.request_auto_update();self.backend.prepare_update.assert_not_called()
+    reached=Event();gate=Event()
+    def prepare(offer,*,progress):
+        reached.set();gate.wait(2);return self.pending
+    self.backend.prepare_update.side_effect=prepare;self.addCleanup(gate.set)
+    with patch.object(self.h,"can_auto_install_update",return_value=True),patch.object(self.h,"quit_application",return_value=True) as quit:
+        self.adapter.request_auto_update();self.assertTrue(reached.wait(1))
+        with patch.object(self.h,"can_auto_install_update",return_value=False):
+            gate.set();self.wait("retryable");self.backend.arm_restart.assert_not_called()
+        self.adapter.request_auto_update();self.wait("restarting")
+        self.backend.prepare_update.assert_called_once();self.backend.arm_restart.assert_called_once();quit.assert_called_once()
+ def test_auto_failure_not_retried(self):
+    self.bind();self.wait("available")
+    self.backend.prepare_update.side_effect=RuntimeError("fixture")
+    with patch.object(self.h,"can_auto_install_update",return_value=True):
+        self.adapter.request_auto_update();self.wait("failed")
+        for _ in range(3):self.adapter.request_auto_update()
+        self.backend.prepare_update.assert_called_once();self.backend.arm_restart.assert_not_called()
+ def test_auto_install_guard_active_route(self):
+    from ap_map_overlay.update_hud import UpdatePreferences
+    self.h.update_preferences=UpdatePreferences(True,True)
+    with patch.object(self.gps,"get_snapshot",return_value=S(active=True)):
+        self.assertFalse(self.h.can_auto_install_update())
+    with patch.object(self.gps,"get_snapshot",return_value=S(active=False)):
+        self.assertTrue(self.h.can_auto_install_update())
  def test_periodic_check_skips_offer_and_download(self):
     adapter=self.bind();self.wait("available")
     self.assertTrue(self.h.portable_update_check.isActive())

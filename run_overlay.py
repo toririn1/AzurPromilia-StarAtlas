@@ -437,7 +437,7 @@ def play_kibo_chime():
         pass  # The user may have disabled system sounds or another sound is playing.
 
 
-def register_hotkeys(app, overlay, hub=None):
+def register_hotkeys(app, overlay, hub=None, *, resume_notice=False):
     from PyQt6.QtCore import QAbstractNativeEventFilter, QTimer, Qt
     import win32con
     log = logging.getLogger("ap_map_overlay.hotkeys")
@@ -509,8 +509,18 @@ def register_hotkeys(app, overlay, hub=None):
         timer=QTimer(app)
         timer.setTimerType(Qt.TimerType.PreciseTimer)
         timer.setInterval(25)
+        from ap_map_overlay.update_hud import UpdateShortcutPoll
+        update_poll=UpdateShortcutPoll(
+            u32.GetAsyncKeyState, eligible,
+            lambda: hub.update_strip.controller,
+            lambda: hub.db.auto_check_update and hub.update_preferences.notify,
+            hub.db.hotkey_bindings,
+            overlay.set_update_hud,
+            completion_until=__import__("time").monotonic()+5 if resume_notice else 0,
+        )
         def service_floating():
             floating_poll.poll()
+            update_poll.poll()
             d=hub._native_map_dialog
             if d is not None and d.isVisible():d.update_float_hover()
         timer.timeout.connect(service_floating)
@@ -536,6 +546,11 @@ def main(argv=None):
     parser.add_argument("--capture-visibility", choices=("pc", "moonlight"), default=None,
                         help="화면 공유 방식 직접 지정 (생략: 저장된 설정)")
     args = parser.parse_args(argv)
+    import re
+    updated_resume=bool(re.fullmatch(r"[0-9a-f]{32}",os.environ.get("AP_UPDATE_HEALTH_TOKEN","")))
+    quiet_resume=(os.environ.pop("AP_UPDATE_RESUME_QUIET","")=="1" or updated_resume)
+    resume_map_flag=os.environ.pop("AP_UPDATE_RESUME_MAP","")=="1"
+    resume_map=quiet_resume and resume_map_flag
     _enable_per_monitor_dpi_awareness()
     explicit_port = args.port is not None
     req_port = 18765 if args.port is None else args.port
@@ -574,7 +589,7 @@ def main(argv=None):
         )
         web_hub_mode = ui_plan["mode"] == "web_hub"
         if web_hub_mode:
-            args.open_browser = True
+            args.open_browser = not quiet_resume
         session = diagnostics.initialize(debug=args.debug, gui=not args.no_gui)
         log = logging.getLogger("ap_map_overlay.startup")
         fallback_notice_detail = None
@@ -715,7 +730,9 @@ def main(argv=None):
                     db, None, gps, web_port=args.port, gpu_info=lambda: gpu_status,
                     compat_ui=ui_plan["compat_ui"], capture_preference=capture_preference,
                     on_restore_normal_ui=lambda: _clear_ui_guard(guard_path),
+                    show_startup_notes=False if quiet_resume else None,
                 )
+                hub._resume_float_after_update=resume_map
                 log.info("准备显示主控台窗口 (compat_ui=%s)", ui_plan["compat_ui"])
                 _mark_ui_show_pending(
                     guard_path,
@@ -723,7 +740,10 @@ def main(argv=None):
                     compat_ui=ui_plan["compat_ui"],
                     fatal_log_offset=_fatal_log_size(session.directory),
                 )
-                hub.show()
+                if quiet_resume:
+                    hub.start_background()
+                else:
+                    hub.show()
                 if portable_root is not None:
                     hub.enable_portable_update(channel_enabled=True)
                 qt.processEvents()
@@ -754,7 +774,7 @@ def main(argv=None):
                                 gpu_active=lambda: True, gpu_adapter=lambda: overlay.gpu_adapter_name,
                                 gpu_vram_mb=lambda: overlay.gpu_vram_mb, gpu_present_ms=lambda: overlay.gpu_present_ms,
                                 gpu_fps=lambda: overlay.gpu_fps_ema, wgc_info=lambda: overlay.wgc_info)
-                    hotkey_filter = register_hotkeys(qt, overlay, hub)
+                    hotkey_filter = register_hotkeys(qt, overlay, hub, resume_notice=updated_resume)
                     if hub:
                         hub.gpu_info = lambda: {"fps": overlay.gpu_fps_ema}
                         hub.hotkeys = hotkey_filter
@@ -776,7 +796,7 @@ def main(argv=None):
                     thread.start()
                     if args.open_browser:
                         webbrowser.open(f"http://127.0.0.1:{args.port}/")
-                    if fallback_notice_detail and os.environ.get("AP_SUPPRESS_FALLBACK_MSGBOX") != "1":
+                    if fallback_notice_detail and not quiet_resume and os.environ.get("AP_SUPPRESS_FALLBACK_MSGBOX") != "1":
                         threading.Thread(
                             target=lambda text=fallback_notice_detail: ctypes.windll.user32.MessageBoxW(
                                 None, text, APP_DISPLAY_NAME, 0x40 | 0x40000 | 0x10000

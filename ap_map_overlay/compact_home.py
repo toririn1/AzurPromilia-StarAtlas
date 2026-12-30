@@ -1,7 +1,7 @@
 """Compact view of the existing controller, not a second route/state owner."""
 from PyQt6.QtCore import Qt, QSize, QSignalBlocker
 from PyQt6.QtWidgets import (QWidget, QFrame, QLabel, QPushButton, QComboBox,
-    QProgressBar, QVBoxLayout, QHBoxLayout, QScrollArea, QSizePolicy)
+    QProgressBar, QVBoxLayout, QHBoxLayout, QScrollArea, QSizePolicy, QCheckBox)
 
 
 def _layout(parent=None, horizontal=False, margins=(0,0,0,0), spacing=6):
@@ -66,6 +66,21 @@ class CompactHome(QWidget):
         self.overlay=_button("오버레이",lambda:hub.switches["overlay_enabled"].click())
         row.addWidget(self.overlay)
         root.addLayout(row)
+        update_row=_layout(horizontal=True,spacing=8)
+        update_row.addWidget(_label("업데이트","quiet"))
+        self.auto_install=QCheckBox("자동 설치")
+        self.auto_install.setToolTip("안내 중에는 기다렸다가 종료 후 자동으로 업데이트합니다.")
+        self.auto_install.setAccessibleName("업데이트 자동 설치")
+        self.game_update_notice=QCheckBox("게임 알림")
+        self.game_update_notice.setToolTip("게임 중 미니맵 옆 업데이트 알림과 단축키를 표시합니다.")
+        self.game_update_notice.setAccessibleName("게임 중 업데이트 알림")
+        for w in (self.auto_install,self.game_update_notice):
+            w.setMinimumHeight(28);update_row.addWidget(w)
+        update_row.addStretch()
+        root.addLayout(update_row)
+        self.sync_update_preferences()
+        self.auto_install.toggled.connect(lambda on:hub.set_update_preference("automatic",on))
+        self.game_update_notice.toggled.connect(lambda on:hub.set_update_preference("notify",on))
         self.current=QFrame()
         self.current.setObjectName("compactCurrent")
         card=_layout(self.current,margins=(10,8,10,8),spacing=5)
@@ -160,6 +175,12 @@ class CompactHome(QWidget):
         self.new=_button("새 경로",hub.open_ai_route_direct,"segment")
         for b in (self.records,self.saved,self.new):footer.addWidget(b,1)
         root.addLayout(footer)
+
+    def sync_update_preferences(self):
+        pref=self.hub.update_preferences
+        with QSignalBlocker(self.auto_install),QSignalBlocker(self.game_update_notice):
+            self.auto_install.setChecked(pref.automatic)
+            self.game_update_notice.setChecked(pref.notify)
 
     def _choose_region(self,index):
         source=self.hub.preset_area

@@ -1902,6 +1902,11 @@ class D3D11FrameLockedOverlay:
         elif self.interactive or self.gps_draw_mode:
             self._append_top_capsule_instances(baker, snap, w, ui_scale, rows)
 
+        # The update cue must survive a temporary tracking loss, independently
+        # of route mode or the minimap navigation toggle.
+        if snap.window_found and snap.mode != "big_map":
+            self._append_update_hud(baker, snap, w, h, ui_scale, rows)
+
         if snap.recent_toasts and (self.interactive or self.gps_draw_mode or not should_hide_passive_hud(self.db)):
             self._append_toast_instances(baker, list(self._visible_toasts(snap)), w, h, ui_scale, rows)
 
@@ -2430,6 +2435,23 @@ class D3D11FrameLockedOverlay:
             px=w*250./1920.;py=h*34./1080.
         px=round(max(6,min(w-pw-6,px)));py=round(max(6,min(h-ph-6,py)))
         rows.append([float(px),float(py),float(pw),float(ph),u0,v0,u1,v1,1.,w+64.,0.,0.])
+
+    def set_update_hud(self, text):
+        if text != getattr(self, "_update_hud_text", ""):
+            self._update_hud_text = text
+            self._ui_dirty = True
+
+    def _append_update_hud(self, baker, snap, w, h, ui_scale, rows):
+        text = getattr(self, "_update_hud_text", "")
+        if not text or not self.db.overlay_enabled:
+            return
+        from .update_hud import badge_position
+        u0,v0,u1,v1,bw,bh=baker.get_label(text,"gps_active" if text.startswith("✓") else "gold",max(12,round(13*ui_scale)),pill_card=True)
+        # Existing warp card is taller than the ordinary status line.
+        extra=52 if getattr(self, "_manual_warp_render", False) else 0
+        xy=badge_position(snap,w,h,bw,bh,ui_scale,extra)
+        if xy is not None:
+            x,y=xy;rows.append([float(x),float(y),float(bw),float(bh),u0,v0,u1,v1,1.,w+64.,0.,0.])
 
     def _append_overworld_indicator(
         self, baker: GpuSpriteBaker, snap: VisionSnapshot, w: float, h: float, ui_scale: float, rows: list[list[float]]
