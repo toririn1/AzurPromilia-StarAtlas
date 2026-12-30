@@ -25,6 +25,7 @@ class UpdateUI(unittest.TestCase):
     home.CompactHomeTests.setUp(self)
     self.assertTrue(install_application_font(self.app))
     self.s=self.h.update_strip
+    self.s._support_callback=Mock()
     self.db.update_filters(auto_check_update=True)
     self.h.refresh();self.app.processEvents()
     self.gps.add_waypoint_world(100000,20,10);self.gps.add_waypoint_world(100000,40,10);self.gps.add_waypoint_world(100000,60,10)
@@ -209,7 +210,8 @@ class UpdateUI(unittest.TestCase):
     self.click(self.s.action);self.wait("failed")
     self.assertTrue(self.s.action.isVisible());self.assertEqual(self.s.action.text(),"다시 확인")
     self.backend.arm_restart.assert_not_called();self.backend.cancel_restart.assert_not_called()
-    self.click(self.s.details);self.shot("error")
+    self.assertEqual(self.s.details.text(),"지원 로그")
+    self.click(self.s.details);self.s._support_callback.assert_called_once_with();self.shot("error")
     self.backend.installed_root.return_value=None
     self.h.check_update();self.wait("blocked")
     self.assertEqual(self.backend.check_available.call_count,2)

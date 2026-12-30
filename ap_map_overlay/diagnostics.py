@@ -650,6 +650,9 @@ class Diagnostics:
             with self.crash_lock:
                 for path in _crash_history(self.directory)[:CRASH_KEEP]:
                     files[path.name] = _read_log_tail(path,CRASH_BYTES)
+            update_path = self.directory / "update_events.jsonl"
+            if _regular_log(update_path):
+                files[update_path.name] = _read_log_tail(update_path, 64*1024)
             launcher_path = self.directory / "launcher_failure.log"
             if _regular_log(launcher_path):
                 files[launcher_path.name] = _read_log_tail(launcher_path, 16*1024)

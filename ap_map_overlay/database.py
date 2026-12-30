@@ -516,8 +516,10 @@ class MapDatabase:
         self._load_or_init_progress()
         # Default presentation only when an existing verifier is already enabled.
         # This is session state, not a new capture/detector or persisted profile value.
-        self.nearby_hint_enabled = bool(self.auto_verify_kibo_puzzle or
-                                        self.auto_verify_chest_wumi or self.auto_verify_astraxiom)
+        from .nearby_hint import load_hint_mode
+        default_hint="brief" if (self.auto_verify_kibo_puzzle or self.auto_verify_chest_wumi or self.auto_verify_astraxiom) else "off"
+        self.nearby_hint_mode=load_hint_mode(self.state_file.with_name("nearby_hint_mode.txt"),default_hint)
+        self.nearby_hint_enabled=self.nearby_hint_mode!="off"
         self.footprint_tracker = SweepFootprintTracker(self.areas)
         self._trips = {self.active_profile_id: self.footprint_tracker}
         diagnostics.sync_settings(self)
@@ -1281,6 +1283,13 @@ class MapDatabase:
         with self._lock:
             save_mode(self.state_file.with_name("toast_display_mode.txt"), mode)
             self.toast_display_mode = mode
+
+    def set_nearby_hint_mode(self,mode):
+        from .nearby_hint import save_hint_mode
+        with self._lock:
+            save_hint_mode(self.state_file.with_name("nearby_hint_mode.txt"),mode)
+            self.nearby_hint_mode=mode
+            self.nearby_hint_enabled=mode!="off"
 
     def set_toast_layout(self, layout) -> None:
         from .alert_layout import save_layout

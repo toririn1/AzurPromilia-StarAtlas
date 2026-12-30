@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from .portable_delta import RecoveryRequired
+from .portable_update_controller import RejectedRelease
+from . import update_error_state as update_errors
 
 from dataclasses import dataclass
 import unicodedata
@@ -60,6 +62,8 @@ class UpdateStrip(QFrame):
         super().__init__(parent)
         self.setObjectName("update_banner")
         self.geometry_changed = geometry_changed
+        self._support_callback=getattr(parent,"export_support_logs",None)
+        self._support_visible=False
         self.history_read = history_read
         self.controller = None
         self._allowed = True
@@ -96,7 +100,7 @@ class UpdateStrip(QFrame):
         self.details.setMinimumHeight(28)
         self.details.setCursor(Qt.CursorShape.PointingHandCursor)
         self.details.setAccessibleName("업데이트 내용 펼치기")
-        self.details.clicked.connect(self.toggle_details)
+        self.details.clicked.connect(self._details_or_support)
         row.addWidget(self.details)
         col.addLayout(row)
         self.scroll = QScrollArea()
@@ -221,7 +225,7 @@ class UpdateStrip(QFrame):
                 text = "요청 상태를 확인하지 못했어요. 진행 중일 수 있으니 다시 요청하지 마세요."
             elif phase not in {"idle", "current", "checking"} or self._manual_check:
                 kind = "worker"
-                title = "저장 공간 부족" if phase=="failed" and v.reason=="disk_space" else _CAPTIONS[phase]
+                title = "저장 공간 부족" if phase=="failed" and v.reason=="disk_space" else "이전 버전 사용 중" if phase=="blocked" and v.reason=="previous_failed" else _CAPTIONS[phase]
                 version = _plain(v.version, 48) if v else ""
                 percent = v.percent if v else None
                 if phase == "downloading" and type(percent) is int and 0 <= percent <= 100:
@@ -234,7 +238,7 @@ class UpdateStrip(QFrame):
                 text = {
                     "available": "업데이트를 누르면 준비가 끝난 뒤 다시 실행합니다." if actionable else "자동 설치를 준비하지 못했어요.",
                     "retryable": "설치 준비가 끝났어요. 다시 시도하면 재시작합니다.",
-                    "blocked": "지금 업데이트할 수 없어요. 업데이트를 지원하는 설치인지 확인하세요.",
+                    "blocked": "문제가 있었던 업데이트는 건너뛰어요. 새 버전이 나오면 다시 확인합니다." if v.reason=="previous_failed" else "지금 업데이트할 수 없어요. 기존 설치와 기록은 유지됩니다.",
                     "failed": "저장 공간이 부족해요. 공간을 확보하고 다시 확인하세요." if v.reason=="disk_space" else "업데이트를 마치지 못했어요. 기존 기록은 유지됩니다. 다시 확인해 주세요.",
                     "check_failed": "새 버전을 확인하지 못했어요. 다시 확인할 수 있어요.",
                     "base_required": "현재 설치 파일이 없거나 달라졌어요. 기존 기록은 그대로예요. 지원되는 설치판으로 복구한 뒤 다시 확인하세요.",
@@ -266,9 +270,20 @@ class UpdateStrip(QFrame):
         self.action.setToolTip("새 버전을 다시 확인합니다." if phase in {"check_failed","failed","base_required"} else "검증된 업데이트를 준비하고 정상 종료 후 다시 실행하도록 요청합니다.")
         self.action.setEnabled(actionable)
         self.action.setVisible(actionable)
+        support=bool(kind=="worker" and phase in {"failed","check_failed","base_required","unknown","blocked"} and callable(self._support_callback))
+        self._support_visible=support
+        self.details.setText("지원 로그" if support else "내용")
+        self.details.setAccessibleName("지원 로그 저장" if support else "업데이트 내용 펼치기")
+        self.details.setToolTip(text if support else "업데이트 내용 보기")
         self.details.setVisible(bool(kind))
         self.setVisible(bool(kind and title))
         self._sync_geometry()
+
+    def _details_or_support(self):
+        if self.details.text()=="지원 로그":
+            export=self._support_callback
+            if callable(export):export();return
+        self.toggle_details()
 
     def open_details(self):
         if not self._kind:
@@ -288,8 +303,9 @@ class UpdateStrip(QFrame):
 
     def _sync_geometry(self):
         expanded = not self.scroll.isHidden()
-        self.details.setText("접기" if expanded else "내용")
-        self.details.setAccessibleName("업데이트 내용 접기" if expanded else "업데이트 내용 펼치기")
+        if not self._support_visible:
+            self.details.setText("접기" if expanded else "내용")
+            self.details.setAccessibleName("업데이트 내용 접기" if expanded else "업데이트 내용 펼치기")
         key = (not self.isHidden(), expanded, not self.action.isHidden())
         if key != self._geometry_key:
             self._geometry_key = key
@@ -344,16 +360,26 @@ class PortableUpdateAdapter(QObject):
         self._publish("checking")
         Thread(target=self._check, name="staratlas-update-check", daemon=True).start()
 
+    def _record_problem(self,stage,error,offer=None):
+        try:root=self.backend.installed_root()
+        except Exception:root=None
+        update_errors.record(root,stage,"failed",target=offer,error=error)
+
     def _check(self):
         try:
             if self.backend.installed_root() is None:
                 self._publish("blocked")
                 return
             offer = self.backend.check_available()
-        except RecoveryRequired:
+        except RejectedRelease:
+            self._publish("blocked",reason="previous_failed")
+            return
+        except RecoveryRequired as error:
+            self._record_problem("check",error)
             self._publish("base_required")
             return
-        except Exception:
+        except Exception as error:
+            self._record_problem("check",error)
             self._publish("check_failed")
             return
         self._offer = offer
@@ -405,10 +431,15 @@ class PortableUpdateAdapter(QObject):
         try:
             from .portable_cleanup import background_io
             with background_io():pending = self.backend.prepare_update(offer, progress=progress)
-        except RecoveryRequired:
+        except RejectedRelease:
+            self._publish("blocked",release=offer,reason="previous_failed")
+            return
+        except RecoveryRequired as error:
+            self._record_problem("prepare",error,offer)
             self._publish("base_required", release=offer)
             return
         except Exception as error:
+            self._record_problem("prepare",error,offer)
             # Expose only a bounded, localized category, not raw paths or URLs.
             no_space=(isinstance(error,OSError) and (error.errno==errno.ENOSPC or getattr(error,"winerror",None)==112)) or str(error)=="not enough free space"
             self._publish("failed", release=offer,reason="disk_space" if no_space else "prepare_failed")

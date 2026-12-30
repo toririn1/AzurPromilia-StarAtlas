@@ -6,6 +6,8 @@ or collectible guarantee. No capture, scan, progress or input side effects.
 from __future__ import annotations
 from dataclasses import dataclass, replace
 import math
+import os,tempfile
+from pathlib import Path
 
 from .star_compass import map_bearing
 from .ui_text_ko import point_category_label
@@ -13,6 +15,25 @@ from .ui_text_ko import point_category_label
 MAX_HINT_AGE_S = .5
 MIN_HINT_FIX = .43  # existing auto-verifier threshold
 MIN_DIRECTION_FIX = .54  # existing strong accepted fix threshold
+
+HINT_MODES=("brief","persistent","off")
+
+def load_hint_mode(path,default="brief"):
+    try:
+        with Path(path).open("rb") as f:mode=f.read(32).decode("ascii").strip()
+        if mode in HINT_MODES:return mode
+    except (OSError,UnicodeError):pass
+    return default
+
+def save_hint_mode(path,mode):
+    if mode not in HINT_MODES:raise ValueError("invalid nearby hint mode")
+    path=Path(path);tmp=None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent,prefix=".nearby-mode-",delete=False) as f:
+            tmp=Path(f.name);f.write(mode.encode("ascii"));f.flush();os.fsync(f.fileno())
+        os.replace(tmp,path)
+    finally:
+        if tmp is not None and tmp.exists():tmp.unlink()
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,8 +131,16 @@ class NearbyHintLatch:
         self.last_player = None
         self.seen = {}
         self.last_frame = None
+        self.last_good = None
+        self.fading = None
+        self.sector_pending = None
+        self.mode = None
 
     def sample(self, snap, db, now, *, blocked=False, route_context=None):
+        mode=getattr(db,"nearby_hint_mode","brief")
+        if self.mode is not None and self.mode!=mode:self.reset()
+        self.mode=mode
+        if mode=="persistent":return self._persistent(snap,db,now,blocked=blocked,route_context=route_context)
         enabled = (getattr(db, "nearby_hint_enabled", False) and db.overlay_enabled
                    and any((db.auto_verify_chest_wumi, db.auto_verify_astraxiom,
                             db.auto_verify_kibo_puzzle)))
@@ -184,4 +213,59 @@ class NearbyHintLatch:
             # Quantize just the short fade to avoid repeated identical uploads.
             opacity = round(t*t*(3-2*t)*16)/16
             self.state = NearbyPresentation(self.current, opacity) if opacity > 0 else None
+        return self.state
+
+    def _persistent(self,snap,db,now,*,blocked=False,route_context=None):
+        enabled=getattr(db,"nearby_hint_enabled",False) and db.overlay_enabled
+        if blocked or not enabled or snap.mode=="big_map" or not snap.window_found:
+            self.reset();return None
+        profile=getattr(db,"profile_revision",0)
+        context=(profile,snap.window_hwnd,snap.active_area_id,snap.viewport_screen_rect[2:],route_context)
+        fresh=(snap.mode=="overworld" and snap.player_known and _finite(snap.capture_mono) and 0<=now-snap.capture_mono<=MAX_HINT_AGE_S and _finite(snap.minimap_confidence) and snap.minimap_confidence>=MIN_HINT_FIX and all(_finite(v) for v in (snap.player_wx,snap.player_wz)))
+        if self.context is None:self.context=context
+        elif fresh and self.context!=context:
+            self.reset();self.context=context;self.mode="persistent"
+        elif not fresh and (self.context[0]!=profile or self.context[1]!=snap.window_hwnd or self.context[3:]!=context[3:]):
+            self.reset();return None
+        if fresh:
+            self.last_good=now
+            player=(snap.player_wx,snap.player_wz)
+            if self.last_player is not None and math.dist(player,self.last_player)>70:
+                self.reset();self.context=context;self.mode="persistent";self.last_good=now
+            self.last_player=player
+        new_fix=fresh and self.last_frame!=snap.frame_id
+        if new_fix:self.last_frame=snap.frame_id
+        if self.current is None and fresh and snap.nearby_hint is not None:
+            hint=snap.nearby_hint
+            if hint.poi_id and not db.is_done(hint.poi_id):
+                self.current=hint;self.started=now;self.fading=None;self.sector_pending=None
+        if self.current is None:return None
+        poi=db.poi_by_id.get(self.current.poi_id)
+        category=getattr(poi,"category",None)
+        allowed=(db.auto_verify_astraxiom if category=="astraxiom" else db.auto_verify_chest_wumi if category in ("chest","wumi") else db.auto_verify_kibo_puzzle)
+        if self.fading is None and (poi is None or db.is_done(self.current.poi_id) or not allowed):self.fading=now
+        if self.fading is None and self.last_good is not None and now-self.last_good>4.:self.fading=now
+        if self.fading is None and new_fix and poi is not None and all(_finite(v) for v in (getattr(poi,"world_x",None),getattr(poi,"world_z",None))):
+            d=math.hypot(poi.world_x-snap.player_wx,poi.world_z-snap.player_wz)
+            if d>60.:self.fading=now
+            elif snap.minimap_confidence>=MIN_DIRECTION_FIX:
+                row=next((r for r in snap.nearby_candidates[:8] if r.get("id")==self.current.poi_id),None)
+                sector=_map_octant(snap,row,poi)
+                # Once a uniquely associated map point is known, its north-up
+                # bearing can be refreshed without another icon scan.
+                if sector is None and self.current.map_octant is not None and all(_finite(v) for v in (poi.native_px,poi.native_py,snap.player_npx,snap.player_npy)):
+                    dx,dy=poi.native_px-snap.player_npx,poi.native_py-snap.player_npy
+                    if abs(dx)+abs(dy)>1e-6:sector=math.floor((map_bearing(dx,dy)+22.5)/45)%8
+                if sector is not None:
+                    if self.sector_pending is not None and self.sector_pending[0]==sector:self.sector_pending=(sector,self.sector_pending[1]+1)
+                    else:self.sector_pending=(sector,1)
+                    if self.sector_pending[1]>=2:self.current=replace(self.current,map_octant=sector)
+                # No invented heading: keep the last confirmed north-up sector during a brief gap.
+                self.current=replace(self.current,distance_m=max(0,5*round(d/5)))
+        if self.fading is not None:
+            opacity=round(max(0.,1.-(now-self.fading)/self.FADE_S)*16)/16
+            if opacity<=0:
+                self.current=None;self.state=None;return None
+        else:opacity=1.
+        self.state=NearbyPresentation(self.current,opacity)
         return self.state

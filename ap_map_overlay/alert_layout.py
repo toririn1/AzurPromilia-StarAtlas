@@ -1,5 +1,5 @@
 """Installation-local alert placement; no captures, timers or game input."""
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, replace
 from pathlib import Path
 import json
 import os
@@ -56,6 +56,14 @@ def save_layout(path, layout):
 def layout_for(db):
     value=getattr(db,"toast_layout",DEFAULT)
     return value if isinstance(value,AlertLayout) else DEFAULT
+
+def candidate_layout_for(db):
+    layout=layout_for(db)
+    # Persistent cards should not occupy the combat centre by default. Preserve
+    # every explicitly customized placement, size and opacity.
+    if getattr(db,"nearby_hint_mode","brief")=="persistent" and layout==DEFAULT:
+        return replace(layout,x=0,y=32,linked=False)
+    return layout
 
 def _clamp(v,lo,hi):
     return max(lo,min(v,max(lo,hi)))

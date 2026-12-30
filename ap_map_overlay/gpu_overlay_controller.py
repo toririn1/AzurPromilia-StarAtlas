@@ -80,7 +80,7 @@ from .raw_input_atw import WM_INPUT
 from .star_compass import StarCompassState
 from .nearby_hint import NearbyHintLatch
 from .toast_display import select_events, card_lines, display_mode, alert_metrics, northup_wedge, event_age
-from .alert_layout import layout_for, positions, candidate_position
+from .alert_layout import layout_for, positions, candidate_position, candidate_layout_for
 from .star_compass_render import COMPASS_FRAME_S, _StarCompassSmoother, compass_sprites
 from .vision_engine import VisionEngine, VisionSnapshot, detect_minimap_player_heading, TOAST_TTL_S
 
@@ -2374,7 +2374,7 @@ class D3D11FrameLockedOverlay:
         label = point_category_label(poi) if poi is not None else "근처 지점"
         semantic = (label, "지도 후보", getattr(poi,"category",""), getattr(poi,"icon_rel",""),
                     distance_text(getattr(state.hint,"distance_m",None),True), "")
-        layout = layout_for(self.db)
+        layout = candidate_layout_for(self.db)
         metrics = alert_metrics(w,h,ui_scale,layout.size)
         u0,v0,u1,v1,pw,ph = self._alert_card_sprite(baker, (label,), "verified_undone", metrics,
                                                        semantic=semantic,map_octant=state.hint.map_octant,

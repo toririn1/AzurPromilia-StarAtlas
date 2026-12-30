@@ -132,6 +132,33 @@ class NearbyHintTests(unittest.TestCase):
             D3D11FrameLockedOverlay._append_nearby_hint(host,baker,state,1920,1080,1.,sink)
             self.assertEqual(len(sink),2)
 
+    def test_persistent_option_holds_then_fades_on_completion_or_departure(self):
+        self.db.nearby_hint_mode="persistent"
+        self.p1.world_x,self.p1.world_z=0.,40.
+        hint=self.derive();latch=NearbyHintLatch()
+        def frame(t,i,**kwargs):
+            return replace(self.snap,frame_id=i,capture_mono=t,nearby_hint=hint,**kwargs)
+        self.assertEqual(latch.sample(frame(10.,1),self.db,10.).opacity,1.)
+        self.assertEqual(latch.sample(frame(20.,2,player_wz=20.),self.db,20.).hint.distance_m,20)
+        missing=replace(frame(20.1,3),player_known=False,mode="idle",nearby_hint=None)
+        self.assertEqual(latch.sample(missing,self.db,20.1).opacity,1.)
+        self.done.add("one")
+        self.assertEqual(latch.sample(frame(20.2,4),self.db,20.2).opacity,1.)
+        self.assertIsNone(latch.sample(frame(20.6,5),self.db,20.6))
+        self.done.clear();latch.reset();self.assertIsNotNone(latch.sample(frame(21.,6),self.db,21.))
+        self.assertIsNotNone(latch.sample(frame(21.1,7,player_wz=-30.),self.db,21.1))
+        self.assertIsNone(latch.sample(frame(21.5,8,player_wz=-30.,nearby_candidates=()),self.db,21.5))
+    def test_saved_persistent_or_off_does_not_touch_progress(self):
+        from ap_map_overlay.database import MapDatabase
+        with tempfile.TemporaryDirectory(prefix="nearby-mode-") as d:
+            path=Path(d)/"progress.json";db=MapDatabase(state_file=path);before=path.read_bytes()
+            for mode in ("persistent","off","brief"):
+                db.set_nearby_hint_mode(mode)
+                other=MapDatabase(state_file=path)
+                self.assertEqual(other.nearby_hint_mode,mode)
+                self.assertEqual(other.nearby_hint_enabled,mode!="off")
+                self.assertEqual(path.read_bytes(),before)
+
     def test_latch_freezes_event_and_fades_without_restarting(self):
         latch=NearbyHintLatch()
         a=self.derive()

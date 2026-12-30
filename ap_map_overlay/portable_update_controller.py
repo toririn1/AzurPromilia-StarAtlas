@@ -8,6 +8,8 @@ from . import portable_update as staging
 from . import release_channel as channel
 from . import portable_delta as delta
 from .portable_delta import RecoveryRequired
+from . import update_error_state as errors
+class RejectedRelease(RecoveryRequired):pass
 
 @dataclass(frozen=True)
 class PendingUpdate:
@@ -37,12 +39,16 @@ def installed_root(exe=None):
 def check_available():
     root=installed_root()
     if root is None:return None
-    return channel.check_release(activation.read_pointer(root).current.tag)
+    offer=channel.check_release(activation.read_pointer(root).current.tag)
+    if offer is not None and errors.is_failed(root,offer):raise RejectedRelease("known failed update")
+    return offer
 
 def prepare_update(release,*,progress=lambda n,total:None,root=None,downloader=channel.download_verified,stager=staging.stage_verified_zip):
     if root is None:root=installed_root()
     if root is None:raise activation.ActivationError('unsupported install layout')
     root=Path(root);pointer=activation.read_pointer(root)
+    if errors.is_failed(root,release):raise RejectedRelease("known failed update")
+    errors.record(root,"prepare","start",target=release)
     if channel._key(release.tag)<=channel._key(pointer.current.tag):raise activation.ActivationError('not a newer version')
     if release.format not in ("full","delta"):raise activation.ActivationError("unsupported format")
     base=None
@@ -67,6 +73,7 @@ def prepare_update(release,*,progress=lambda n,total:None,root=None,downloader=c
     # Bind the staged binary to the release descriptor as well as its manifest.
     if activation.executable(root,target).parent!=stage:raise activation.ActivationError('staged binary mismatch')
     if activation.read_pointer(root)!=pointer:raise activation.ActivationError('install version changed')
+    errors.record(root,"prepare","verified",target=target)
     return PendingUpdate(root,pointer.current,target,release)
 
 def arm_restart(pending):
@@ -133,10 +140,16 @@ def finish_after_exit(exit_code):
         except (OSError,ValueError):return False
     health=[]
     def launch(path):
-        health.append(_launch_and_check(path,p.root,monitor=(path.parent.name==p.target.tag),popen=subprocess.Popen))
+        target_launch=path.parent.name==p.target.tag
+        errors.record(p.root,"startup","launch",target=p.target if target_launch else p.current)
+        try:health.append(_launch_and_check(path,p.root,monitor=target_launch,popen=subprocess.Popen))
+        except OSError as error:
+            if target_launch:errors.mark_failed(p.root,p.target,error)
+            raise
     try:
         activated=activation.activate_after_clean_exit(p.root,expected_current=p.current,target=p.target,clean_exit=True,verify_stage=verified,launch=launch)
-    except (OSError,ValueError):
+    except (OSError,ValueError) as error:
+        errors.record(p.root,"activation","failed",target=p.target,error=error)
         # A verification failure before activation should not strand users with
         # a closed overlay. Only relaunch the still-current verified old build.
         if activation.read_pointer(p.root).current!=p.current:raise
@@ -146,4 +159,6 @@ def finish_after_exit(exit_code):
         return False
     # Timed-out but running child: never terminate or launch a competing app.
     # Pointer is already committed, but startup must not be reported verified.
-    return None if activated and health and health[-1] is False else activated
+    result=None if activated and health and health[-1] is False else activated
+    errors.record(p.root,"activation","unconfirmed" if result is None else "ready" if result else "rolled_back",target=p.target)
+    return result

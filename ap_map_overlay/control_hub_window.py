@@ -2835,13 +2835,12 @@ class ControlHubWindow(QWidget):
         self.nearby_hint_detail.setWordWrap(True)
         nearby_text.addWidget(self.nearby_hint_detail)
         nearby_row.addLayout(nearby_text, 1)
-        self.nearby_hint_btn = button("꺼짐", self.toggle_nearby_hint, "displayChoice")
-        self.nearby_hint_btn.setMinimumSize(90, 36)
-        self.nearby_hint_btn.setAccessibleName("근처 발견물 안내")
-        self.nearby_hint_btn.setCheckable(True)
-        self.nearby_hint_btn.setChecked(getattr(self.db, "nearby_hint_enabled", False))
-        self.nearby_hint_btn.setText("켜짐" if self.nearby_hint_btn.isChecked() else "켜기")
-        nearby_row.addWidget(self.nearby_hint_btn)
+        self.nearby_hint_buttons={}
+        for choice,title in (("brief","잠깐"),("persistent","계속"),("off","끄기")):
+            btn=button(title,lambda choice=choice:self.set_nearby_hint_mode(choice),"displayChoice")
+            btn.setMinimumHeight(34);btn.setCheckable(True);btn.setAccessibleName("근처 발견물: "+title)
+            self.nearby_hint_buttons[choice]=btn;nearby_row.addWidget(btn)
+        self.nearby_hint_btn=self.nearby_hint_buttons["brief"]
         page_col.addLayout(nearby_row)
         self.refresh_toast_display()
 
@@ -2933,17 +2932,14 @@ class ControlHubWindow(QWidget):
         for key, btn in self.toast_display_buttons.items():
             btn.setChecked(key == mode)
         self.toast_examples.setCurrentWidget(self.toast_example_pages[mode])
-        # The nearby choice is session-only and remains intact while hidden by
-        # toast mode. No detector, record or GPS setting is modified.
-        enabled = bool(getattr(self.db,"nearby_hint_enabled",False))
-        self.nearby_hint_btn.setChecked(enabled)
-        self.nearby_hint_btn.setEnabled(mode != "off")
-        self.nearby_hint_btn.setText(("켜짐" if enabled else "꺼짐") + (" · 대기" if mode == "off" else ""))
-        detail = ("화면 알림이 숨겨져 있어 표시 대기 중 · 기존 선택 유지" if mode == "off"
-                  else "근처 후보를 별도로 표시 · 끄면 완료 알림 중 후보 알림이 생략될 수 있음")
+        selected=getattr(self.db,"nearby_hint_mode","brief" if self.db.nearby_hint_enabled else "off")
+        detail=("화면 알림이 꺼져 있어 표시 대기 중" if mode=="off" else
+                "도착 또는 완료까지 표시 · 멀어지면 숨김" if selected=="persistent" else
+                "발견 후 잠깐 표시" if selected=="brief" else "발견물 안내 숨김")
         self.nearby_hint_detail.setText(detail)
+        for choice,btn in self.nearby_hint_buttons.items():
+            btn.setChecked(choice==selected);btn.setEnabled(mode!="off");btn.setToolTip(detail)
         self.nearby_hint_btn.setAccessibleDescription(detail)
-        self.nearby_hint_btn.setToolTip(detail)
 
     def _open_alert_drag(self):
         from .alert_drag_editor import AlertDragEditor, read_bound_viewport
@@ -3022,12 +3018,14 @@ class ControlHubWindow(QWidget):
         from .alert_layout import DEFAULT
         self._apply_toast_layout(DEFAULT)
 
-    def toggle_nearby_hint(self):
-        # Session-only visual option; no profile write or background work.
-        enabled = self.nearby_hint_btn.isChecked()
-        with self.db.profile_access():
-            self.db.nearby_hint_enabled = enabled
+    def set_nearby_hint_mode(self,mode):
+        try:self.db.set_nearby_hint_mode(mode)
+        except (OSError,ValueError) as error:
+            QMessageBox.warning(self,"발견 안내 저장 실패",meta.display_error_text(str(error)))
         self.refresh_toast_display()
+
+    def toggle_nearby_hint(self):
+        self.set_nearby_hint_mode("off" if self.db.nearby_hint_enabled else "brief")
 
     def apply_display_preset(self, key):
         entry = DISPLAY_PRESETS.get(key)
