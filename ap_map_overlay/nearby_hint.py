@@ -115,22 +115,31 @@ class NearbyHintLatch:
         enabled = (getattr(db, "nearby_hint_enabled", False) and db.overlay_enabled
                    and any((db.auto_verify_chest_wumi, db.auto_verify_astraxiom,
                             db.auto_verify_kibo_puzzle)))
-        if (blocked or not enabled or snap.mode != "overworld" or not snap.window_found):
+        if (blocked or not enabled or snap.mode == "big_map" or not snap.window_found):
             if self.context is not None:
                 self.reset()
             return None
-        context = (getattr(db, "profile_revision", 0), snap.window_hwnd,
-                   snap.active_area_id, snap.viewport_screen_rect[2:], route_context)
+        profile = getattr(db, "profile_revision", 0)
+        context = (profile, snap.window_hwnd, snap.active_area_id, snap.viewport_screen_rect[2:], route_context)
         player = (snap.player_wx, snap.player_wz)
-        located = snap.player_known and all(_finite(v) for v in player)
-        jumped = located and self.last_player is not None and math.dist(player, self.last_player) > 70
+        # "idle" can be a one-frame minimap miss with stale coordinates.
+        # Preserve the existing discovery encounter during this transient gap,
+        # but never accept a new candidate, bearing or location from it.
+        located = snap.mode == "overworld" and snap.player_known and all(_finite(v) for v in player)
+        fresh = (located and _finite(snap.capture_mono) and 0 <= now-snap.capture_mono <= MAX_HINT_AGE_S
+                 and _finite(snap.minimap_confidence) and snap.minimap_confidence >= MIN_HINT_FIX)
+        if self.context is not None and not fresh:
+            old = self.context
+            if old[0] != profile or old[1] != snap.window_hwnd or old[3:] != context[3:]:
+                self.reset()
+            else:
+                context = old
+        jumped = fresh and self.last_player is not None and math.dist(player, self.last_player) > 70
         if self.context != context or jumped:
             self.reset()
             self.context = context
-        if located:
+        if fresh:
             self.last_player = player
-        fresh = (located and _finite(snap.capture_mono) and 0 <= now-snap.capture_mono <= MAX_HINT_AGE_S
-                 and _finite(snap.minimap_confidence) and snap.minimap_confidence >= MIN_HINT_FIX)
         candidate = snap.nearby_hint if fresh else None
         # Re-arm only after travelling outside the encounter and seeing the
         # point absent from a new accepted observation, not a transient miss.

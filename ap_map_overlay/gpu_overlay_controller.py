@@ -2144,9 +2144,10 @@ class D3D11FrameLockedOverlay:
             u0, v0, u1, v1, sw, sh = baker.atlas.ensure_qimage(("star_compass", sprite.image.cacheKey()), sprite.image)
             yield [sprite.cx, sprite.cy, sw, sh, u0, v0, u1, v1, sprite.opacity, w, 3.0, math.radians(sprite.rotation)]
         hold=getattr(self,"_minimap_hold",None)
-        if getattr(hold,"persistence",False) and hold.status in ("hold","search"):
-            return
-        if self._center_alert.state:
+        # Tracking loss suppresses directional rare guidance, not the
+        # already latched nearby discovery card. The latch independently
+        # removes bearings when stale and fades on its original timeline.
+        if self._center_alert.state and not (getattr(hold,"persistence",False) and hold.status in ("hold","search")):
             image, x, y, alpha = follow.alert_sprite(self._center_alert.state, w, h)
             uv = baker.atlas.ensure_dynamic_qimage(("center_alert", image.width()), image)
             yield [x, y, image.width(), image.height(), *uv[:4], alpha, w, 0., 0.]

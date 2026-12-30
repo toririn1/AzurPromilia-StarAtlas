@@ -197,6 +197,34 @@ class NearbyHintTests(unittest.TestCase):
         self.assertIsNone(latch.sample(fresh,self.db,10.6,route_context="a").hint.map_octant)
         self.assertIsNone(latch.sample(strong,self.db,10.7,route_context="b"))
 
+    def test_display_hold_does_not_hide_latched_nearby(self):
+        state=NearbyPresentation(self.derive(),1.)
+        for status in ("hold","search"):
+            calls=[]
+            host=SimpleNamespace(db=self.db,_manual_warp_render=False,
+                _minimap_hold=SimpleNamespace(persistence=True,status=status),
+                _center_alert=SimpleNamespace(state=None),
+                _nearby_latch=SimpleNamespace(state=state),
+                _append_nearby_hint=lambda baker,shown,w,h,scale,rows: calls.append(shown))
+            with patch("ap_map_overlay.gpu_overlay_controller.compass_sprites",return_value=()):
+                list(D3D11FrameLockedOverlay._compass_rows(host,None,SimpleNamespace(),1920,1080))
+            self.assertEqual(calls,[state])
+
+    def test_transient_idle_keeps_candidate_without_rearming(self):
+        latch=NearbyHintLatch()
+        hint=self.derive()
+        first=replace(self.snap,nearby_hint=hint,frame_id=1)
+        self.assertEqual(latch.sample(first,self.db,10.).hint.poi_id,"one")
+        idle=replace(first,mode="idle",player_known=False,nearby_hint=None,
+                     active_area_id=None,frame_id=2,capture_mono=10.2)
+        saved=latch.sample(idle,self.db,10.2)
+        self.assertEqual(saved.hint.poi_id,"one")
+        self.assertEqual(saved.opacity,1.)
+        self.assertIsNone(saved.hint.map_octant)
+        self.assertIsNotNone(latch.sample(replace(first,frame_id=3,capture_mono=10.3),self.db,10.3))
+        self.assertIsNone(latch.sample(replace(idle,frame_id=4,capture_mono=13.4),self.db,13.4))
+        self.assertIsNone(latch.sample(replace(first,frame_id=5,capture_mono=13.5),self.db,13.5))
+
     def test_duplicate_toast_suppression_only_for_nearby_type_and_overworld(self):
         toasts=({"kind":"verified_undone"},{"kind":"auto_done"},{"kind":"estimated_done"},{"kind":"undo"})
         snap=replace(self.snap,recent_toasts=toasts)
