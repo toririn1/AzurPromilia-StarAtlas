@@ -1,5 +1,8 @@
 """Independent app-owned workspace windows; no game, capture or OS setting changes."""
+import logging
 from PyQt6.QtCore import Qt
+
+log=logging.getLogger(__name__)
 
 def configure_workspace(window):
     # Parentless Dialog is intentional; keep qwindows' existing stable Dialog
@@ -16,9 +19,15 @@ def configure_workspace(window):
 
 def present_workspace(window):
     """Restore only minimization; never unmaximize/reset selection on reopen."""
+    log.info("Workspace presentation: %s visible=%s minimized=%s",type(window).__name__,window.isVisible(),window.isMinimized())
     if window.isMinimized():
         window.setWindowState(window.windowState() & ~Qt.WindowState.WindowMinimized)
-    window.show()
+    # Qt sends native visibility events for show(); do not show an already
+    # visible workspace again while the topmost floating menu is changing.
+    if not window.isVisible():
+        log.info("Workspace showing: %s",type(window).__name__)
+        window.show()
     window.raise_()
     window.activateWindow()
+    log.info("Workspace presented: %s",type(window).__name__)
     return window

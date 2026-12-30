@@ -3736,6 +3736,7 @@ class ControlHubWindow(QWidget):
         return True
 
     def quit_application(self):
+        logging.getLogger(__name__).info("Application quit requested; sender=%s",type(self.sender()).__name__ if self.sender() else "direct")
         floating=self._native_map_dialog
         keep_map=bool(floating is not None and getattr(floating,"_floating",False) and floating.isVisible())
         if self._close_route_workspaces():

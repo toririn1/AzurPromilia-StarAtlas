@@ -2,7 +2,7 @@
 import logging
 import os
 import time
-from PyQt6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QSize, Qt
+from PyQt6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF, QIcon, QPixmap
 from .game_menu_mode import MODES, load_game_menu_mode, save_game_menu_mode
 from PyQt6.QtWidgets import (QApplication,QFrame,QGridLayout,QHBoxLayout,QLabel,QListWidget,QListWidgetItem,
@@ -523,6 +523,9 @@ class MapQuickTools(QObject):
         self.filter_draft=None;self.filter_context=None;self.filter_kind="groups";self.filter_intent={};self.panel_context=None
         self._filter_recovery=False
         self._last_visibility_reason=None;self._last_visibility_log=None
+        self._workspace_pending=None
+        self._workspace_timer=QTimer(self);self._workspace_timer.setSingleShot(True)
+        self._workspace_timer.timeout.connect(self._run_workspace_action)
         QApplication.instance().aboutToQuit.connect(self.dispose)
     def set_launcher_mode(self,mode):
         if not self.global_menu or mode not in MODES:return False
@@ -538,6 +541,7 @@ class MapQuickTools(QObject):
         if callable(callback):callback()
         return True
     def _eligibility(self,snap):
+        if self._workspace_pending is not None:return None,"workspace-pending"
         if self.global_menu and self.launcher_mode=="hidden":return None,"launcher-hidden"
         if not self.global_menu and not getattr(self.hub.db,"overlay_enabled",False):return None,"overlay-disabled"
         if getattr(self.hub,"_alert_drag_editor",None) is not None:return None,"drag-editor"
@@ -704,6 +708,34 @@ class MapQuickTools(QObject):
         self.close_filter(refresh=False);self._clear_filter_recovery();self.panel_context=None
         if self.global_menu:self.menu_page="home"
         if self.panel is not None:self.panel.hide()
+    def _queue_workspace_action(self,key,callback):
+        # A no-activate, topmost game menu is still processing a native click.
+        # Do not show another QWidget while hiding this window in that event.
+        if self._workspace_pending is not None:return
+        self._workspace_pending=(key,callback)
+        self.hide()
+        log.info("Floating workspace queued: %s",key)
+        self._workspace_timer.start(80)
+
+    def _run_workspace_action(self):
+        pending,self._workspace_pending=self._workspace_pending,None
+        if pending is None:return
+        key,callback=pending
+        log.info("Floating workspace opening: %s",key)
+        try:callback()
+        except Exception:log.exception("Floating workspace failed: %s",key)
+        else:log.info("Floating workspace opened: %s",key)
+
+    def _restore_page(self,page):
+        self.hub.restore()
+        self.hub.select_page(page)
+
+    def _restore_workspace(self,key):
+        self.hub.restore()
+        if key=="compact":self.hub.set_compact_home(True)
+        elif key=="recovery":self.hub.open_tracking_recovery()
+        else:self.hub.select_page("records" if key=="history" else "display")
+
     def action(self,key):
         # Revalidate at click time; never act on an expired map/changed viewport.
         if (self.view is None or self._eligible(self.snapshot)!=self.view
@@ -711,7 +743,7 @@ class MapQuickTools(QObject):
             self.hide();return
         if self._filter_recovery:
             if key=="filter":
-                self.hide();self.hub.restore();self.hub.select_page("layers")
+                self._queue_workspace_action("filter-recovery",lambda:self._restore_page("layers"))
             return
         if key=="filter":
             self.open_filter();return
@@ -725,7 +757,7 @@ class MapQuickTools(QObject):
                 self.hub.set_option(field,not getattr(self.hub.db,field))
                 self._update_labels();return
             if key=="map":
-                self.close_panel();self.hub.toggle_floating_map();return
+                self._queue_workspace_action("map",self.hub.toggle_floating_map);return
             if key=="pause":
                 self.hub.toggle_route_pause();return
             if key=="skip":
@@ -736,23 +768,15 @@ class MapQuickTools(QObject):
                     "catalog":"open_public_route_catalog","editor":"open_native_route_editor",
                     "timer":"open_farm_timer","undo":"undo_auto","daily":"confirm_reset_daily"}
             if key in direct:
-                self.close_panel();getattr(self.hub,direct[key])();return
+                self._queue_workspace_action(key,getattr(self.hub,direct[key]));return
             if key=="supportlog":
-                self.close_panel();self.hub.export_support_logs();return
+                self._queue_workspace_action(key,self.hub.export_support_logs);return
             if key=="menu_style":
                 self.set_launcher_mode("icon" if self.launcher_mode in ("label","named") else "named");return
             if key=="menu_hide":
                 self.set_launcher_mode("hidden");return
             if key in ("compact","recovery","advanced","history"):
-                self.hide()
-                self.hub.restore()
-                if key=="compact":
-                    self.hub.set_compact_home(True)
-                elif key=="recovery":
-                    self.hub.open_tracking_recovery()
-                else:
-                    self.hub.select_page("records" if key=="history" else "display")
-                return
+                self._queue_workspace_action(key,lambda:self._restore_workspace(key));return
         if key=="stop":
             stop=getattr(self.hub,"stop_current_guidance",None)
             if callable(stop) and getattr(self.hub.gps.get_snapshot(),"active",False):stop()
@@ -765,9 +789,9 @@ class MapQuickTools(QObject):
             self.hub.set_toast_display_mode(mode)
             self._update_labels()
         elif key=="position":
-            self.hide();self.hub._open_alert_drag()
+            self._queue_workspace_action(key,self.hub._open_alert_drag)
         elif key=="settings":
-            self.hide();self.hub.restore();self.hub.select_page("layers")
+            self._queue_workspace_action(key,lambda:self._restore_page("layers"))
     def _filter_context(self,snap):
         return (getattr(self.hub.db,"profile_revision",None),None if self.global_menu else getattr(getattr(snap,"big_map_view",None),"area_id",None))
     def open_filter(self):
@@ -941,6 +965,7 @@ class MapQuickTools(QObject):
         if self.button is not None:self.button.hide()
         if self.panel is not None:self.panel.hide()
     def dispose(self):
+        self._workspace_timer.stop();self._workspace_pending=None
         self.hide()
         for widget in (self.button,self.panel):
             if widget is not None:widget.deleteLater()

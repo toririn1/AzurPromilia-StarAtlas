@@ -45,6 +45,8 @@ class NativeDesktopTray(QObject):
     def _deliver(self,cmd):
         cb=self.activate if cmd==1 else self.menu.callbacks.get(cmd)
         if cb:
+            action=next((a.text for a in self.menu.actions if a.cmd==cmd),"restore")
+            log.info("Desktop tray action: %s (%s)",cmd,action)
             try:cb()
             except Exception:log.exception("Desktop tray action failed")
     def show(self):return self.native.start()

@@ -235,6 +235,8 @@ class QuickCursorUXTests(unittest.TestCase):
         self.enter(p.actions["recovery"])
         self.shot(p,"compact-recovery")
         self.click(p.actions["recovery"])
+        self.hub.open_tracking_recovery.assert_not_called()
+        QTest.qWait(110)
         self.hub.open_tracking_recovery.assert_called_once()
         self.hub.restore.assert_called_once()
         self.assertFalse(p.isVisible())
