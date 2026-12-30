@@ -36,3 +36,18 @@ def load_display_atlas(aid, max_side=2048):
         if not image.isNull() and image.width() == image.height() and 0 < image.width() <= max_side:
             return image
     return None
+
+def load_detail_atlas(aid):
+    """Existing full color map for F9 only; never substitute the village map."""
+    if aid not in (100000, 101000):
+        return None
+    path = RAW_APBM_DIR / "maps" / "cache" / f"{AREA_ID_TO_KEY[aid]}_z7_d2.png"
+    if not path.is_file():
+        return None
+    reader = QImageReader(str(path))
+    if reader.size() != QSize(4096, 4096):
+        return None
+    image = reader.read()
+    if image.isNull() or image.size() != QSize(4096, 4096):
+        return None
+    return image

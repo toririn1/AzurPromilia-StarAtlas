@@ -3,6 +3,8 @@ from math import isfinite,hypot,ceil,sqrt,floor
 from time import perf_counter
 from collections import defaultdict
 from functools import lru_cache
+from concurrent.futures import ThreadPoolExecutor
+from threading import BoundedSemaphore
 from heapq import nsmallest
 from datetime import datetime,timezone
 import hashlib
@@ -12,7 +14,7 @@ from PyQt6.QtWidgets import (QDialog,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QCom
     QPushButton,QMessageBox,QLineEdit,QListWidget,QListWidgetItem,QGridLayout,QSizeGrip,QApplication,QScrollArea,QCheckBox)
 from .app_meta import resource_root
 from .ai_dialog_theme import apply_ai_theme
-from .display_atlas import load_display_atlas
+from .display_atlas import load_display_atlas, load_detail_atlas
 from .public_route_catalog_dialog import REGIONS
 from .tracking_status import classify_tracking
 from .gps_router import native_point_in_bounds
@@ -140,6 +142,23 @@ def _single_destination_payload(db,pid,aid):
     return route
 
 
+# One decoder for all map canvases. Worker receives only a region ID and returns
+# an owned QImage; it never invokes a widget or shares mutable image buffers.
+_atlas_decoder = ThreadPoolExecutor(max_workers=1, thread_name_prefix="atlas-detail")
+_atlas_decode_slot = BoundedSemaphore(1)
+
+def _submit_detail(aid):
+    # Do not accumulate obsolete jobs across hide/reopen or region switches.
+    if not _atlas_decode_slot.acquire(blocking=False):
+        return None
+    try:
+        future=_atlas_decoder.submit(load_detail_atlas,aid)
+    except Exception:
+        _atlas_decode_slot.release()
+        raise
+    future.add_done_callback(lambda _: _atlas_decode_slot.release())
+    return future
+
 class AtlasCanvas(QWidget):
     def __init__(self,parent,selected):
         super().__init__(parent);self.setMinimumSize(280,200)
@@ -152,15 +171,77 @@ class AtlasCanvas(QWidget):
         self.draft_points=[];self.draft_path=QPainterPath()
         self.icon_mode=False;self.icon_urls={};self.icon_groupable=set();self.cluster_icons=True
         self._icon_grid_key=None;self._icon_grid=();self._icon_cluster_counts={}
+        self._detail_image=None;self._detail_future=None;self._detail_ticket=None
+        self._detail_generation=0;self._detail_failed=False
+        self._detail_timer=QTimer(self)
+        self._detail_timer.setSingleShot(True)
+        self._detail_timer.timeout.connect(self._service_detail)
+
+    def _invalidate_detail(self):
+        self._detail_generation+=1;self._detail_image=None;self._detail_failed=False
+        self._detail_timer.stop()
+        # Drop even a running future: no widget callback and no hidden result
+        # retained. The global slot prevents another job until it finishes.
+        if self._detail_future is not None:
+            self._detail_future.cancel()
+        self._detail_future=None;self._detail_ticket=None
+
+    def _wants_detail(self):
+        if self.aid not in (100000,101000) or self.image is None or not self.isVisible():
+            return False
+        # Device pixels, not logical widget pixels (150% DPI included).
+        density=self._rect().height()*self.devicePixelRatioF()*self.extent/max(1.,self._view_span())
+        return density>self.image.width()*1.10
+
+    def _schedule_detail(self):
+        if not self.isVisible() or self._detail_timer.isActive():
+            return
+        if self._detail_future is not None:
+            self._detail_timer.start(40)
+        elif self._wants_detail() and self._detail_image is None and not self._detail_failed:
+            self._detail_timer.start(160)
+
+    def _service_detail(self):
+        if not self.isVisible():
+            return
+        if self._detail_future is not None:
+            if not self._detail_future.done():
+                self._detail_timer.start(40);return
+            future,ticket=self._detail_future,self._detail_ticket
+            self._detail_future=None;self._detail_ticket=None
+            if ticket==(self._detail_generation,self.aid) and self._wants_detail():
+                try: image=future.result()
+                except Exception: image=None
+                if image is not None and not image.isNull():
+                    self._detail_image=image;self.update()
+                else:
+                    self._detail_failed=True
+        if self._wants_detail() and self._detail_image is None and not self._detail_failed:
+            try: self._detail_future=_submit_detail(self.aid)
+            except Exception:
+                self._detail_failed=True;return
+            if self._detail_future is not None:
+                self._detail_ticket=(self._detail_generation,self.aid)
+            self._detail_timer.start(40)
+
+    def hideEvent(self,event):
+        self._invalidate_detail()
+        super().hideEvent(event)
+
+    def showEvent(self,event):
+        super().showEvent(event)
+        self._schedule_detail()
 
     def region(self,aid,extent):
         if aid==self.aid:return
+        self._invalidate_detail()
         self.aid=aid;self.extent=extent;self.span=float(extent);self.center=QPointF(extent/2,extent/2)
         self.image=load_display_atlas(aid)
         self.route_token=None;self.route_paths=[];self.warp_lines=[];self.target=None
         self.markers={};self.marker_groups={};self.icon_urls={};self.selected_id=None;self.player=None;self.player_stale=False;self._icon_grid_key=None;self._icon_grid=();self.update()
 
     def clear_cache(self):
+        self._invalidate_detail()
         self.aid=None;self.image=None;self.markers={};self.marker_groups={};self.icon_urls={}
         self._icon_grid_key=None;self._icon_grid=()
         self.route_paths=[];self.warp_lines=[];self.target=None;self.player=None;self.player_stale=False;self.route_token=None
@@ -292,10 +373,12 @@ class AtlasCanvas(QWidget):
         p=QPainter(self);p.fillRect(self.rect(),QColor("#101C26"));r=self._rect()
         if self.image is None:
             p.setPen(QColor("#D8E6ED"));p.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter,"지도 자료를 불러오지 못했습니다.");return
-        x0,y0=self._origin();s=self.image.width()/self.extent;view_span=self._view_span()
-        # Smooth only magnification: static atlas scaling, not a new capture.
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform,r.height()>view_span*s)
-        p.drawImage(r,self.image,QRectF(x0*s,y0*s,self._horizontal_span()*s,view_span*s))
+        self._schedule_detail()
+        image=self._detail_image if self._detail_image is not None and self._wants_detail() else self.image
+        x0,y0=self._origin();s=image.width()/self.extent;view_span=self._view_span()
+        # Preserve Beta16 smooth-only magnification, including physical DPI.
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform,r.height()*self.devicePixelRatioF()>view_span*s)
+        p.drawImage(r,image,QRectF(x0*s,y0*s,self._horizontal_span()*s,view_span*s))
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform,False)
         p.setClipRect(r)
         tr=QTransform();tr.translate(r.left(),r.top());tr.scale(r.height()/view_span,r.height()/view_span);tr.translate(-x0,-y0)
