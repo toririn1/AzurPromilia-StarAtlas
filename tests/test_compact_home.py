@@ -61,6 +61,22 @@ class CompactHomeTests(unittest.TestCase):
         h.compact_home_btn.click();c.recover.click();self.app.processEvents()
         self.assertIs(h.pages.currentWidget(),h.page_by_id["connection"])
         self.assertEqual(self.gps.get_snapshot(),before)
+    def test_support_log_one_click_no_crops(self):
+        from ap_map_overlay import diagnostics
+        from PyQt6.QtCore import QPoint, QRect
+        h,c=self.h,self.c
+        before=self.gps.get_snapshot()
+        for scale in (100,150):
+            ui_text_scale.set_text_scale(scale);self.app.processEvents()
+            self.assertTrue(c.support.isVisible())
+            self.assertTrue(c.rect().contains(QRect(c.support.mapTo(c,QPoint()),c.support.size())))
+            self.assertGreaterEqual(c.support.width(),c.support.fontMetrics().horizontalAdvance(c.support.text())+4)
+        with patch.object(diagnostics,"export_diagnostics_zip",return_value=Path("support.zip")) as export, patch.object(diagnostics,"reveal_zip") as reveal:
+            c.support.click();self.app.processEvents()
+            export.assert_called_once_with(include_crops=False)
+            reveal.assert_called_once_with(Path("support.zip"))
+        self.assertEqual(self.gps.get_snapshot(),before)
+
     def test_route_and_view_state(self):
         h,c=self.h,self.c
         key,count=next(iter(h.daily_quick_choices.values()))

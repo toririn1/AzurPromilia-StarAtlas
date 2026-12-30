@@ -175,7 +175,9 @@ class CompactHome(QWidget):
         self.records=_button("완료 기록",lambda:hub.select_page("records"),"ghost_link")
         self.saved=_button("내 경로",hub.open_saved_route_catalog,"ghost_link")
         self.new=_button("새 경로",hub.open_ai_route_direct,"segment")
-        for b in (self.records,self.saved,self.new):footer.addWidget(b,1)
+        self.support=_button("지원 로그",hub.export_support_logs,"ghost_link")
+        self.support.setToolTip("개인정보를 가린 지원 로그 ZIP을 저장하고 파일 위치를 바로 엽니다. 자동 전송하지 않습니다.")
+        for b in (self.records,self.saved,self.new,self.support):footer.addWidget(b,1)
         root.addLayout(footer)
 
     def sync_update_preferences(self):

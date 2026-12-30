@@ -212,6 +212,10 @@ def clean_after_startup(root=None):
     root=installed_root() if root is None else root
     if root is None:return
     try:
+        from .launcher_refresh import refresh_root_launcher
+        if refresh_root_launcher(root):log.info("Root launcher upgraded; startup recovery is available.")
+    except (OSError,ValueError):log.info("Root launcher upgrade deferred safely",exc_info=True)
+    try:
         result=prune_old_versions(root);count=clean_stale_downloads(root)
         log.info("Update cleanup: retired=%d preserved=%d bytes=%d stale=%d",len(result["removed"]),len(result["skipped"]),result["bytes"],count)
         return result

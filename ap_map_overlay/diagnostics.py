@@ -650,6 +650,9 @@ class Diagnostics:
             with self.crash_lock:
                 for path in _crash_history(self.directory)[:CRASH_KEEP]:
                     files[path.name] = _read_log_tail(path,CRASH_BYTES)
+            launcher_path = self.directory / "launcher_failure.log"
+            if _regular_log(launcher_path):
+                files[launcher_path.name] = _read_log_tail(launcher_path, 16*1024)
             native_path = self.directory / "fatal_native.log"
             if native_path.is_file() and native_path.stat().st_size and not native_path.is_symlink():
                 files[native_path.name] = _read_log_tail(native_path,NATIVE_BYTES)

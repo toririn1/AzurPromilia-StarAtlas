@@ -1511,7 +1511,7 @@ class ControlHubWindow(QWidget):
                     self.tray_menu.addAction("웹 지도 열기 (선택)", lambda: QDesktopServices.openUrl(self.web_url))
                     self.tray_menu.addAction("공유 경로 창작마당", lambda: QDesktopServices.openUrl(self.workshop_url))
                     self.tray_menu.addSeparator()
-                    self.tray_menu.addAction("진단 로그 내보내기", self.export_logs)
+                    self.tray_menu.addAction("지원 로그 저장", self.export_support_logs)
                     self.tray_menu.addAction("로그 폴더 열기", self.open_logs)
                     if self.compat_ui and self._on_restore_normal_ui is not None:
                         self.tray_menu.addSeparator()
@@ -1576,6 +1576,26 @@ class ControlHubWindow(QWidget):
             if self.release_dialog is not None:
                 self.release_dialog.close()
             event.accept()
+
+    def nativeEvent(self,event_type,message):
+        # A second explicit launcher click restores a quietly restarted hub.
+        # This is an app-owned Windows message, not a game input/hook/network call.
+        try:
+            if bytes(event_type) in (b"windows_generic_MSG",b"windows_dispatcher_MSG"):
+                import ctypes
+                from ctypes import wintypes
+                msg=wintypes.MSG.from_address(int(message))
+                message_id=getattr(self,"_restore_hub_message",None)
+                if message_id is None:
+                    u32=ctypes.WinDLL("user32",use_last_error=True)
+                    u32.RegisterWindowMessageW.argtypes=[wintypes.LPCWSTR]
+                    u32.RegisterWindowMessageW.restype=wintypes.UINT
+                    message_id=self._restore_hub_message=u32.RegisterWindowMessageW("StarAtlasOverlay.RestoreHub.v1")
+                if message_id and msg.message==message_id:
+                    QTimer.singleShot(0,self.restore)
+                    return True,0
+        except (OSError,ValueError,TypeError,AttributeError):pass
+        return super().nativeEvent(event_type,message)
 
     def start_background(self):
         """Updater restart must not activate or display the management window."""

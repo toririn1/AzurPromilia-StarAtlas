@@ -114,7 +114,16 @@ def _close_mutex_handle(handle) -> None:
 
 def _activate_existing_instance(default_port: int = 18765) -> None:
     """Bring the running ControlHubWindow to foreground, or open the active web_hub page."""
-    if sys.platform == "win32":
+    port=int(default_port);mode="";instance_pid=0
+    try:
+        with _active_instance_path().open("rb") as instance_file:raw=instance_file.read(4097)
+        info=json.loads(raw) if len(raw)<=4096 else {}
+        if isinstance(info,dict):
+            if type(info.get("pid")) is int and info["pid"]>0:instance_pid=info["pid"]
+            if type(info.get("port")) is int and 0<info["port"]<=65535:port=info["port"]
+            mode=str(info.get("mode",""))
+    except (OSError,ValueError,TypeError):pass
+    if sys.platform == "win32" and mode!="web_hub":
         try:
             u32 = ctypes.WinDLL("user32", use_last_error=True)
             enum_proc_t = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -124,6 +133,12 @@ def _activate_existing_instance(default_port: int = 18765) -> None:
             u32.GetWindowTextLengthW.restype = ctypes.c_int
             u32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
             u32.GetWindowTextW.restype = ctypes.c_int
+            u32.GetWindowThreadProcessId.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.DWORD)]
+            u32.GetWindowThreadProcessId.restype=wintypes.DWORD
+            u32.RegisterWindowMessageW.argtypes=[wintypes.LPCWSTR]
+            u32.RegisterWindowMessageW.restype=wintypes.UINT
+            u32.PostMessageW.argtypes=[wintypes.HWND,wintypes.UINT,wintypes.WPARAM,wintypes.LPARAM]
+            u32.PostMessageW.restype=wintypes.BOOL
             u32.IsWindowVisible.argtypes = [wintypes.HWND]
             u32.IsWindowVisible.restype = wintypes.BOOL
             u32.IsIconic.argtypes = [wintypes.HWND]
@@ -138,8 +153,12 @@ def _activate_existing_instance(default_port: int = 18765) -> None:
 
             @enum_proc_t
             def _visit(hwnd, _lparam):
-                if not (u32.IsWindowVisible(hwnd) or u32.IsIconic(hwnd)):
-                    return True
+                owner=wintypes.DWORD()
+                u32.GetWindowThreadProcessId(hwnd,ctypes.byref(owner))
+                # Quiet updater restarts deliberately hide the Qt hub. Include
+                # that hidden window ONLY when the running app's PID matches.
+                if instance_pid and owner.value!=instance_pid:return True
+                if not instance_pid and not (u32.IsWindowVisible(hwnd) or u32.IsIconic(hwnd)):return True
                 length = u32.GetWindowTextLengthW(hwnd)
                 if length <= 0 or length > 64:
                     return True
@@ -155,21 +174,18 @@ def _activate_existing_instance(default_port: int = 18765) -> None:
             u32.EnumWindows(_visit, 0)
             if found:
                 target = found[0]
+                # Restore via the application's own GUI thread, preserving
+                # tray state and window recovery. The legacy native show is a
+                # fallback for older already-running builds.
+                if instance_pid:
+                    msg=u32.RegisterWindowMessageW("StarAtlasOverlay.RestoreHub.v1")
+                    if msg:u32.PostMessageW(target,msg,0,0)
                 u32.ShowWindow(target, 9 if u32.IsIconic(target) else 5)
                 u32.SetForegroundWindow(target)
                 return
         except Exception:
             pass
 
-    port = int(default_port)
-    mode = ""
-    try:
-        info = json.loads(_active_instance_path().read_text(encoding="utf-8"))
-        if isinstance(info, dict) and int(info.get("port", 0) or 0) > 0:
-            port = int(info["port"])
-            mode = str(info.get("mode", ""))
-    except (OSError, ValueError, TypeError):
-        pass
     if mode == "web_hub":
         try:
             webbrowser.open(f"http://127.0.0.1:{port}/")
@@ -640,6 +656,7 @@ def main(argv=None):
         except Exception:
             is_admin = False
         summary_info = session.summary()
+        summary_info.update(diagnostics._reported_build_identity())
         log.info("启动环境 %s admin=%s", summary_info, is_admin)
         real_b = summary_info.get("real_windows_build", 0)
         rep_b = summary_info.get("reported_windows_build", 0)
