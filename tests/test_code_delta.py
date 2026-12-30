@@ -72,9 +72,10 @@ class Delta(unittest.TestCase):
         logs=self.old_dir/"logs";logs.mkdir()
         for name in ("xingtu_runtime.log","xingtu_runtime.log.1","fatal_native.log"):
             (logs/name).write_bytes(b"diagnostic")
-        (logs/"unknown.exe").write_bytes(b"arbitrary")
+        (self.old_dir/"unknown.exe").write_bytes(b"arbitrary")
         self.assertRaises(d.RecoveryRequired,d.verified_base,self.install,self.release)
-        (logs/"unknown.exe").unlink()
+        (self.old_dir/"unknown.exe").unlink()
+        (logs/"opaque-local-data").write_bytes(b"not copied or opened")
         self.assertEqual(self.stage(),self.dest)
         self.assertFalse((self.dest/"logs").exists())
         for name in ("xingtu_runtime.log","xingtu_runtime.log.1","fatal_native.log"):

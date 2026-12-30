@@ -81,15 +81,17 @@ def verify_directory(path,p,*,has_delta=False,installed=False):
     path=_chain(path);r=provenance(p);actual={};keys=set()
     def error(e):raise e
     for current,dirs,files in os.walk(path,followlinks=False,onerror=error):
-        for name in dirs:_safe(Path(current)/name,directory=True)
+        for name in tuple(dirs):
+            folder=_safe(Path(current)/name,directory=True)
+            # Mutable diagnostic data is not package content. A previous app
+            # may have created it with a more restrictive administrator ACL.
+            # Do not enumerate, copy, open, delete, or change permissions on it.
+            # This exception is only for a real root-level logs directory of
+            # an installed base that declares no immutable files there.
+            if installed and Path(current)==path and name=="logs" and not any(k.casefold().startswith("logs/") for k in r):
+                dirs.remove(name)
         for name in files:
-            f=_safe(Path(current)/name);raw=f.relative_to(path).as_posix()
-            # Only known, locally generated plain diagnostic files are exempt
-            # in a previously installed base. They never enter the payload or
-            # target, and remain in the previous version for support/rollback.
-            if installed and re.fullmatch(r"logs/(?:fatal_native\.log|xingtu_runtime\.log(?:\.[1-9][0-9]*)?)",raw):
-                continue
-            rel=_rel(raw);key=rel.casefold()
+            f=_safe(Path(current)/name);rel=_rel(f.relative_to(path).as_posix());key=rel.casefold()
             if key in keys:raise u.UpdateError("case alias")
             keys.add(key);actual[rel]=f
             if len(actual)>u.MAX_FILES+2:raise u.UpdateError("too many files")

@@ -35,8 +35,13 @@ def main():
     ttk.Label(win,text="먼저 StarAtlas를 종료한 뒤 설치 폴더를 선택하세요.\n지도와 진행 기록은 그대로 유지됩니다.",justify="center").pack()
     status=tk.StringVar(value="설치 폴더 선택");ttk.Label(win,textvariable=status).pack(pady=(14,3));bar=ttk.Progressbar(win,length=390,mode="determinate");bar.pack()
     messages=queue.Queue();selected=[None];running=[False]
+    auto_root=None
+    if len(sys.argv)==3 and sys.argv[1]=="--auto-root":
+        auto_root=Path(sys.argv[2])
     def finish():
-        if selected[0] is not None:os.startfile(str(selected[0]/"StarAtlas.exe"));win.destroy()
+        if selected[0] is not None:
+            exe=selected[0]/("StarAtlas-Launcher.exe" if auto_root is not None else "StarAtlas.exe")
+            os.startfile(str(exe));win.destroy()
     def worker(path):
         try:
             result=upgrade(path,lambda n,total:messages.put(("progress",n,total)));messages.put(("success",result))
@@ -56,11 +61,15 @@ def main():
                 if msg[0]=="progress":bar["value"]=100*msg[1]/max(1,msg[2]);status.set(f"받는 중 {int(bar['value'])}%")
                 elif msg[0]=="success":
                     running[0]=False;bar["value"]=100;status.set("업데이트 완료" if msg[1] else "최신 버전입니다");button.config(text="StarAtlas 실행",command=finish,state="normal")
+                    if auto_root is not None:win.after(250,finish)
                 else:running[0]=False;status.set(msg[1]);button.config(state="normal");messagebox.showwarning("StarAtlas",msg[1])
         except queue.Empty:pass
         win.after(100,poll)
     def close():
         if not running[0]:win.destroy()
     button=ttk.Button(win,text="설치 폴더 선택",command=choose);button.pack(pady=10)
+    if auto_root is not None:
+        selected[0]=auto_root;running[0]=True;button.config(state="disabled");status.set("업데이트 확인 중…")
+        threading.Thread(target=worker,args=(auto_root,),daemon=True).start()
     win.protocol("WM_DELETE_WINDOW",close);poll();win.mainloop()
 if __name__=="__main__":main()
