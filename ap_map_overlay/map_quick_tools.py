@@ -18,8 +18,8 @@ FLAGS=(Qt.WindowType.Tool|Qt.WindowType.FramelessWindowHint|
 
 # One menu surface, shared database and navigator; no new capture loop.
 FLOAT_MENU_PAGES={
-    "home":(("map","지도 열기 / 숨기기"),("filter","표시 항목"),("routes","경로 · 안내"),
-            ("display","게임 화면 · 알림"),("records","수집 기록"),("compact","간편 홈"),
+    "home":(("map","지도 열기 / 숨기기"),("filter","수집·탐험"),("routes","경로 · 안내"),
+            ("display","게임 화면 · 알림"),("records","수집·자동 체크"),("compact","간편 홈"),
             ("recovery","게임 연결 · 복구"),("supportlog","진단 로그 저장"),("advanced","상세 제어판")),
     "routes":(("planner","추천 경로 만들기"),("saved","내 경로"),("catalog","공유 경로"),
               ("editor","경로 직접 편집"),("pause","안내 일시정지"),("skip","다음 지점"),
@@ -28,7 +28,7 @@ FLOAT_MENU_PAGES={
                ("compass","화면 중앙 안내"),("radar","특수 키보 아이콘"),("notice","화면 알림"),
                ("position","알림 위치 편집"),("menu_style","게임 메뉴 표시 방식"),("menu_hide","게임 메뉴 숨기기"),("back","‹ 뒤로")),
     "records":(("hide_done","완료 지점 숨기기"),("auto_chest","상자·우미 자동 체크"),
-               ("auto_kibo","키보·퍼즐 자동 체크"),("auto_melody","선율 추정 체크"),
+               ("auto_kibo","키보·퍼즐 자동 체크"),("auto_melody","선율 자동 체크"),
                ("undo","최근 자동 체크 취소"),("daily","일일 상자 기록 초기화"),
                ("history","전체 완료 기록"),("back","‹ 뒤로")),
 }
@@ -205,7 +205,7 @@ class _QuickButton(QPushButton):
             layout=QVBoxLayout(self);layout.setContentsMargins(3,3,3,3);layout.setSpacing(2)
             row=QHBoxLayout();row.setContentsMargins(0,0,0,0);row.setSpacing(3)
             layout.addLayout(row)
-            for key,title in (("map","지도 열기 / 닫기"),("filter","지도 표시 항목"),("routes","경로"),("position","알림 위치 이동"),("menu","더 보기")):
+            for key,title in (("map","지도 열기 / 닫기"),("filter","수집·탐험"),("routes","경로"),("position","알림 위치 이동"),("menu","더 보기")):
                 child=QPushButton(self);child.setFixedSize(34,34);child.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                 child.setAccessibleName(title);child.setToolTip(title)
                 child.setStyleSheet("QPushButton{background:#253741;border:1px solid #56717B;border-radius:5px;padding:3px;} QPushButton:hover{background:#365B60;border-color:#7ED1B4;}")
@@ -235,7 +235,7 @@ class _QuickButton(QPushButton):
         if panel is not None and panel.isVisible():return
         from .ui_text_scale import current_scale
         key=next((k for k,b in self.direct_buttons.items() if b is child),"")
-        names={"map":"지도 열기 / 닫기","filter":"표시 항목","routes":"경로","position":"알림 위치","menu":"더 보기"}
+        names={"map":"지도 열기 / 닫기","filter":"수집·탐험","routes":"경로","position":"알림 위치","menu":"더 보기"}
         px=round(12*current_scale()/100)
         h=max(18,px+6)
         self._direct_caption.setStyleSheet(desktop_qss(f"QLabel{{font-family:@UI_FONT@;font-size:{px}px;font-weight:600;color:#EFF8F5;background:transparent;border:0;}}"))
@@ -638,7 +638,7 @@ class MapQuickTools(QObject):
             if toolbar:
                 # Same direct actions, short labels and native vector icons.
                 from PyQt6.QtWidgets import QStyle
-                labels={"map":"지도","filter":"표시 항목","routes":"경로","display":"표시","records":"기록","compact":"홈","recovery":"연결","supportlog":"로그","advanced":"설정"}
+                labels={"map":"지도","filter":"수집·탐험","routes":"경로","display":"표시","records":"자동 체크","compact":"홈","recovery":"연결","supportlog":"로그","advanced":"설정"}
                 icons={"map":"SP_DirIcon","filter":"SP_FileDialogDetailedView","routes":"SP_ArrowForward","display":"SP_DesktopIcon","records":"SP_FileDialogContentsView","compact":"SP_DirHomeIcon","recovery":"SP_BrowserReload","supportlog":"SP_DialogSaveButton","advanced":"SP_FileDialogInfoView"}
                 for key in keys:
                     b=self.panel.actions[key]

@@ -3125,7 +3125,7 @@ class VisionEngine:
     # -------------------------------------------------------------------------
     # Tri-State Minimap Auto-Verifier + On-Spot (<=7.5m) Stand-Still Chest/Wumi Empty Verifier
     # -------------------------------------------------------------------------
-    _CHECKMARK_ONLY_CATS = frozenset({"challenge", "exploration_challenge", "puzzle_thunder", "playable"})
+    _CHECKMARK_ONLY_CATS = frozenset({"challenge", "exploration_challenge", "puzzle_thunder", "playable", "astraxiom"})
     _ON_SPOT_ONLY_CATS = frozenset({"chest", "wumi"})
     _OBS_MAX_GAP_SEC = 4.5
 

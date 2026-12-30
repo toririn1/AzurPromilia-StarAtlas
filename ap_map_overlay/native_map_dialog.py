@@ -284,6 +284,15 @@ class AtlasCanvas(QWidget):
                 p.setOpacity(.50 if status=="done" else 1.)
                 p.drawImage(QPointF(screen.x()-img.width()/2,screen.y()-img.height()/2),img)
                 p.setOpacity(1.)
+                if status=="done":
+                    # The icon itself stays subdued; an explicit tiny check
+                    # distinguishes completed from unavailable/low-confidence.
+                    badge=QPointF(screen.x()+img.width()/2-3,screen.y()+img.height()/2-3)
+                    p.setPen(self._pen("#233039",1));p.setBrush(QColor("#B7D0C4"))
+                    p.drawEllipse(badge,5,5)
+                    p.setPen(self._pen("#204137",1.4))
+                    p.drawLine(badge+QPointF(-2.5,0),badge+QPointF(-.5,2))
+                    p.drawLine(badge+QPointF(-.5,2),badge+QPointF(3,-2))
                 if count>=_ICON_LIMIT:break
         pin(self.target,"#FFD373",6)
         if self.selected_id in self.markers:pin(self.markers[self.selected_id][0],"#FFFFFF",7)
@@ -387,8 +396,10 @@ class NativeMapDialog(QDialog):
         self.float_rate.setAccessibleName("지도 위치 표시 갱신 속도")
         self.float_rate.setToolTip("지도 위치만 갱신합니다. 게임 화면 인식 속도는 바뀌지 않아요.")
         for rate in MAP_REFRESH_RATES:
-            self.float_rate.addItem("기본" if rate==4 else f"{rate}/초",rate)
-        header.addWidget(self.float_rate)
+            self.float_rate.addItem("기본 (4회/초)" if rate==4 else f"{rate}회/초",rate)
+        self.float_settings_btn=QPushButton("지도 설정");self.float_settings_btn.setCheckable(True)
+        self.float_settings_btn.setToolTip("지도 갱신 속도·투명도·확대·클릭 통과·확장")
+        header.addWidget(self.float_settings_btn)
         self.float_rate.currentIndexChanged.connect(self._float_rate_changed)
         self.float_close_btn=QPushButton("×");self.float_close_btn.setFixedWidth(32)
         self.float_close_btn.setAccessibleName("게임 위 지도 숨기기")
@@ -396,8 +407,8 @@ class NativeMapDialog(QDialog):
         self.float_header.hide();self.float_menu_layout.addWidget(self.float_header)
         floating=QGridLayout();floating.setSpacing(4)
         self.float_btn=QPushButton("게임 위 지도");self.float_btn.setToolTip("같은 지도 창을 게임 위에 띄웁니다. F9로 열고 닫을 수 있어요.")
-        self.float_follow=QPushButton("위치 추적");self.float_follow.setCheckable(True);self.float_follow.setChecked(True)
-        self.float_follow.setToolTip("현재 위치가 인식될 때 지도를 따라 이동합니다.")
+        self.float_follow=QPushButton("따라가기");self.float_follow.setCheckable(True);self.float_follow.setChecked(True)
+        self.float_follow.setToolTip("켜면 현재 위치를 따라갑니다. 지도를 끌면 꺼집니다.")
         self.float_follow.setStyleSheet("QPushButton:checked { background:#2D7569; border-color:#8AC7BA; color:#FFFFFF; }")
         self.float_compact_btn=QPushButton("확장");self.float_compact_btn.setToolTip("지도와 길 안내만 남기거나 전체 조작을 표시합니다.")
         self.float_lock_btn=QPushButton("클릭 통과");self.float_lock_btn.setToolTip("게임 조작을 위해 지도 클릭을 통과시킵니다. F9로 숨긴 뒤 다시 열면 잠금이 풀립니다.")
@@ -409,9 +420,13 @@ class NativeMapDialog(QDialog):
         self.float_zoom_out.setAccessibleName("게임 위 지도 축소")
         self.float_zoom_in.setToolTip("지도 확대 (휠 위)")
         self.float_zoom_out.setToolTip("지도 축소 (휠 아래)")
-        self.float_filter_btn=QPushButton("표시 항목");self.float_filter_btn.setCheckable(True)
-        self.float_filter_btn.setToolTip("이 지도에서 표시할 지점 선택")
-        self.float_marker_btn=QPushButton("점")
+        self.float_filter_btn=QPushButton("수집·탐험");self.float_filter_btn.setCheckable(True)
+        self.float_filter_btn.setToolTip("탐험 대상 표시와 자동 완료 체크를 설정합니다.")
+        self.float_recenter=QPushButton("내 위치")
+        self.float_recenter.setToolTip("현재 인식 위치로 한 번 이동합니다. 따라가기 설정은 유지합니다.")
+        self.float_recenter.setEnabled(False)
+        self.float_recenter.clicked.connect(self._recenter)
+        self.float_marker_btn=QPushButton("점 → 아이콘")
         self.float_marker_btn.setCheckable(True)
         self.float_marker_btn.setAccessibleName("지도 점·아이콘 전환")
         self.float_marker_btn.setToolTip("현재 점 표시 · 클릭하면 아이콘 표시")
@@ -426,15 +441,25 @@ class NativeMapDialog(QDialog):
         self.float_discovery_btn.setToolTip("최근 인식된 지도 지점의 위치 보기 · 기존 경로는 유지")
         self.float_discovery_btn.clicked.connect(self._show_discovery)
         self._discovery_id=None
-        self.float_controls=(self.float_follow,self.float_zoom_out,self.float_zoom_in,self.float_opacity,
-                             self.float_filter_btn,self.float_compact_btn,self.float_lock_btn,self.float_marker_btn,
-                             self.float_done_btn,self.float_discovery_btn)
-        floating.addWidget(self.float_btn,0,0,1,4)
+        self.float_controls=(self.float_recenter,self.float_follow,self.float_marker_btn,
+                              self.float_done_btn,self.float_filter_btn,self.float_discovery_btn)
+        floating.addWidget(self.float_btn,0,0,1,3)
         for i,w in enumerate(self.float_controls):
-            floating.addWidget(w,1+i//4,i%4);w.hide()
-        for col in range(4):floating.setColumnStretch(col,1)
-        self.float_zoom_in.setMaximumWidth(48);self.float_zoom_out.setMaximumWidth(48)
+            floating.addWidget(w,1+i//3,i%3);w.hide()
+        for col in range(3):floating.setColumnStretch(col,1)
         self.float_menu_layout.addLayout(floating)
+        # Inline settings page: no new window or focus transition.
+        self.float_settings=QWidget();settings=QGridLayout(self.float_settings)
+        settings.setContentsMargins(0,0,0,0);settings.setSpacing(4)
+        speed=QLabel("지도 갱신");speed.setToolTip("지도 위치 표시 갱신 속도 (게임 FPS와 별개)")
+        settings.addWidget(speed,0,0);settings.addWidget(self.float_rate,0,1,1,2)
+        settings.addWidget(QLabel("불투명도"),1,0);settings.addWidget(self.float_opacity,1,1,1,2)
+        settings.addWidget(QLabel("확대·축소"),2,0)
+        settings.addWidget(self.float_zoom_out,2,1);settings.addWidget(self.float_zoom_in,2,2)
+        settings.addWidget(self.float_compact_btn,3,0);settings.addWidget(self.float_lock_btn,3,1,1,2)
+        for col in range(3):settings.setColumnStretch(col,1)
+        self.float_settings.hide();self.float_menu_layout.addWidget(self.float_settings)
+        self.float_settings_btn.toggled.connect(self._float_settings_open)
         self.float_btn.clicked.connect(self._toggle_floating_button)
         self.float_follow.toggled.connect(self._follow_changed)
         self.float_compact_btn.clicked.connect(lambda:self._set_float_compact(not self._float_compact))
@@ -450,11 +475,12 @@ class NativeMapDialog(QDialog):
         self.float_filter_content.setStyleSheet("QWidget#floatingFilterContent{background:#192630;}")
         ff=QVBoxLayout(self.float_filter_content)
         ff.setContentsMargins(2,2,2,2);ff.setSpacing(4)
-        scope=QLabel("즉시 반영 · 모든 지역 공통 · 완료 기록 유지");scope.setWordWrap(True);ff.addWidget(scope)
+        scope=QLabel("모든 지역 공통 · 완료 기록 유지");scope.setWordWrap(True);ff.addWidget(scope)
+        self.float_auto_checks=self._add_auto_checks(ff)
         self.float_bulk={};self.float_groups={}
         self.float_bulk_controls=QWidget();bulk=QGridLayout(self.float_bulk_controls)
         bulk.setContentsMargins(0,0,0,0);bulk.setSpacing(3)
-        self.float_menu_layout.insertWidget(2,self.float_bulk_controls)
+        ff.addWidget(self.float_bulk_controls)
         self.float_bulk_controls.hide()
         for i,(kind,title) in enumerate((("kibo","키보"),("collect","채집물"))):
             check=QCheckBox(f"전체 {title}");check.setTristate(True)
@@ -519,13 +545,14 @@ class NativeMapDialog(QDialog):
         for b in (self.zoom_in,self.zoom_out):b.setMaximumWidth(36)
         for w in (self.region,self.category,self.zoom_in,self.zoom_out,self.fit_btn,self.recenter_btn):top.addWidget(w)
         layout.addWidget(self.top_controls)
-        self.mode_controls=QWidget();modes=QHBoxLayout(self.mode_controls);modes.setContentsMargins(0,0,0,0);self.near_btn=QPushButton("내 주변 보기");self.near_btn.setCheckable(True)
+        self.mode_controls=QWidget();modes=QHBoxLayout(self.mode_controls);modes.setContentsMargins(0,0,0,0);self.near_btn=QPushButton("주변 지점 목록");self.near_btn.setCheckable(True)
+        self.near_btn.setToolTip("현재 위치 주변의 정적 지도 지점 목록을 봅니다. 실제 발견·획득 여부는 보장하지 않습니다.")
         self.icon_btn=QPushButton("점으로 보기");self.icon_btn.setCheckable(True)
         self.icon_btn.setToolTip("누르면 점/아이콘 전환 (혼잡한 위치는 점 유지)")
         for btn in (self.near_btn,self.icon_btn):
             btn.setStyleSheet("QPushButton:checked { background:#2D7569; border-color:#8AC7BA; color:#FFFFFF; }")
         modes.addWidget(self.near_btn);modes.addWidget(self.icon_btn)
-        self.map_filter_btn=QPushButton("지도 표시 설정");self.map_filter_btn.setCheckable(True)
+        self.map_filter_btn=QPushButton("수집·탐험 설정");self.map_filter_btn.setCheckable(True)
         self.map_filter_btn.setToolTip("이곳에서 바꾼 설정은 전체 지도와 게임 위 지도에 함께 적용됩니다.")
         self.map_filter_btn.setVisible(self._nearby_enabled);self.map_filter_btn.setMinimumHeight(28)
         modes.addWidget(self.map_filter_btn);modes.addStretch(1)
@@ -534,6 +561,7 @@ class NativeMapDialog(QDialog):
         self.near_btn.setVisible(self._nearby_enabled);self.near_btn.setEnabled(self._nearby_enabled)
         self.map_filter_panel=QWidget();fl=QVBoxLayout(self.map_filter_panel);fl.setContentsMargins(0,0,0,0);fl.setSpacing(4)
         scope=QLabel("전체 지도·게임 위 지도 공통 설정 · 완료 기록은 유지");scope.setWordWrap(True);fl.addWidget(scope)
+        self.map_auto_checks=self._add_auto_checks(fl)
         grid=QGridLayout();grid.setSpacing(4);self.map_group_buttons={}
         for g in FILTER_GROUPS:
             key=g["id"]
@@ -661,10 +689,11 @@ class NativeMapDialog(QDialog):
         self.float_rate.setCurrentIndex(self.float_rate.findData(self._float_prefs.refresh_rate))
         self._loading_float_prefs=False
         self._float_locked=False;self._float_text_input=False
-        self.float_btn.hide();self.float_bulk_controls.show()
+        self.float_btn.hide();self.float_bulk_controls.setVisible(self.float_filter_btn.isChecked())
+        self.float_settings_btn.setChecked(False)
         self.float_header.show();self.float_grip.show()
         for w in self.float_controls:w.show()
-        self.float_status.show()
+        self.float_status.show();self._sync_float_pages()
         self.float_lock_btn.setEnabled(True)
         self.float_lock_btn.setText("클릭 통과")
         self.float_opacity.setCurrentIndex(self.float_opacity.findData(self._float_prefs.opacity))
@@ -687,6 +716,7 @@ class NativeMapDialog(QDialog):
         self._sync_motion_timer()
 
     def hide_floating(self):
+        self.float_settings_btn.setChecked(False);self.float_filter_btn.setChecked(False)
         self._float_text_input=False
         active=self.isActiveWindow()
         self._save_floating()
@@ -707,8 +737,8 @@ class NativeMapDialog(QDialog):
         self._floating_minimum(self._float_normal_min.width(),self._float_normal_min.height())
         self.setGeometry(self._float_normal_geometry)
         self.float_btn.setText("게임 위 지도");self.float_btn.show()
-        self.float_filter_btn.setChecked(False)
-        self.float_bulk_controls.hide();self.float_point_box.hide()
+        self.float_filter_btn.setChecked(False);self.float_settings_btn.setChecked(False)
+        self.float_settings.hide();self.float_bulk_controls.hide();self.float_point_box.hide()
         self.float_header.hide();self.float_grip.hide()
         for w in self.float_controls:w.hide()
         self.float_menu.show()
@@ -720,7 +750,7 @@ class NativeMapDialog(QDialog):
 
     def _set_float_compact(self,compact,*,resize=True):
         self._float_compact=bool(compact);self._float_text_input=False
-        self.float_filter_btn.setChecked(False)
+        self.float_filter_btn.setChecked(False);self.float_settings_btn.setChecked(False)
         if compact:
             self.near_btn.setChecked(False);self.map_filter_btn.setChecked(False)
         for w in (self.top_controls,self.mode_controls,self.note,self.status,self.bottom_controls):
@@ -779,7 +809,7 @@ class NativeMapDialog(QDialog):
             self.float_menu.show()
             self._place_float_menu()
         else:
-            self.float_filter_btn.setChecked(False)
+            self.float_filter_btn.setChecked(False);self.float_settings_btn.setChecked(False)
             self._end_float_text_input()
         self.float_menu.setVisible(visible)
         self.float_grip.setVisible(visible)
@@ -807,7 +837,7 @@ class NativeMapDialog(QDialog):
     def update_float_hover(self):
         if not (self._floating and self._float_compact and self.isVisible()):return
         popup=QApplication.activePopupWidget()
-        own_popup=popup is not None and (self.isAncestorOf(popup) or self.float_opacity.view().isVisible())
+        own_popup=popup is not None and (self.isAncestorOf(popup) or self.float_opacity.view().isVisible() or self.float_rate.view().isVisible())
         inside=self.rect().contains(self.mapFromGlobal(QCursor.pos())) or own_popup
         visible=bool(inside and not self._float_locked)
         if visible!=self._float_hover:self._set_float_hover(visible)
@@ -837,13 +867,27 @@ class NativeMapDialog(QDialog):
             restore_game_focus(self,self.engine,self.isActiveWindow())
             self._show_floating_window()
 
+    def _float_settings_open(self,on):
+        if on:self.float_filter_btn.setChecked(False)
+        self._sync_float_pages()
+        self._sync_float_point()
+        if self._floating and self._float_compact:self._place_float_menu()
+
+    def _sync_float_pages(self):
+        settings=self._floating and self.float_settings_btn.isChecked()
+        filters=self._floating and self.float_filter_btn.isChecked()
+        self.float_settings_btn.setText("‹ 지도" if settings else "지도 설정")
+        self.float_settings.setVisible(settings)
+        self.float_filters.setVisible(filters)
+        self.float_bulk_controls.setVisible(filters)
+        self.float_filter_btn.setText("‹ 지도" if filters else "수집·탐험")
+        for w in self.float_controls:
+            w.setVisible(self._floating and not settings and (not filters or w is self.float_filter_btn))
+        self.float_status.setVisible(self._floating and not settings and not filters)
+
     def _float_filter_open(self,on):
-        self.float_filters.setVisible(on)
-        if self._floating:
-            self.float_filter_btn.setText("‹ 지도" if on else "표시 항목")
-            for w in self.float_controls:
-                if w is not self.float_filter_btn:w.setVisible(not on)
-            self.float_status.setVisible(not on)
+        if on:self.float_settings_btn.setChecked(False)
+        self._sync_float_pages()
         if on:self._sync_float_filters(force=True)
         else:
             for _,detail in self.float_bulk.values():detail.setChecked(False)
@@ -929,6 +973,7 @@ class NativeMapDialog(QDialog):
         if token==self._float_filter_token and not force:return
         self._float_filter_token=token
         state=self.db.get_filter_state()
+        for key,btn in self.float_auto_checks.items():btn.setChecked(state[key])
         from .native_filter_picker import FILTERS
         for kind,(check,_) in self.float_bulk.items():
             values={r.raw for r in self._float_rows(kind)}
@@ -1043,16 +1088,33 @@ class NativeMapDialog(QDialog):
         self.canvas.set_route(self.gps.get_snapshot());self._set_detail()
     def _map_show_filters(self,on):
         self.map_filter_panel.setVisible(on and not self.near_btn.isChecked())
-        self.map_filter_btn.setText("표시 설정 접기" if on else "지도 표시 설정")
+        self.map_filter_btn.setText("수집 설정 접기" if on else "수집·탐험 설정")
         if on:self._sync_map_filters(force=True)
+
+    def _add_auto_checks(self,layout):
+        title=QLabel("자동 완료 체크");title.setObjectName("aiCount")
+        layout.addWidget(title)
+        row=QHBoxLayout();row.setContentsMargins(0,0,0,0);row.setSpacing(4)
+        choices=(("auto_verify_chest_wumi","상자·우미"),("auto_verify_kibo_puzzle","키보 퍼즐"),("auto_verify_astraxiom","별의 선율"))
+        buttons={}
+        for key,label in choices:
+            b=QPushButton(label);b.setCheckable(True)
+            b.setToolTip(label+" 자동 완료 체크. 확인되지 않으면 지도에서 직접 완료 체크할 수 있어요.")
+            b.setAccessibleName(label+" 자동 완료 체크")
+            b.setStyleSheet("QPushButton:checked { background:#2D7569; border-color:#8AC7BA; color:#FFFFFF; }")
+            b.clicked.connect(lambda checked,k=key:self._float_update_filters(**{k:checked}))
+            buttons[key]=b;row.addWidget(b,1)
+        layout.addLayout(row)
+        return buttons
 
     def _sync_map_filters(self,force=False):
         if not self.map_filter_panel.isVisible():return
         token=(self.db.profile_revision,self.db.state_version)
         if token==self._map_filter_token and not force:return
         self._map_filter_token=token
-        current=set(self.db.get_filter_state()["active_groups"])
+        state=self.db.get_filter_state();current=set(state["active_groups"])
         for key,btn in self.map_group_buttons.items():btn.setChecked(key in current)
+        for key,btn in self.map_auto_checks.items():btn.setChecked(state[key])
 
     def _map_toggle_group(self,key,checked):
         if self.near_btn.isChecked():return
@@ -1117,7 +1179,7 @@ class NativeMapDialog(QDialog):
         self._reload_points();self._sync_map_filters();self._sync_float_filters();state=gps_state if gps_state is not None else self.gps.get_snapshot()
         self._last_gps=state
         pos=_known_position(snap,self.db.overlay_enabled,self.db.areas)
-        self._last_pos=pos;self.recenter_btn.setEnabled(pos is not None)
+        self._last_pos=pos;self.recenter_btn.setEnabled(pos is not None);self.float_recenter.setEnabled(pos is not None)
         hint=getattr(snap,"nearby_hint",None)
         pid=getattr(hint,"poi_id",None)
         self._discovery_id=pid if pos and pid in self.canvas.markers and not self.db.is_done(pid) else None
@@ -1175,7 +1237,7 @@ class NativeMapDialog(QDialog):
         snap=self.engine.get_snapshot() if self.engine else None
         pos=_known_position(snap,self.db.overlay_enabled,self.db.areas) if self.engine else self._last_pos
         if pos is None:
-            self.recenter_btn.setEnabled(False)
+            self.recenter_btn.setEnabled(False);self.float_recenter.setEnabled(False)
             if self._floating:self._display_float_position(snap,None)
             else:self.canvas.set_player(None)
             return
@@ -1190,7 +1252,7 @@ class NativeMapDialog(QDialog):
         self.category.setEnabled(not enabled)
         self.map_filter_btn.setEnabled(not enabled)
         self.map_filter_panel.setVisible(not enabled and self.map_filter_btn.isChecked())
-        self.near_btn.setText("주변 보기 닫기" if enabled else "내 주변 보기")
+        self.near_btn.setText("주변 목록 닫기" if enabled else "주변 지점 목록")
         self.note.setText("주변 후보: 정적 지도·수평 직선거리(m) · 실제 등장/미개봉 여부는 알 수 없음 · 경로와 별개"
                           if enabled else "지도: 현재 표시 설정 기준 · 드래그/휠 확대 · 노란 실선: 경로 · 보라 점선: 수동 순간이동 · 하늘색 점: 최근 인식 위치")
         self._selected=None;self._near_token=None
@@ -1221,7 +1283,7 @@ class NativeMapDialog(QDialog):
     def _toggle_icons(self,enabled):
         self.icon_btn.setText("아이콘으로 보기" if enabled else "점으로 보기")
         self.float_marker_btn.setChecked(enabled)
-        self.float_marker_btn.setText("아이콘" if enabled else "점")
+        self.float_marker_btn.setText("아이콘 → 점" if enabled else "점 → 아이콘")
         self.float_marker_btn.setToolTip("현재 아이콘 표시 · 클릭하면 점 표시" if enabled else "현재 점 표시 · 클릭하면 아이콘 표시")
         self.float_icon_mode.blockSignals(True);self.float_icon_mode.setChecked(enabled);self.float_icon_mode.blockSignals(False)
         if self._marker_preference_loaded and not self._loading_float_prefs:
@@ -1326,7 +1388,7 @@ class NativeMapDialog(QDialog):
     def _sync_float_point(self):
         if not hasattr(self,"float_point_box"):return
         visible=bool(self._floating and self._float_compact and self._selected is not None
-                     and not self.float_filter_btn.isChecked())
+                     and not self.float_filter_btn.isChecked() and not self.float_settings_btn.isChecked())
         self.float_point_box.setVisible(visible)
         if visible:
             self.float_point_label.setText(self.detail.text())

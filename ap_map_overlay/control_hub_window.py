@@ -2522,7 +2522,7 @@ class ControlHubWindow(QWidget):
         col.addWidget(label("자동 완료 체크 규칙", "section"))
         col.addWidget(self.switch_row("auto_verify_kibo_puzzle", "키보 퍼즐 / 도전 자동 체크", "아이콘과 주변 상태로 판단", tooltip_text="미니맵 완료 표시를 확인하거나, 일부 퍼즐은 주변 상태로 완료를 추정합니다. 실제 획득 여부를 보장하지 않습니다."))
         col.addWidget(self.switch_row("auto_verify_chest_wumi", "보물상자 / 우미 자동 체크", "가까이 멈추면 완료로 추정", tooltip_text="실제 획득 확인 기능이 아닙니다. 가까이 멈춰 화면 조건이 맞으면 완료로 추정해 기록합니다. 잘못된 체크는 취소할 수 있어요."))
-        col.addWidget(self.switch_row("auto_verify_astraxiom", "별의 선율 자동 체크", "통과 시 반응 없으면 완료 추정", tooltip_text="가까이 지나갈 때 미니맵 반응이 없으면 완료를 추정합니다. 실제 획득 여부를 보장하지 않습니다."))
+        col.addWidget(self.switch_row("auto_verify_astraxiom", "별의 선율 자동 체크", "미니맵 완료 표시 확인", tooltip_text="완료 체크 표시를 반복 확인했을 때만 기록합니다. 인식이 어려우면 지도에서 직접 완료 체크할 수 있어요."))
 
         col.addSpacing(6)
         col.addWidget(label("완료 기록 관리", "section"))

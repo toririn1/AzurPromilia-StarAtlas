@@ -126,8 +126,9 @@ class FloatingMapTests(unittest.TestCase):
         self.snap.capture_mono=perf_counter();d.refresh_existing(self.snap,self.state())
         with patch("ap_map_overlay.native_map_dialog.QCursor.pos",return_value=d.mapToGlobal(d.rect().center())):
             d._set_float_hover(True);self.app.processEvents()
-            self.assertTrue(d.float_bulk["kibo"][0].isVisible())
-            self.assertTrue(d.float_bulk["collect"][0].isVisible())
+            self.assertFalse(d.float_bulk["kibo"][0].isVisible())
+            self.assertFalse(d.float_bulk["collect"][0].isVisible())
+            QTest.mouseClick(d.float_settings_btn,Qt.MouseButton.LeftButton);self.app.processEvents()
             self.assertTrue(d.float_zoom_in.isVisible());self.assertTrue(d.float_zoom_out.isVisible())
             self.assertFalse(d.float_btn.isVisible())
             original=d.canvas.geometry();initial=d.canvas.span
@@ -138,6 +139,7 @@ class FloatingMapTests(unittest.TestCase):
             self.assertEqual(d.canvas.span,zoomed)
             QTest.mouseClick(d.float_zoom_out,Qt.MouseButton.LeftButton)
             self.assertAlmostEqual(d.canvas.span,initial)
+            QTest.mouseClick(d.float_settings_btn,Qt.MouseButton.LeftButton);self.app.processEvents()
             local=QPointF(d.canvas.width()/2,d.canvas.height()*.85)
             ev=QWheelEvent(local,QPointF(d.canvas.mapToGlobal(local.toPoint())),QPoint(),QPoint(0,120),
                            Qt.MouseButton.NoButton,Qt.KeyboardModifier.NoModifier,Qt.ScrollPhase.NoScrollPhase,False)
@@ -145,7 +147,9 @@ class FloatingMapTests(unittest.TestCase):
             self.assertLess(d.canvas.span,initial)
             for kind,field,group in (("kibo","selected_kibo_species","capturable_kibo"),
                                       ("collect","selected_collect_items","collect")):
+                QTest.mouseClick(d.float_filter_btn,Qt.MouseButton.LeftButton);self.app.processEvents()
                 check,detail=d.float_bulk[kind]
+                self.assertTrue(check.isVisible())
                 QTest.mouseClick(check,Qt.MouseButton.LeftButton,pos=QPoint(8,check.height()//2))
                 expected={r.raw for r in filter_rows(self.db,kind)}
                 state=self.db.get_filter_state()

@@ -482,10 +482,10 @@ class MapDatabase:
         self.special_kibo_radar_enabled = True
         self.compass_revision = 0  # Invalidate pending detections even across a rapid off/on.
         self.show_routes: bool = False
-        self.hide_done: bool = False
+        self.hide_done: bool = True
         self.auto_verify_kibo_puzzle: bool = True
         self.auto_verify_chest_wumi: bool = True
-        self.auto_verify_astraxiom: bool = False
+        self.auto_verify_astraxiom: bool = True
         self.debug_verbose_log = False
         self.debug_attach_crops = False
         self.auto_check_update = False

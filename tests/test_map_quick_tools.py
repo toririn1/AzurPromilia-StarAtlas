@@ -37,7 +37,7 @@ class MapQuickTests(unittest.TestCase):
                 child=b.direct_buttons["filter"]
                 b.eventFilter(child,QEvent(QEvent.Type.Enter))
                 self.assertTrue(b._direct_caption.isVisible())
-                self.assertEqual(b._direct_caption.text(),"표시 항목")
+                self.assertEqual(b._direct_caption.text(),"수집·탐험")
                 self.assertGreater(b.height(),40);self.assertEqual(b.width(),188)
                 owner.direct_action.assert_not_called()
                 b.eventFilter(child,QEvent(QEvent.Type.Leave))
