@@ -21,6 +21,7 @@ PACKAGE_NAME = "StarAtlas"
 from ap_map_overlay.database import AREA_KEY_TO_ID, BOSS_PORTRAIT_ICONS, FILTER_GROUPS, MapDatabase
 from ap_map_overlay.workshop_client import service_url
 from scripts.release_provenance import MANIFEST_NAME, make_plan, finalize_package, RIGHTS_REVIEW
+from scripts.release_license_bundle import BUNDLE_NAME, collect_runtime_notices
 
 RAW = Path("raw_apbm")
 ICONS = RAW / "maps/poi/icons"
@@ -331,6 +332,7 @@ def main():
         # never a mixed/partial folder containing user files.
         root_files = {p.name for p in dest.iterdir()}
         base_files = {PACKAGE_NAME+".exe", "_internal"}
+        root_files.discard(BUNDLE_NAME)  # optional new release notice folder
         if dest.resolve() != dest or root_files not in (base_files | {README}, base_files | (set(RELEASE_DOCS)-{"THIRD_PARTY_NOTICES.md"}), base_files | set(RELEASE_DOCS), base_files | set(RELEASE_DOCS) | {MANIFEST_NAME}):
             raise SystemExit("目标目录包含非发布内容，已保留原目录")
         if any(p.is_symlink() or p.is_junction() or p.name.casefold() in PRIVATE_DIRS
@@ -360,7 +362,9 @@ def main():
         for name in RELEASE_DOCS:
             shutil.copy2(ROOT / name, stage / name)
         removed_video_bytes = trim_unused_video_plugin(stage) if args.trim_unused_video else 0
+        notice_summary = collect_runtime_notices(ROOT, stage)
         result = validate_release(stage, files)
+        result.update(notice_summary)
         result["removed_unused_video_bytes"] = removed_video_bytes
         after = make_plan(ROOT, files, RELEASE_DOCS, counts, APP_VERSION, qt_runtime)
         if not after["source_commit_binding_verified"] or after["source_commit"] != plan["source_commit"] or after["input_manifest_sha256"] != plan["input_manifest_sha256"]:
