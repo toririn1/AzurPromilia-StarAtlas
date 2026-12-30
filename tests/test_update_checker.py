@@ -57,6 +57,8 @@ class UpdateTests(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="xingtu-check-")))
         self.state = self.root / "state" / "progress.json"
         self.db = MapDatabase(state_file=self.state)
+        self.assertFalse(self.db.auto_check_update)
+        self.db.update_filters(auto_check_update=True)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), MockWorker)
         self.addCleanup(self.server.server_close)
         self.server.calls = []
@@ -68,7 +70,8 @@ class UpdateTests(unittest.TestCase):
         self.port = self.server.server_port
         self.assertNotEqual(self.port, 18765)
         self.endpoint = f"http://127.0.0.1:{self.port}/v1/check"
-        self.enterContext(patch.dict(os.environ, {"AP_UPDATE_CHECK_URL": self.endpoint,
+        self.enterContext(patch.object(updates, "RELEASE_DOWNLOAD_URL", "https://downloads.example.org/release"))
+        self.enterContext(patch.dict(os.environ, {"AP_UPDATE_CHECK_URL": self.endpoint, "AP_ENABLE_DEV_UPDATE_CHECK": "1",
                                                 "AP_DISABLE_UPDATE_CHECK": "1", "no_proxy": "127.0.0.1"}))
         thread = threading.Thread(target=self.server.serve_forever, args=(.02,), daemon=True)
         thread.start()
@@ -141,7 +144,7 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(received, [(updates.UpdateResult("available", "v1.10.0", "https://downloads.example.org/release"), True)])
         (path, headers), = self.server.calls
         self.assertEqual(urlsplit(path).path, "/v1/check")
-        self.assertEqual(parse_qs(urlsplit(path).query), {"v": [APP_VERSION], "cid": [self.db.install_id]})
+        self.assertEqual(parse_qs(urlsplit(path).query), {"v": [APP_VERSION]})
         self.assertEqual(headers["User-Agent"], f"XingtuDesktop/{APP_VERSION.lstrip('v')}")
         self.assertFalse({"cookie", "referer", "authorization"}.intersection(k.lower() for k in headers))
 
@@ -174,7 +177,7 @@ class UpdateTests(unittest.TestCase):
         hub.switches["auto_check_update"].click()
         self.assertFalse(hub.startup_check.isActive())
         hub.update_btn.click()
-        self.assertEqual(hub.update_feedback.text(), "更新检查已关闭")
+        self.assertEqual(hub.update_feedback.text(), "업데이트 확인 꺼짐")
         self.assertEqual(updates.check_for_update(self.db).status, "disabled")
         QTest.qWait(3100)
         self.assertEqual(self.server.calls, [])
@@ -190,7 +193,7 @@ class UpdateTests(unittest.TestCase):
         self.assertFalse(hub.startup_check.isActive())
         self.assertEqual(len(self.server.calls), 1)
         self.assertEqual(hub.update_feedback.text(), "")
-        self.assertEqual(hub.update_btn.text(), "检查更新")
+        self.assertEqual(hub.update_btn.text(), "업데이트 확인")
         self.assertTrue(hub.update_chip.isHidden())
 
     def test_headless_startup_respects_disable_and_dispatches_once(self):
@@ -210,7 +213,7 @@ class UpdateTests(unittest.TestCase):
         hub = self.window()
         hub.update_btn.click()
         self.wait_for(lambda: not hub.update_busy)
-        self.assertEqual(hub.update_feedback.text(), f"已是最新版本 {APP_VERSION}")
+        self.assertEqual(hub.update_feedback.text(), f"최신 버전 사용 중: {APP_VERSION}")
         self.server.received.clear()
         self.server.release.clear()
         start = time.monotonic()
@@ -222,7 +225,7 @@ class UpdateTests(unittest.TestCase):
         self.assertTrue(hub.update_busy)
         self.wait_for(lambda: not hub.update_busy, 6)
         self.assertGreaterEqual(time.monotonic() - start, 3.8)
-        self.assertEqual(hub.update_feedback.text(), "检查失败，请稍后重试")
+        self.assertEqual(hub.update_feedback.text(), "확인하지 못했습니다. 잠시 후 다시 시도하세요.")
         self.assertEqual(len(self.server.calls), 2)
         with socket.socket() as unused:
             unused.bind(("127.0.0.1", 0))
@@ -234,7 +237,7 @@ class UpdateTests(unittest.TestCase):
         self.reply("1.10.0", changelog="• 新增 <b>星图</b> 测试说明\r\n• 修复切屏问题")
         hub = self.window()
         self.wait_for(lambda: bool(hub.download_url), 5)
-        self.assertEqual(hub.update_btn.text(), "发现新版 v1.10.0")
+        self.assertEqual(hub.update_btn.text(), "새 버전 출시: v1.10.0")
         self.assertEqual(hub.update_btn.objectName(), "release")
         with patch.object(QDesktopServices, "openUrl", return_value=True) as opened:
             for size in [(1000, 660), (920, 600)]:
@@ -308,7 +311,7 @@ class UpdateTests(unittest.TestCase):
         hub.open_update()
         self.app.processEvents()
         self.assertIsNotNone(hub.release_dialog)
-        self.assertIn("前往下载", hub.release_dialog.content_edit.toPlainText())
+        self.assertIn("다운로드 페이지", hub.release_dialog.content_edit.toPlainText())
         hub.release_dialog.close_btn.click()
 
     def test_last_seen_version_persistence_and_profile_isolation(self):
@@ -417,7 +420,7 @@ class UpdateTests(unittest.TestCase):
         self.server.release.set()
         QTest.qWait(400)
         self.assertEqual(hub.download_url, "")
-        self.assertEqual(hub.update_btn.text(), "检查更新")
+        self.assertEqual(hub.update_btn.text(), "업데이트 확인")
         self.assertTrue(hub.update_banner.isHidden())
 
     def test_desktop_banner_and_web_live_update_sharing(self):
@@ -429,7 +432,7 @@ class UpdateTests(unittest.TestCase):
         os.environ["AP_DISABLE_UPDATE_CHECK"] = "0"
         self.reply("9.9.0", changelog="• 第一条醒目新功能\n• 第二条修复")
         eng = SimpleNamespace(get_snapshot=VisionSnapshot, gps=GpsNavigator(self.db, self.root / "g_web.json"))
-        client = TestClient(create_web_app(self.db, eng, gps=eng.gps))
+        client = TestClient(create_web_app(self.db, eng, gps=eng.gps), base_url="http://127.0.0.1", headers={"X-StarAtlas-Local": "1"})
         self.assertIsNone(client.get("/api/live").json()["update_available"])
 
         hub = self.window()

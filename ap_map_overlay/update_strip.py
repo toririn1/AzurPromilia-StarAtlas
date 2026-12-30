@@ -1,0 +1,407 @@
+"""Nonmodal presentation only; the trusted updater owns all file/network actions."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import unicodedata
+from threading import Thread, Lock
+
+from PyQt6.QtCore import Qt, pyqtSlot, QObject, pyqtSignal
+from PyQt6.QtWidgets import QFrame, QLabel, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QHBoxLayout
+
+
+@dataclass(frozen=True)
+class UpdateView:
+    """Immutable worker snapshot. Revision increases on every state transition.
+
+    offer_id is an opaque identifier validated by the worker, never a URL/path.
+    Only available/retryable authorize a user request. No 'installed' state:
+    the next process may show its own actual version after successful restart.
+    """
+    revision: int
+    phase: str
+    offer_id: str = ""
+    version: str = ""
+    notes: str = ""
+    percent: int | None = None
+
+
+_BUSY = {"downloading", "verifying", "installing", "restarting", "requesting"}
+_PHASES = _BUSY | {"idle", "checking", "current", "available", "retryable", "blocked", "failed", "check_failed", "unknown"}
+_CAPTIONS = {
+    "available": "새 업데이트", "retryable": "재시작 보류",
+    "downloading": "다운로드 중", "verifying": "파일 확인 중",
+    "installing": "설치 준비 중", "restarting": "재시작 준비 중",
+    "requesting": "업데이트 요청 중", "blocked": "업데이트 대기",
+    "failed": "업데이트 실패", "unknown": "상태 확인 필요",
+    "checking": "업데이트 확인 중", "current": "최신 버전", "check_failed": "업데이트 확인 실패",
+    "idle": "",
+}
+
+
+def _plain(value, limit):
+    if not isinstance(value, str):
+        return ""
+    return "".join(c for c in value[:limit*4] if c == "\n" or not unicodedata.category(c).startswith("C"))[:limit].strip()
+
+
+def short_notes(value):
+    """Plain text, not remote HTML or a guessed translation."""
+    lines = [_plain(line.lstrip("•-# "), 96) for line in _plain(value, 800).splitlines()]
+    return "\n".join("• " + line for line in [x for x in lines if x][:3])
+
+
+class UpdateStrip(QFrame):
+    def __init__(self, parent, geometry_changed, history_read):
+        super().__init__(parent)
+        self.setObjectName("update_banner")
+        self.geometry_changed = geometry_changed
+        self.history_read = history_read
+        self.controller = None
+        self._allowed = True
+        self._manual_check = False
+        self._view = None
+        self._seen_revision = -1
+        self._request_revision = None
+        self._uncertain = False
+        self._legacy = None
+        self._history = None
+        self._kind = ""
+        self._details_key = None
+        self._geometry_key = None
+        col = QVBoxLayout(self)
+        col.setContentsMargins(12, 4, 12, 4)
+        col.setSpacing(4)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        self.title = QLabel()
+        self.title.setObjectName("banner_title")
+        self.title.setTextFormat(Qt.TextFormat.PlainText)
+        self.title.setWordWrap(True)
+        self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        row.addWidget(self.title, 1)
+        self.action = QPushButton("업데이트")
+        self.action.setObjectName("release")
+        self.action.setMinimumHeight(28)
+        self.action.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.action.setAccessibleName("업데이트 설치 요청")
+        self.action.clicked.connect(self._request)
+        row.addWidget(self.action)
+        self.details = QPushButton("내용")
+        self.details.setObjectName("segment")
+        self.details.setMinimumHeight(28)
+        self.details.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.details.setAccessibleName("업데이트 내용 펼치기")
+        self.details.clicked.connect(self.toggle_details)
+        row.addWidget(self.details)
+        col.addLayout(row)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.setFixedHeight(80)
+        self.notes = QLabel()
+        self.notes.setObjectName("banner_summary")
+        self.notes.setTextFormat(Qt.TextFormat.PlainText)
+        self.notes.setWordWrap(True)
+        self.notes.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self.notes.setMargin(4)
+        self.notes.setAccessibleName("업데이트 내용과 상태")
+        self.scroll.viewport().setObjectName("updateNotesViewport")
+        self.scroll.setStyleSheet("QScrollArea { background: #29241B; border: 0; } QWidget#updateNotesViewport { background: #29241B; } QLabel#banner_summary { background: #29241B; color: #E5D7B8; }")
+        self.scroll.setWidget(self.notes)
+        col.addWidget(self.scroll)
+        self.scroll.hide()
+        self.hide()
+
+    def bind(self, controller):
+        """Attach once from the trusted local composition root, on the GUI thread.
+
+        controller.changed: no-argument Qt signal, emitted after thread-safe
+        snapshot publication. snapshot() is nonblocking. request_update(offer_id)
+        and request_check() enqueue work only; never download on the GUI thread.
+        """
+        if controller is self.controller:
+            return
+        if self.controller is not None or controller is None:
+            raise ValueError("update controller already bound or missing")
+        self.controller = controller
+        controller.changed.connect(self.refresh_controller, Qt.ConnectionType.QueuedConnection)
+        self.refresh_controller()
+
+    def set_allowed(self, allowed):
+        if self._allowed != bool(allowed):
+            self._allowed = bool(allowed)
+            if not self._allowed:
+                self._legacy = None
+                self._manual_check = False
+            self._render()
+
+    def set_legacy_offer(self, version, notes):
+        self._legacy = (_plain(version, 48), short_notes(notes)) if version else None
+        self._render()
+
+    def show_history(self, version, notes):
+        self._history = (_plain(version, 48), short_notes(notes))
+        self._render()
+
+    @pyqtSlot()
+    def refresh_controller(self):
+        if self.controller is None:
+            return
+        try:
+            view = self.controller.snapshot()
+            if (not isinstance(view, UpdateView) or type(view.revision) is not int
+                    or view.revision < 0 or view.phase not in _PHASES):
+                raise ValueError("invalid updater snapshot")
+        except Exception:
+            self._uncertain = True
+            self._render()
+            return
+        if view.revision < self._seen_revision:
+            return
+        if view.revision == self._seen_revision:
+            # Same revision cannot silently change an offer or unlock a request.
+            return
+        self._seen_revision = view.revision
+        self._view = view
+        self._uncertain = False
+        self._render()
+
+    def check(self):
+        if self.controller is None or not self._allowed or self._uncertain:
+            return
+        if self._view and self._view.phase in _BUSY | {"checking", "available", "retryable", "unknown"}:
+            self.open_details()
+            return
+        self._manual_check = True
+        self._dispatch(self.controller.request_check)
+
+    def _dispatch(self, operation):
+        # No retry on an ambiguous exception or unchanged snapshot. Only an
+        # explicit newer retryable state from the controller unlocks retry.
+        self._request_revision = self._seen_revision
+        self._uncertain = True
+        self._render()
+        try:
+            operation()
+        except Exception:
+            pass
+        self.refresh_controller()
+
+    def _request(self):
+        v = self._view
+        if v is not None and v.phase == "check_failed":
+            self.check()
+            return
+        if (not self._allowed or self._uncertain or self.controller is None or
+                v is None or v.phase not in {"available", "retryable"} or
+                self._request_revision == v.revision or not isinstance(v.offer_id, str) or
+                not 0 < len(v.offer_id) <= 128):
+            return
+        self._dispatch(lambda: self.controller.request_update(v.offer_id))
+
+    def _render(self):
+        v = self._view
+        kind = ""
+        title = text = version = ""
+        actionable = False
+        phase = v.phase if v else "idle"
+        # An already requested update remains visible after opt-out; never
+        # pretend it stopped or issue a cancellation during a transaction.
+        active = phase in _BUSY or self._uncertain
+        if self.controller is not None and (self._allowed or active):
+            if self._uncertain:
+                kind = "worker"
+                title = "상태 확인 필요"
+                text = "요청 상태를 확인하지 못했어요. 진행 중일 수 있으니 다시 요청하지 마세요."
+            elif phase not in {"idle", "current", "checking"} or self._manual_check:
+                kind = "worker"
+                title = _CAPTIONS[phase]
+                version = _plain(v.version, 48) if v else ""
+                percent = v.percent if v else None
+                if phase == "downloading" and type(percent) is int and 0 <= percent <= 100:
+                    title += f" {percent}%"
+                actionable = bool(self._allowed and phase in {"available", "retryable"}
+                                  and isinstance(v.offer_id, str) and 0 < len(v.offer_id) <= 128
+                                  and self._request_revision != v.revision)
+                if self._allowed and phase == "check_failed":
+                    actionable = True
+                text = {
+                    "available": "업데이트를 누르면 준비가 끝난 뒤 다시 실행합니다." if actionable else "자동 설치를 준비하지 못했어요.",
+                    "retryable": "설치 준비가 끝났어요. 다시 시도하면 재시작합니다.",
+                    "blocked": "지금 업데이트할 수 없어요. 업데이트를 지원하는 설치인지 확인하세요.",
+                    "failed": "업데이트를 마치지 못했어요. 현재 상태를 먼저 확인하세요.",
+                    "check_failed": "새 버전을 확인하지 못했어요. 다시 확인할 수 있어요.",
+                    "unknown": "진행 상태를 확인할 수 없어요. 중복 요청하지 마세요.",
+                    "restarting": "재시작을 준비하고 있어요.",
+                }.get(phase, "")
+                if v and phase in {"available", "retryable"}:
+                    text = "\n".join(filter(None, (text, short_notes(v.notes))))
+        if not kind and self._allowed and self._legacy and self.controller is None:
+            kind = "legacy"
+            version, notes = self._legacy
+            title = "새 버전 · 설치 준비 전"
+            text = "\n".join(filter(None, ("자동 설치는 아직 지원하지 않아요.", notes)))
+        if not kind and self._history:
+            kind = "history"
+            version, text = self._history
+            title = "이번 업데이트 내용"
+        key = (kind, version)
+        if self._details_key != key:
+            self._details_key = key
+            self.scroll.hide()
+        self._kind = kind
+        self.title.setText(title)
+        self.title.setToolTip(" · ".join(filter(None, (title, version))))
+        self.title.setAccessibleName(self.title.toolTip())
+        self.notes.setText("\n".join(filter(None, (version, text))) or title)
+        self.action.setText("다시 확인" if phase == "check_failed" else "다시 시도" if phase == "retryable" else "업데이트·재시작")
+        self.action.setAccessibleName(self.action.text())
+        self.action.setToolTip("새 버전을 다시 확인합니다." if phase == "check_failed" else "검증된 업데이트를 준비하고 정상 종료 후 다시 실행하도록 요청합니다.")
+        self.action.setEnabled(actionable)
+        self.action.setVisible(actionable)
+        self.details.setVisible(bool(kind))
+        self.setVisible(bool(kind and title))
+        self._sync_geometry()
+
+    def open_details(self):
+        if not self._kind:
+            return
+        if self.scroll.isHidden():
+            self.toggle_details()
+
+    def toggle_details(self):
+        if self._kind == "history" and not self.scroll.isHidden():
+            self._history = None
+            self._render()
+            return
+        self.scroll.setVisible(self.scroll.isHidden())
+        if self._kind == "history" and not self.scroll.isHidden():
+            self.history_read()
+        self._sync_geometry()
+
+    def _sync_geometry(self):
+        expanded = not self.scroll.isHidden()
+        self.details.setText("접기" if expanded else "내용")
+        self.details.setAccessibleName("업데이트 내용 접기" if expanded else "업데이트 내용 펼치기")
+        key = (not self.isHidden(), expanded, not self.action.isHidden())
+        if key != self._geometry_key:
+            self._geometry_key = key
+            self.layout().invalidate()
+            self.updateGeometry()
+            self.geometry_changed()
+
+class PortableUpdateAdapter(QObject):
+    """GUI adapter for the portable updater. No network until explicitly enabled
+    by the trusted composition root; source/flat layouts cannot be armed.
+    """
+    changed = pyqtSignal()
+    _prepared = pyqtSignal(object)
+
+    def __init__(self, hub, backend, *, channel_enabled=False):
+        super().__init__(hub)
+        self.hub = hub
+        self.backend = backend
+        self.channel_enabled = bool(channel_enabled)
+        self._lock = Lock()
+        self._view = UpdateView(0, "idle")
+        self._offer = None
+        self._pending = None
+        self._prepared.connect(self._finish, Qt.ConnectionType.QueuedConnection)
+
+    def snapshot(self):
+        with self._lock:
+            return self._view
+
+    def _publish(self, phase, *, release=None, percent=None):
+        with self._lock:
+            old = self._view
+            self._view = UpdateView(old.revision + 1, phase,
+                release.tag + ":" + release.archive_sha256[:32] if release else "",
+                release.tag if release else "",
+                "\n".join(release.notes) if release else "", percent)
+        self.changed.emit()
+
+    def request_check(self):
+        if self.snapshot().phase in _BUSY | {"checking", "unknown"}:
+            return
+        if not self.channel_enabled or not self.hub.db.auto_check_update:
+            self._publish("blocked")
+            return
+        if self._pending is not None:
+            self._publish("retryable", release=self._offer)
+            return
+        self._offer = None
+        self._publish("checking")
+        Thread(target=self._check, name="staratlas-update-check", daemon=True).start()
+
+    def _check(self):
+        try:
+            if self.backend.installed_root() is None:
+                self._publish("blocked")
+                return
+            offer = self.backend.check_available()
+        except Exception:
+            self._publish("check_failed")
+            return
+        self._offer = offer
+        self._publish("available" if offer else "current", release=offer)
+
+    def request_update(self, offer_id):
+        view = self.snapshot()
+        offer = self._offer
+        if (not self.channel_enabled or not self.hub.db.auto_check_update or
+                view.phase not in {"available", "retryable"} or
+                offer is None or offer_id != view.offer_id):
+            self._publish("blocked")
+            return
+        if self._pending is not None:
+            self._publish("installing", release=offer)
+            self._finish(self._pending)
+            return
+        self._publish("downloading", release=offer)
+        Thread(target=self._prepare, args=(offer,), name="staratlas-update-prepare", daemon=True).start()
+
+    def _prepare(self, offer):
+        last = -1
+        def progress(n, total):
+            nonlocal last
+            if type(n) is int and type(total) is int and 0 <= n <= total and total > 0:
+                percent = n * 100 // total
+                if percent != last:
+                    last = percent
+                    self._publish("verifying" if percent == 100 else "downloading",
+                                  release=offer, percent=percent)
+        try:
+            pending = self.backend.prepare_update(offer, progress=progress)
+        except Exception:
+            # Preparation failure is not automatically assumed safe to retry.
+            self._publish("failed", release=offer)
+            return
+        self._publish("installing", release=offer)
+        self._prepared.emit(pending)
+
+    @pyqtSlot(object)
+    def _finish(self, pending):
+        # Only the GUI thread may ask existing workspace shutdown guards.
+        self._pending = pending
+        if not self.hub.db.auto_check_update:
+            self._publish("blocked", release=self._offer)
+            return
+        armed = False
+        try:
+            self.backend.arm_restart(pending)
+            armed = True
+            self._publish("restarting", release=self._offer)
+            if self.hub.quit_application() is True:
+                return
+        except Exception:
+            if not armed:
+                self._publish("unknown", release=self._offer)
+                return
+        try:
+            self.backend.cancel_restart()
+        except Exception:
+            self._publish("unknown", release=self._offer)
+            return
+        self._publish("retryable", release=self._offer)

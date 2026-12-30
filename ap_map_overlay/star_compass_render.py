@@ -1,10 +1,11 @@
 """Small premultiplied sprites shared by the Qt painter and D3D11 atlas."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import logging
 import math
+import os
 from typing import Iterator
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
@@ -24,28 +25,100 @@ class _StarCompassSmoother:
         self.moving = False
         self.last_time = None
         self.context = None
+        self.last_player = None
+        self.gps_target_key = None
+        self.recovery_slew = os.environ.get("AP_GPS_REACQUIRE_SLEW") == "1"
+        self.recovering = False
+        self.proxy_recovering=False
+        self.proxy_slew = os.environ.get("AP_GPS_PROXY_SLEW") == "1"
+        self.proxy_grace_until = self.proxy_grace_after = 0.
+        self.proxy_release_slew = False
+        self.proxy_turn_limited = False
+
+    def _reset_proxy_slew(self):
+        self.proxy_grace_until = self.proxy_grace_after = 0.
+        self.proxy_release_slew = False
+        self.proxy_turn_limited = False
 
     def sample(self, snap, db, now):
-        if snap.mode != "overworld" or not snap.player_known or not snap.star_compass.active:
+        if snap.mode != "overworld" or not snap.player_known or (not snap.star_compass.active and not snap.star_compass.camera_heading_pending):
             return self.update(StarCompassState(), now)
         context = (snap.window_hwnd, snap.active_area_id, snap.viewport_screen_rect[2:],
                    db.profile_revision, db.compass_revision)
-        if self.context != context:
+        pos = (snap.player_wx, snap.player_wz)
+        # Existing tracker treats long-range >70m discontinuities as teleport
+        # candidates. Never carry a frozen arrow across one.
+        jumped = self.last_player is not None and math.dist(pos, self.last_player) > 70
+        if self.context != context or jumped:
             self.update(StarCompassState(), now)
             self.context = context
+        self.last_player = pos
         return self.update(snap.star_compass, now)
 
     def update(self, target: StarCompassState, now: float) -> StarCompassState:
         dt = 0.0 if self.last_time is None else max(0., now - self.last_time)
         self.last_time = now
-        if not target.active:
+        if not target.active and not target.camera_heading_pending:
             self.state = self.goal = StarCompassState()
             self.moving = False
             self.context = None
+            self.last_player = None
+            self.gps_target_key = None
+            self.recovering = False
+            self.proxy_recovering=False
+            self._reset_proxy_slew()
             return self.state
-        goal = StarCompassState(True, target.gps, target.kibo if target.radar_locked else None,
-                                radar_locked=target.radar_locked)
-        if goal == self.goal and not self.moving:
+        same_target = target.gps_target_key is not None and target.gps_target_key == self.gps_target_key
+        if target.gps_target_key != self.gps_target_key:
+            self.state = replace(self.state, gps=None)
+            self.recovering = False
+            self.proxy_recovering=False
+            self._reset_proxy_slew()
+        self.gps_target_key = target.gps_target_key
+        gps = target.gps
+        proxy_grace = False
+        if self.proxy_slew and same_target and self.state.gps is not None and gps is not None and not target.camera_heading_pending:
+            # The tracker already waits at least .12s for a lost cone. Add
+            # at most .08s on a source switch, never an indefinite freeze.
+            jump = abs(relative_bearing(gps.angle_deg, self.state.gps.angle_deg))
+            if target.actor_proxy_heading:
+                if not self.goal.actor_proxy_heading and jump > 25. and now >= self.proxy_grace_after:
+                    self.proxy_grace_until = now + .08
+                    self.proxy_grace_after = now + .5
+                self.proxy_release_slew = False
+                proxy_grace = now < self.proxy_grace_until
+            else:
+                self.proxy_grace_until = 0.
+                if self.goal.actor_proxy_heading and jump > 25.:
+                    self.proxy_release_slew = True
+                if jump <= 8.:
+                    self.proxy_release_slew = False
+        elif not same_target or gps is None or target.camera_heading_pending:
+            self._reset_proxy_slew()
+        if self.proxy_slew and gps is not None and target.actor_proxy_heading:
+            # Indicate estimated direction, without hiding usable guidance.
+            gps = replace(gps, opacity=gps.opacity*.82)
+        proxy_release=same_target and self.goal.proxy_hold_pending and not target.camera_heading_pending
+        if ((self.recovery_slew or proxy_release) and same_target and self.goal.camera_heading_pending
+                and not target.camera_heading_pending and self.state.gps is not None
+                and gps is not None
+                and abs(relative_bearing(gps.angle_deg, self.state.gps.angle_deg)) >= 35.):
+            self.recovering = True
+            self.proxy_recovering=proxy_release
+        if target.camera_heading_pending or gps is None:
+            self.recovering = False
+            self.proxy_recovering=False
+        if target.camera_heading_pending:
+            # Freeze precisely the last displayed screen-relative angle and
+            # distance, not the last world heading with a new player position.
+            gps = self.state.gps if same_target else None
+            self.state = replace(self.state, gps=gps)
+        goal = StarCompassState(True, gps, target.kibo if target.active and target.radar_locked else None,
+                                radar_locked=target.active and target.radar_locked,
+                                camera_heading_pending=target.camera_heading_pending,
+                                gps_target_key=target.gps_target_key, experimental_heading=target.experimental_heading, actor_proxy_heading=target.actor_proxy_heading,
+                                proxy_hold_pending=target.proxy_hold_pending)
+        if goal == self.goal and not self.moving and not proxy_grace:
             return self.state
         if goal != self.goal and not self.moving:
             # A stationary window can have been asleep for seconds. A newly
@@ -53,7 +126,7 @@ class _StarCompassSmoother:
             dt = 0.
         weight = -math.expm1(-dt / .045)
 
-        def follow(current, wanted, fade):
+        def follow(current, wanted, fade, recover=False, limit_proxy=False, hold_angle=False):
             if wanted is None:
                 if current is None or not fade:
                     return None
@@ -67,16 +140,43 @@ class _StarCompassSmoother:
             da = relative_bearing(wanted.angle_deg, current.angle_deg)
             dd = wanted.distance_m - current.distance_m
             angle = wanted.angle_deg if abs(da) <= .08 else relative_bearing(current.angle_deg + da * weight, 0.)
+            if recover and abs(da) > .08:
+                # Only after a same-target uncertainty interval. Limit catch-up
+                # to 360?/s and clamp elapsed time after a delayed render frame.
+                rate=240. if self.proxy_recovering else 360.
+                step = min(abs(da * weight), rate * min(dt, .05))
+                angle = relative_bearing(current.angle_deg + math.copysign(step, da), 0.)
+            if hold_angle:
+                angle = current.angle_deg
+            elif limit_proxy and abs(da) > .08:
+                step = min(abs(da * weight), 240. * min(dt, .05))
+                angle = relative_bearing(current.angle_deg + math.copysign(step, da), 0.)
             distance = wanted.distance_m if abs(dd) <= .04 else current.distance_m + dd * weight
             alpha = wanted.opacity
             if fade:
                 alpha = min(current.opacity + dt / .18, max(current.opacity - dt / .35, alpha))
             return CompassTarget(angle, distance, wanted.label, alpha, wanted.waypoint_index)
 
-        gps = follow(self.state.gps, goal.gps, False)
+        uncertain_turn = self.proxy_slew and (target.actor_proxy_heading or self.proxy_release_slew)
+        if uncertain_turn and self.state.gps is not None and goal.gps is not None:
+            error = abs(relative_bearing(goal.gps.angle_deg, self.state.gps.angle_deg))
+            # Start only on a large correction, then finish it smoothly. Do
+            # not accelerate abruptly when crossing the entry threshold.
+            if error > 25.:
+                self.proxy_turn_limited = True
+            elif error <= 8.:
+                self.proxy_turn_limited = False
+        else:
+            self.proxy_turn_limited = False
+        gps = follow(self.state.gps, goal.gps, False, self.recovering,
+                     limit_proxy=self.proxy_turn_limited, hold_angle=proxy_grace)
+        if self.recovering and (gps is None or goal.gps is None
+                or abs(relative_bearing(goal.gps.angle_deg, gps.angle_deg)) <= 8.):
+            self.recovering = False
+            self.proxy_recovering=False
         kibo = follow(self.state.kibo, goal.kibo, True) if goal.radar_locked else None
-        self.state = StarCompassState(True, gps, kibo, radar_locked=goal.radar_locked)
-        self.goal, self.moving = goal, self.state != goal
+        self.state = replace(goal, gps=gps, kibo=kibo)
+        self.goal, self.moving = goal, self.state != goal or proxy_grace
         return self.state
 
 
@@ -146,6 +246,30 @@ def _glyph(char: str, font_px: int, special: bool) -> tuple[QImage, float]:
     return image, advance
 
 
+# One static, bounded label instead of a potentially stale numeric distance.
+CAMERA_PENDING_TEXT = "이전 방향 · 미니맵 확인"
+
+
+@lru_cache(maxsize=8)
+def _pending_label(font_px: int) -> QImage:
+    # Reuse the existing outlined glyph design but bake the fixed Korean
+    # warning into one sprite (no changing text or per-frame font work).
+    glyphs = [_glyph(c, font_px, False) for c in CAMERA_PENDING_TEXT]
+    pad = math.ceil(font_px * .22)
+    width = math.ceil(sum(advance for _, advance in glyphs) + 2*pad)
+    height = max(img.height() for img, _ in glyphs)
+    image = _canvas(width, height)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    cursor = float(pad)
+    for img, advance in glyphs:
+        painter.drawImage(QPointF(cursor + advance/2 - img.width()/2,
+                                  (height-img.height())/2), img)
+        cursor += advance
+    painter.end()
+    return image
+
+
 @lru_cache(maxsize=1)
 def _icon_source(path) -> QImage:
     try:
@@ -204,13 +328,24 @@ def compass_sprites(state: StarCompassState, width: float, height: float,
         angle = math.radians(target.angle_deg)
         ux, uy = math.sin(angle), -math.cos(angle)
         ax, ay = width/2 + radius * ux, height/2 + offset_y + radius * uy
-        yield CompassSprite(_arc(radius, font_px, special), ax, ay, target.angle_deg, target.opacity)
+        arc = _arc(radius, font_px, special)
+        yield CompassSprite(arc, ax, ay, target.angle_deg, target.opacity)
         offset = (44 if special else 27) * unit
         lx, ly = ax + ux * offset, ay + uy * offset
         if special:
             icon = _icon(round(37 * unit))
             yield CompassSprite(icon, lx, ly - 9 * unit, 0, target.opacity)
             ly += 16 * unit
+        if not special and state.camera_heading_pending:
+            # A frozen arrow is an old screen-relative direction, not live
+            # navigation. Keep its position/opacity; don't print stale meters.
+            image = _pending_label(font_px)
+            # The warning is wider than a distance. Project its half-size
+            # along the ray so the label cannot cover the unchanged arrow.
+            extent = (abs(ux)*image.width() + abs(uy)*image.height())/2
+            gap = max(offset, extent + arc.height()/2 + 4*unit)
+            yield CompassSprite(image, ax + ux*gap, ay + uy*gap, 0, target.opacity)
+            continue
         text = f"{target.distance_m:.0f}m"
         if not special and target.waypoint_index is not None and target.waypoint_index > 0:
             text = f"#{target.waypoint_index} {text}"

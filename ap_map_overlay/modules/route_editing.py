@@ -95,6 +95,8 @@ def _point(gps, anchor, npx, npy, snap, *, moving=False):
 def move_waypoint(gps: GpsNavigator, index: int, npx: float, npy: float, snap=False, *, gps_version=None):
     with gps._lock:
         state, old = _station(gps, index, gps_version)
+        if state.has_manual_warps:
+            raise ValueError("Rebuild the confirmed manual warp route to edit it")
         moved = _point(gps, old, npx, npy, snap, moving=True)
         points = state.waypoints
         return gps._publish(points[:index] + (moved,) + points[index + 1:], state.active_idx)
@@ -102,7 +104,9 @@ def move_waypoint(gps: GpsNavigator, index: int, npx: float, npy: float, snap=Fa
 
 def delete_waypoint(gps: GpsNavigator, index: int, *, gps_version=None):
     with gps._lock:
-        _station(gps, index, gps_version)
+        state, _ = _station(gps, index, gps_version)
+        if state.has_manual_warps:
+            raise ValueError("Rebuild the confirmed manual warp route to edit it")
         gps.remove_waypoint(index)
         return gps.get_snapshot()
 
@@ -110,6 +114,8 @@ def delete_waypoint(gps: GpsNavigator, index: int, *, gps_version=None):
 def insert_waypoint(gps: GpsNavigator, after_index: int, npx: float, npy: float, snap=False, *, gps_version=None):
     with gps._lock:
         state, anchor = _station(gps, after_index, gps_version)
+        if state.has_manual_warps:
+            raise ValueError("Rebuild the confirmed manual warp route to edit it")
         point = _point(gps, anchor, npx, npy, snap)
         at = after_index + 1
         points = state.waypoints

@@ -18,6 +18,22 @@ import threading
 import wave
 import webbrowser
 
+# A standalone packaged launch must use the same proven navigation/UI
+# profile as the source trial launcher. Apply before importing app modules;
+# source runs remain opt-in and explicit diagnostic overrides win.
+if __name__ == "__main__" and getattr(sys, "frozen", False):
+    for _flag in (
+        "AP_DISPLAY_PERSISTENCE",
+        "AP_ORIGINAL_GPS_HEADING",
+        "AP_ORIGINAL_GPS_GUARD",
+        "AP_ORIGINAL_OPPOSITE_GUARD",
+        "AP_GPS_PROXY_SLEW",
+        "AP_MAP_QUICK_TOOLS",
+        "AP_FLOATING_MENU",
+        "AP_COMPACT_HOME",
+    ):
+        os.environ.setdefault(_flag, "1")
+
 from ap_map_overlay import diagnostics
 from ap_map_overlay.app_meta import APP_NAME, APP_DISPLAY_NAME, QQ_GROUP, QQ_GROUP_DISPLAY, state_dir
 from ap_map_overlay.update_checker import schedule_headless_check
@@ -122,7 +138,7 @@ def _activate_existing_instance(default_port: int = 18765) -> None:
                     return True
                 buf = ctypes.create_unicode_buffer(length + 2)
                 u32.GetWindowTextW(hwnd, buf, length + 1)
-                if buf.value == APP_NAME:
+                if buf.value in (APP_NAME, APP_DISPLAY_NAME):
                     exstyle = u32.GetWindowLongW(hwnd, -20)  # GWL_EXSTYLE
                     if not (exstyle & 0x00000020):  # Skip click-through overlay (WS_EX_TRANSPARENT)
                         found.append(hwnd)
@@ -414,8 +430,8 @@ def play_kibo_chime():
         pass  # The user may have disabled system sounds or another sound is playing.
 
 
-def register_hotkeys(app, overlay):
-    from PyQt6.QtCore import QAbstractNativeEventFilter
+def register_hotkeys(app, overlay, hub=None):
+    from PyQt6.QtCore import QAbstractNativeEventFilter, QTimer, Qt
     import win32con
     log = logging.getLogger("ap_map_overlay.hotkeys")
     u32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -423,12 +439,31 @@ def register_hotkeys(app, overlay):
     u32.RegisterHotKey.restype = wintypes.BOOL
     u32.UnregisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int]
     u32.UnregisterHotKey.restype = wintypes.BOOL
+    floating_poll=None
+    if hub is not None:
+        import win32gui
+        from ap_map_overlay.floating_map import FloatingHotkeyPoll
+        def eligible():
+            try:
+                fg=win32gui.GetForegroundWindow()
+                capture=overlay.engine.capture
+                game=capture.last_hwnd
+                if game and fg==game and capture.binding_current():return True
+                if fg and fg==overlay._hwnd:return True
+                if hub.isVisible() and fg==int(hub.winId()):return True
+                d=hub._native_map_dialog
+                return bool(d is not None and d.isVisible() and fg==int(d.winId()))
+            except (OSError,RuntimeError,AttributeError):
+                return False
+            except win32gui.error:
+                return False
+        floating_poll=FloatingHotkeyPoll(u32.GetAsyncKeyState,eligible,overlay.request_floating_map)
     entries = (
         ("F6", 0, win32con.VK_F6, partial(overlay.request_set_gps_draw, None, source="wm_hotkey:F6")),
         ("F8", 0, win32con.VK_F8, partial(overlay.request_set_interactive, None, source="wm_hotkey:F8")),
         ("Alt+M", win32con.MOD_ALT, ord("M"), partial(overlay.request_set_interactive, None, source="wm_hotkey:Alt+M")),
         ("Ctrl+Alt+Z", win32con.MOD_ALT | win32con.MOD_CONTROL, ord("Z"), overlay.undo_last_auto),
-        ("F9", 0, win32con.VK_F9, overlay.open_companion_web),
+        ("F9", 0, win32con.VK_F9, floating_poll.native if floating_poll is not None else partial(overlay.request_floating_map,source="wm_hotkey:F9")),
     )
     handlers = {}
     registered_names = []
@@ -456,7 +491,26 @@ def register_hotkeys(app, overlay):
             return False, 0
 
     events = NativeFilter()
+    # Ctrl+Alt+Z is deliberately removed by the hub and handled by
+    # custom keys; do not present its startup registration as current.
+    events.fixed_registration_failures = tuple(
+        name.split("(", 1)[0] for name in failed_names if not name.startswith("Ctrl+Alt+Z(")
+    )
+    events.custom_registration_report = lambda: getattr(getattr(overlay, "_custom_keys", None), "registration_report", None)
     app.installNativeEventFilter(events)
+    if floating_poll is not None:
+        timer=QTimer(app)
+        timer.setTimerType(Qt.TimerType.PreciseTimer)
+        timer.setInterval(25)
+        def service_floating():
+            floating_poll.poll()
+            d=hub._native_map_dialog
+            if d is not None and d.isVisible():d.update_float_hover()
+        timer.timeout.connect(service_floating)
+        timer.start()
+        events.floating_timer=timer
+        app.aboutToQuit.connect(timer.stop)
+        log.info("Floating map F9 UI fallback enabled (25ms; bound game or own window only)")
     app.aboutToQuit.connect(lambda: [u32.UnregisterHotKey(None, i) for i in handlers])
     return events
 
@@ -591,7 +645,8 @@ def main(argv=None):
             from ap_map_overlay.font_ko import install_application_font
             if not install_application_font(qt):
                 log.warning("Local Pretendard font unavailable; using system font fallback")
-            qt.setApplicationName(APP_NAME)
+            qt.setApplicationName(APP_DISPLAY_NAME)
+            qt.setApplicationDisplayName(APP_DISPLAY_NAME)
             if ui_plan["compat_ui"]:
                 qt.setStyle("Fusion")
             if web_hub_mode:
@@ -630,7 +685,12 @@ def main(argv=None):
             capture_preference = CaptureVisibilityPreference(
                 state_dir() / FILENAME, record_demo=args.record_demo, override=args.capture_visibility,
             )
+            from ap_map_overlay import portable_update_controller
+            portable_root = portable_update_controller.installed_root()
+            first_portable_run = portable_root is not None and not (state_dir() / "user_progress.json").exists() and not (state_dir() / "progress.json").exists()
             db = MapDatabase()
+            if first_portable_run:
+                db.update_filters(auto_check_update=True)
             gps = GpsNavigator(db, state_dir() / "gps_route.json")
             ctrl, gpu_status = {}, {}
             overlay = hub = None
@@ -657,6 +717,8 @@ def main(argv=None):
                     fatal_log_offset=_fatal_log_size(session.directory),
                 )
                 hub.show()
+                if portable_root is not None:
+                    hub.enable_portable_update(channel_enabled=True)
                 qt.processEvents()
                 QTimer.singleShot(1500, _settle_ui_guard)
                 qt.aboutToQuit.connect(_settle_ui_guard)
@@ -670,19 +732,22 @@ def main(argv=None):
                     log.warning("浏览器主控模式原生托盘初始化失败，继续运行悬浮层: %s", error)
             engine = VisionEngine(db, gps=gps, on_special_kibo=play_kibo_chime if qt else None)
             if hub:
-                hub.engine = engine
+                hub.bind_engine(engine)
             if qt and not args.no_vision_loop:
                 from ap_map_overlay.gpu_overlay_controller import D3D11FrameLockedOverlay
                 overlay = D3D11FrameLockedOverlay(
                     db, engine, web_port=args.port, gps=gps, allow_capture=capture_preference.allow_capture
                 )
+                if hub is not None:
+                    overlay.floating_map_request=hub.floating_map_requested.emit
+                    hub.floating_overlay_hwnd=lambda:overlay._hwnd
                 if overlay.start():
                     ctrl.update(get_interactive=lambda: overlay.interactive, get_gps_draw=lambda: overlay.gps_draw_mode,
                                 set_interactive=overlay.request_set_interactive, set_gps_draw=overlay.request_set_gps_draw,
                                 gpu_active=lambda: True, gpu_adapter=lambda: overlay.gpu_adapter_name,
                                 gpu_vram_mb=lambda: overlay.gpu_vram_mb, gpu_present_ms=lambda: overlay.gpu_present_ms,
                                 gpu_fps=lambda: overlay.gpu_fps_ema, wgc_info=lambda: overlay.wgc_info)
-                    hotkey_filter = register_hotkeys(qt, overlay)
+                    hotkey_filter = register_hotkeys(qt, overlay, hub)
                     if hub:
                         hub.gpu_info = lambda: {"fps": overlay.gpu_fps_ema}
                         hub.hotkeys = hotkey_filter
@@ -712,6 +777,8 @@ def main(argv=None):
                             name="APFallbackNoticeThread",
                             daemon=True,
                         ).start()
+                    from ap_map_overlay.portable_update_controller import mark_startup_ready
+                    QTimer.singleShot(0, mark_startup_ready)
                     return qt.exec()
                 if args.open_browser:
                     webbrowser.open(f"http://127.0.0.1:{args.port}/")
@@ -735,4 +802,13 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    exit_code = main()
+    from ap_map_overlay import portable_update_controller
+    if portable_update_controller.pending_restart():
+        try:
+            portable_update_controller.finish_after_exit(exit_code)
+        except (OSError, ValueError):
+            # The app is already closed; prior progress and verified old version remain.
+            if os.name == "nt":
+                ctypes.windll.user32.MessageBoxW(None, "업데이트를 마치지 못했어요. 기존 버전과 진행 기록은 그대로 유지돼요. 다시 실행해 주세요.", "StarAtlas", 0x10)
+    sys.exit(exit_code)

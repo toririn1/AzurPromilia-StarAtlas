@@ -1,11 +1,19 @@
 """Native user-reviewed local preview and optional explicit import."""
 from PyQt6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QLineEdit,QFileDialog,QTableWidget,QTableWidgetItem,QHeaderView,QMessageBox,QComboBox,QCheckBox)
 from PyQt6.QtCore import Qt
+from .ai_dialog_theme import apply_ai_theme
 from .vibe_import_service import preview_file,apply_confirmed,REASON_LABELS,region_display_label
 
 class VibeImportDialog(QDialog):
     def __init__(self,db,parent=None):
         super().__init__(parent);self.db=db;self.result=None
+        apply_ai_theme(self)
+        # Native table header colors must not depend on Windows light palette.
+        self.setStyleSheet(self.styleSheet() + """
+            QTableWidget { background:#192630; color:#EDF3F6; gridline-color:#344752; }
+            QHeaderView::section { background:#243742; color:#EDF3F6; border:1px solid #455761; padding:5px; }
+            QTableCornerButton::section { background:#243742; border:1px solid #455761; }
+        """)
         self.setWindowTitle('다른 오버레이 기록 가져오기 · Vibe');self.resize(790,580)
         layout=QVBoxLayout(self)
         intro=QLabel('Vibe에서 내보낸 완료 기록 JSON과 원본 지도 데이터 폴더를 선택하세요. 좌표·지역·분류·ID가 정확하게 일치하는 지점만 후보가 됩니다. 원본은 변경하지 않습니다.')
@@ -19,7 +27,7 @@ class VibeImportDialog(QDialog):
         self.table=QTableWidget(0,4);self.table.setHorizontalHeaderLabels(['지역','지점 / 대상 ID','원본 ID','결과']);self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers);self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents);self.table.horizontalHeader().setStretchLastSection(True);layout.addWidget(self.table,1)
         notice=QLabel('Vibe의 수동 체크와 자동 체크는 구분되지 않습니다. 가져온 지점은 완료 처리되어 지도에서 숨겨질 수 있으나 게임 내 개별 확인으로 기록되지 않습니다. 기존 프로필은 가져오기 전에 백업합니다.');notice.setWordWrap(True);layout.addWidget(notice)
         self.consent=QCheckBox('바이브에서 체크한 기록을 완료로 가져오기 (게임 내 개별 확인 기록 아님)');self.consent.toggled.connect(self.update_apply);layout.addWidget(self.consent)
-        self.apply_button=QPushButton('검토 후보 완료로 가져오기');self.apply_button.setEnabled(False);self.apply_button.clicked.connect(self.apply_preview);layout.addWidget(self.apply_button)
+        self.apply_button=QPushButton('검토 후보 완료로 가져오기');self.apply_button.setObjectName("aiPrimary");self.apply_button.setEnabled(False);self.apply_button.clicked.connect(self.apply_preview);layout.addWidget(self.apply_button)
         close=QPushButton('닫기');close.clicked.connect(self.reject);layout.addWidget(close)
     def invalidate(self):
         self.result=None;self.consent.setChecked(False);self.apply_button.setEnabled(False);self.table.setRowCount(0);self.filter.clear();self.filter.addItem('전체 결과',None)

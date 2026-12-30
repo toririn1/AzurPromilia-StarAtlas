@@ -36,7 +36,7 @@ class RouteIntegrationTests(unittest.TestCase):
         self.app = create_web_app(self.db, engine, gps=self.gps)
 
     def test_api_switch_matrix(self):
-        client = self.enterContext(TestClient(self.app))
+        client = self.enterContext(TestClient(self.app, base_url="http://127.0.0.1", headers={"X-StarAtlas-Local": "1"}))
         for values in product((False, True), repeat=3):
             flags = dict(zip(FLAGS, values))
             with self.subTest(flags=flags), override_modules(**flags):

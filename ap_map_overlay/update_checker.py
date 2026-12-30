@@ -7,14 +7,17 @@ import json
 import logging
 import os
 import re
+import sys
 from threading import Thread, Timer
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
-from .app_meta import APP_VERSION
+from .app_meta import APP_VERSION, RELEASE_URL
 
+# Public endpoints remain empty until the fork owner verifies a release channel.
 UPDATE_CHECK_URL = ""
+RELEASE_DOWNLOAD_URL = RELEASE_URL
 STARTUP_DELAY_MS = 3000
 _MAX_RESPONSE = 64 * 1024
 _MAX_CHANGELOG_CHARS = 2000
@@ -80,17 +83,55 @@ def _web_url(value):
     return url
 
 
+def configured_endpoint():
+    """Return a verified public endpoint or an explicitly opted-in source-dev endpoint.
+
+    Frozen releases never consume the arbitrary AP_UPDATE_CHECK_URL override.
+    HTTP is allowed only for explicit developer loopback testing.
+    """
+    try:
+        if UPDATE_CHECK_URL:
+            endpoint = _web_url(UPDATE_CHECK_URL)
+            if endpoint.scheme != "https" or endpoint.query or endpoint.fragment:
+                return None
+            _ = endpoint.port
+            return endpoint
+        if getattr(sys, "frozen", False) or os.environ.get("AP_ENABLE_DEV_UPDATE_CHECK") != "1":
+            return None
+        endpoint = _web_url(os.environ.get("AP_UPDATE_CHECK_URL", ""))
+        if endpoint.query or endpoint.fragment:
+            return None
+        _ = endpoint.port
+        if endpoint.scheme != "https" and endpoint.hostname not in ("127.0.0.1", "::1", "localhost"):
+            return None
+        return endpoint
+    except ValueError:
+        return None
+
+
+def trusted_release_link(value):
+    """Only the exact verified fork release page may be offered in the UI."""
+    if not RELEASE_DOWNLOAD_URL or value != RELEASE_DOWNLOAD_URL:
+        return False
+    try:
+        url = _web_url(value)
+        _ = url.port
+        return url.scheme == "https" and not url.query and not url.fragment
+    except ValueError:
+        return False
+
+
 def clear_cached_update(db) -> None:
     if db is not None and hasattr(db, "_cached_update_result"):
         setattr(db, "_cached_update_result", None)
 
 
 def get_cached_update(db) -> dict | None:
-    if db is None or not getattr(db, "auto_check_update", True):
+    if db is None or not getattr(db, "auto_check_update", False) or configured_endpoint() is None:
         clear_cached_update(db)
         return None
     res = getattr(db, "_cached_update_result", None)
-    if isinstance(res, UpdateResult) and res.status == "available":
+    if isinstance(res, UpdateResult) and res.status == "available" and trusted_release_link(res.download_url):
         return {
             "version": res.version,
             "download_url": res.download_url,
@@ -104,11 +145,12 @@ def check_for_update(db, *, automatic=False) -> UpdateResult:
         if not db.auto_check_update:
             clear_cached_update(db)
         return UpdateResult("disabled")
+    endpoint = configured_endpoint()
+    if endpoint is None:
+        clear_cached_update(db)
+        return UpdateResult("disabled")
     try:
-        if not re.fullmatch(r"[0-9a-f]{32}", db.install_id):
-            raise ValueError("missing local ID")
-        endpoint = _web_url(os.environ.get("AP_UPDATE_CHECK_URL", UPDATE_CHECK_URL))
-        query = urlencode({"v": APP_VERSION, "cid": db.install_id})
+        query = urlencode({"v": APP_VERSION})
         url = endpoint._replace(query=query, fragment="").geturl()
         request = Request(url, headers={"User-Agent": f"XingtuDesktop/{APP_VERSION.lstrip('v')}"})
         with build_opener(_NoRedirect()).open(request, timeout=4.0) as response:
@@ -123,7 +165,8 @@ def check_for_update(db, *, automatic=False) -> UpdateResult:
         latest = release.get("latest_version")
         if _version_key(latest) > _version_key(APP_VERSION):
             link = release.get("download_url")
-            _web_url(link)
+            if not trusted_release_link(link):
+                raise ValueError("unverified fork release link")
             changelog = _sanitize_changelog(release.get("changelog"))
             res = UpdateResult("available", "v" + latest.strip().lstrip("vV"), link, changelog)
             if db.auto_check_update:
@@ -134,13 +177,13 @@ def check_for_update(db, *, automatic=False) -> UpdateResult:
     except (OSError, HTTPException, ValueError, RecursionError) as error:
         if isinstance(error, HTTPError):
             error.close()
-        # Exceptions can contain the full request URL, including the local ID.
+        # Exceptions can contain the full request URL, including endpoint details.
         log.info("更新检查失败（%s）", type(error).__name__)
         return UpdateResult("failed")
 
 
 def automatic_check_enabled(db) -> bool:
-    return db.auto_check_update and os.getenv("AP_DISABLE_UPDATE_CHECK") != "1"
+    return bool(db.auto_check_update and os.getenv("AP_DISABLE_UPDATE_CHECK") != "1" and configured_endpoint() is not None)
 
 
 def schedule_headless_check(db):

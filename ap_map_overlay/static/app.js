@@ -671,12 +671,13 @@
       const tryPlace = (dx, dy) => {
         const cx = Math.max(minX + half, Math.min(w - half, sx + dx));
         const cy = Math.max(r, Math.min(h - r - 18, sy + dy));
+        if (Math.hypot(cx - sx, cy - sy) > 72) return false;
         if (!claim(cx - half, cy - r, cx + half, cy + r + 17)) return false;
         x = cx; y = cy;
         return true;
       };
       let placed = tryPlace(0, 0);
-      for (let ring = 1; !placed && ring <= 8; ring++) {
+      for (let ring = 1; !placed && ring <= Math.min(8, Math.ceil(72 / Math.max(1, Math.min(half + 3, r + 9)))); ring++) {
         const dx = ring * (half + 3), dy = ring * (r + 9);
         placed = tryPlace(dx, 0) || tryPlace(-dx, 0) || tryPlace(0, dy) || tryPlace(0, -dy)
           || tryPlace(dx, dy) || tryPlace(-dx, dy) || tryPlace(dx, -dy) || tryPlace(-dx, -dy);
@@ -684,9 +685,9 @@
       if (Math.hypot(x - sx, y - sy) > 2) {
         ctx.beginPath();
         ctx.moveTo(sx, sy); ctx.lineTo(x, y);
-        ctx.strokeStyle = "rgba(16, 38, 39, .82)";
+        ctx.strokeStyle = "rgba(16, 38, 39, .44)";
         ctx.lineWidth = 2.6; ctx.stroke();
-        ctx.strokeStyle = "#ade3cf"; ctx.lineWidth = 1.1; ctx.stroke();
+        ctx.strokeStyle = "rgba(173, 227, 207, .55)"; ctx.lineWidth = 1.1; ctx.stroke();
         ctx.beginPath(); ctx.arc(sx, sy, 2.8, 0, 2 * Math.PI);
         ctx.fillStyle = "rgba(16, 38, 39, .88)"; ctx.fill();
         ctx.beginPath(); ctx.arc(sx, sy, 2.0, 0, 2 * Math.PI);
@@ -1021,7 +1022,7 @@
       ctx.drawImage(sweep.mask, x0, y0, drawW, drawH);
       ctx.restore();
     }
-    const waypoints = state.gps?.area_id === area.area_id && Array.isArray(state.gps.waypoints) ? state.gps.waypoints : [];
+    const waypoints = state.gps?.area_id === area.area_id && Array.isArray(state.gps.waypoints) && (!state.gps.completed || state.gpsDrawMode) ? state.gps.waypoints : [];
     const routePoints = preview ? preview.stops.map(p => nativeToScreen(p.x, p.y)) :
       waypoints.map(p => nativeToScreen(p.npx, p.npy));
     const drag = state.dragWaypoint;
@@ -1402,9 +1403,11 @@
       const scrPts = routePoints;
       const runColor = i => segments?.length > 1 ? segments[wps[i].segment_id].color : null;
 
-      const drawGpsSegment = (p0, p1, color, opacity, withArrows) => {
+      const drawGpsSegment = (p0, p1, color, opacity, withArrows, directConnector = false) => {
         ctx.save();
         ctx.globalAlpha = opacity;
+        // Original route legs stay solid. Only the unverified straight connector is dashed.
+        if (directConnector) ctx.setLineDash([7, 5]);
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
         ctx.strokeStyle = "rgba(7, 13, 19, 0.82)";
@@ -1449,6 +1452,7 @@
 
       if (
         !state.gps.completed &&
+        state.gps.paused !== true &&
         state.vision &&
         state.vision.player_known &&
         state.vision.active_area_id === area.area_id &&
@@ -1457,7 +1461,7 @@
           Math.hypot(wps[actIdx].wx - state.vision.player_wx, wps[actIdx].wz - state.vision.player_wz) > 50)
       ) {
         const pScr = nativeToScreen(state.vision.player_npx, state.vision.player_npy);
-        drawGpsSegment(pScr, scrPts[actIdx], runColor(actIdx) || "#4AF2C2", 0.96, true);
+        drawGpsSegment(pScr, scrPts[actIdx], runColor(actIdx) || "#4AF2C2", 0.96, false, true);
       }
 
       for (let i = 0; i < scrPts.length - 1; i++) {
@@ -1465,7 +1469,7 @@
         if (i < actIdx) {
           drawGpsSegment(scrPts[i], scrPts[i + 1], runColor(i) || "#5EC2F2", state.gps.completed ? 0.56 : 0.36, false);
         } else {
-          drawGpsSegment(scrPts[i], scrPts[i + 1], runColor(i) || (i === actIdx ? "#4AF2C2" : "#5EC2F2"), i === actIdx ? 0.96 : 0.78, true);
+          drawGpsSegment(scrPts[i], scrPts[i + 1], runColor(i) || (i === actIdx ? "#4AF2C2" : "#5EC2F2"), i === actIdx ? 0.96 : 0.78, state.gps.paused !== true);
         }
       }
 
@@ -1500,8 +1504,8 @@
 
         if (isActWp) {
           const wp = wps[i];
-          let distTxt = "";
-          if (state.vision && state.vision.player_known && state.vision.active_area_id === area.area_id) {
+          let distTxt = state.gps.paused === true ? " · 안내 일시정지" : "";
+          if (state.gps.paused !== true && state.vision && state.vision.player_known && state.vision.active_area_id === area.area_id) {
             const dm = Math.hypot(wp.wx - state.vision.player_wx, wp.wz - state.vision.player_wz);
             distTxt = ` · ${Math.round(dm)}m`;
           }
@@ -1543,7 +1547,7 @@
   // ---------------------------------------------------------------------------
   function hitTestGpsWaypoint(sx, sy) {
     if (
-      state.previewRoute || !state.gps ||
+      state.previewRoute || !state.gps || (state.gps.completed && !state.gpsDrawMode) ||
       state.gps.area_id !== state.currentAreaId ||
       !Array.isArray(state.gps.waypoints)
     ) {
@@ -1560,7 +1564,7 @@
   }
 
   function hitTestGpsLine(sx, sy) {
-    if (state.previewRoute || state.gps?.area_id !== state.currentAreaId) return -1;
+    if (state.previewRoute || state.gps?.area_id !== state.currentAreaId || (state.gps.completed && !state.gpsDrawMode)) return -1;
     const points = state.gps.waypoints.map(p => nativeToScreen(p.npx, p.npy));
     let best = -1, distance = 10;
     for (let i = 0; i + 1 < points.length; i++) {
@@ -1813,7 +1817,7 @@
 
   async function updateProfile(path, values, revision = state.profileRevision) {
     try {
-      const response = await fetch(path + "?profile_revision=" + revision, {
+      const response = await window.StarAtlasLocalFetch(path + "?profile_revision=" + revision, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(values),
@@ -1918,7 +1922,7 @@
     if (sweepRequest?.area === area && sweepRequest.revision === revision) return;
     const request = sweepRequest = { area, revision };
     try {
-      const response = await fetch(`/api/footprint?area_id=${area}&profile_revision=${revision}`, {cache: "no-store"});
+      const response = await window.StarAtlasLocalFetch(`/api/footprint?area_id=${area}&profile_revision=${revision}`, {cache: "no-store"});
       if (!response.ok) return;
       const detail = await response.json();
       if (request !== sweepRequest || area !== state.currentAreaId || revision !== state.profileRevision) return;
@@ -1964,7 +1968,7 @@
   let drawingTab;
   function syncDrawing(enabled) {
     drawingSync = drawingSync.then(async () => {
-      const response = await fetch("/api/gps/editing", {
+      const response = await window.StarAtlasLocalFetch("/api/gps/editing", {
         method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ enabled, client_id: drawingTab }),
       });
@@ -2005,7 +2009,7 @@
       await drawingSync;
       payload.fork_if_completed = false;
     }
-    const resp = await fetch("/api/gps/add", {
+    const resp = await window.StarAtlasLocalFetch("/api/gps/add", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -2021,7 +2025,7 @@
   }
 
   async function undoGpsWaypoint() {
-    const resp = await fetch("/api/gps/undo", { method: "POST" });
+    const resp = await window.StarAtlasLocalFetch("/api/gps/undo", { method: "POST" });
     const data = await resp.json();
     if (data.gps) {
       state.gps = data.gps;
@@ -2032,7 +2036,7 @@
   }
 
   async function clearGpsRoute() {
-    const resp = await fetch("/api/gps/delete", { method: "POST" });
+    const resp = await window.StarAtlasLocalFetch("/api/gps/delete", { method: "POST" });
     const data = await resp.json();
     if (data.gps) {
       state.gps = data.gps;
@@ -2048,7 +2052,7 @@
       options.headers = { "Content-Type": "application/json" };
       options.body = JSON.stringify(payload);
     }
-    const resp = await fetch("/api/gps/" + action, options);
+    const resp = await window.StarAtlasLocalFetch("/api/gps/" + action, options);
     const data = await resp.json();
     if (!resp.ok) throw new Error(errorDisplayText(displayAlias(data.detail_ko, data.detail)) || "GPS 작업 실패");
     if (data.gps && data.gps.gps_version >= state.knownGpsVersion) {
@@ -2069,7 +2073,7 @@
   }
 
   async function createNewGpsRoute() {
-    const resp = await fetch("/api/gps/new", {
+    const resp = await window.StarAtlasLocalFetch("/api/gps/new", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: "" }),
@@ -2086,7 +2090,7 @@
 
   async function switchGpsRoute(routeId) {
     closePresetSegments();
-    const resp = await fetch("/api/gps/switch", {
+    const resp = await window.StarAtlasLocalFetch("/api/gps/switch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ route_id: routeId }),
@@ -2106,7 +2110,7 @@
   }
 
   async function setActiveGpsWaypoint(index) {
-    const resp = await fetch("/api/gps/active", {
+    const resp = await window.StarAtlasLocalFetch("/api/gps/active", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ index }),
@@ -2155,7 +2159,7 @@
     const choice = ++presetChoice;
     // A quick series of clicks must reach the navigator in the same order.
     pendingImport = pendingImport.then(async () => {
-      const resp = await fetch("/api/gps/from_route", {
+      const resp = await window.StarAtlasLocalFetch("/api/gps/from_route", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ area_id: areaId, route_index: routeIndex, stroke_index: strokeIndex }),
@@ -2275,7 +2279,7 @@
       byId("btnGpsReverse").setAttribute("aria-pressed", String(Boolean(g?.route_reversed)));
     }
     if (state.featureModules.route_editing) byId("btnGpsRename").disabled = !hasAny;
-    document.getElementById("btnGpsSkip").disabled = !g?.active;
+    document.getElementById("btnGpsSkip").disabled = !g?.active || g.paused === true;
 
     if (restartBtn) {
       restartBtn.disabled = !hasAny;
@@ -2310,7 +2314,7 @@
           opt.value = rt.route_id;
           const aObj = state.areaMap[rt.area_id];
           const aShort = areaDisplayName(aObj);
-          const prog = rt.completed ? "안내 완료" : `${(rt.active_idx || 0) + 1}/${rt.total_count} 지점`;
+          const prog = rt.completed ? "안내 완료" : `${(rt.active_idx || 0) + 1}/${rt.total_count} 지점${rt.paused === true ? " · 일시정지" : ""}`;
           opt.textContent = `${rt.is_current ? "★ " : ""}${routeDisplayName(rt.route_id, rt.name, rt.preset_origin, rt.area_id)}${aShort ? " · " + aShort : ""} (${rt.total_count}개 지점 · ${prog})`;
           if (rt.is_current && hasAny) opt.selected = true;
           routeSel.appendChild(opt);
@@ -2328,6 +2332,8 @@
     const areaPrefix = g.area_id !== state.currentAreaId && areaInfo ? `${areaDisplayName(areaInfo)} · ` : "";
     if (g.completed) {
       statusEl.textContent = `${areaPrefix}안내 완료 (${wps.length}개 지점) · 처음부터 안내를 눌러 다시 시작`;
+    } else if (g.paused === true) {
+      statusEl.textContent = `${areaPrefix}${(g.active_idx || 0) + 1}/${wps.length} 지점 · 안내 일시정지`;
     } else {
       const remTxt = g.remaining_m > 0 ? ` · 남은 거리 ${Math.round(g.remaining_m)}m` : "";
       statusEl.textContent = `${areaPrefix}${(g.active_idx || 0) + 1}/${wps.length} 지점${remTxt}`;
@@ -2341,8 +2347,8 @@
       const isAct = idx === actIdx && !g.completed;
       row.className = `gps-wp-item ${isAct ? "active" : ""} ${isDone ? "done" : ""}`;
 
-      let rightMeta = isDone ? "통과" : isAct ? "안내 중" : "이동 대기";
-      if (isAct && state.vision && state.vision.player_known && state.vision.active_area_id === g.area_id) {
+      let rightMeta = isDone ? "통과" : isAct ? (g.paused === true ? "일시정지" : "안내 중") : "이동 대기";
+      if (isAct && g.paused !== true && state.vision && state.vision.player_known && state.vision.active_area_id === g.area_id) {
         const dm = Math.hypot(wp.wx - state.vision.player_wx, wp.wz - state.vision.player_wz);
         rightMeta = `${Math.round(dm)}m`;
       }
@@ -2469,7 +2475,7 @@
     // Each click starts from the committed selection, including earlier clicks in this burst.
     kibo.changes = kibo.changes.then(async () => {
       if (revision !== state.profileRevision || revision == null) return;
-      const resp = await fetch("/api/filters", { cache: "no-store" });
+      const resp = await window.StarAtlasLocalFetch("/api/filters", { cache: "no-store" });
       if (!resp.ok) throw Error("filters");
       const { filters } = await resp.json();
       const selected = new Set(filters.selected_kibo_species);
@@ -2565,7 +2571,7 @@
     const revision = state.profileRevision;
     collect.changes = collect.changes.then(async () => {
       if (revision !== state.profileRevision || revision == null) return;
-      const resp = await fetch("/api/filters", { cache: "no-store" });
+      const resp = await window.StarAtlasLocalFetch("/api/filters", { cache: "no-store" });
       if (!resp.ok) throw Error("filters");
       const { filters } = await resp.json();
       const selected = new Set(filters.selected_collect_items || []);
@@ -2719,7 +2725,7 @@
     const seq = ++state.reqSeq;
 
     try {
-      const resp = await fetch(`/api/live?area_id=${requestedArea}&known_version=${knownVer}`, { cache: "no-store" });
+      const resp = await window.StarAtlasLocalFetch(`/api/live?area_id=${requestedArea}&known_version=${knownVer}`, { cache: "no-store" });
       const data = await resp.json();
       if (seq < state.reqSeq) return; // Drop stale out-of-order response!
 
@@ -2935,7 +2941,7 @@
     }
     let response, data;
     try {
-      response = await fetch("/api/workshop/" + path, options);
+      response = await window.StarAtlasLocalFetch("/api/workshop/" + path, options);
       data = await response.json();
     } catch {
       throw new Error("창작마당에 연결할 수 없습니다. 로컬 서비스와 네트워크를 확인한 후 다시 시도하세요");
@@ -3380,7 +3386,7 @@
   let searchTimer = null;
   async function init() {
     resizeCanvas();
-    const bootResp = await fetch("/api/bootstrap", { cache: "no-store" });
+    const bootResp = await window.StarAtlasLocalFetch("/api/bootstrap", { cache: "no-store" });
     const boot = await bootResp.json();
     state.featureModules = boot.feature_modules || {};
     if (state.featureModules.route_segments) {
@@ -3553,7 +3559,7 @@
         manualCheckBtn.disabled = true;
         if (statusEl) statusEl.textContent = "새 버전 확인 중…";
         try {
-          const resp = await fetch("/api/update/check", { method: "POST", cache: "no-store" });
+          const resp = await window.StarAtlasLocalFetch("/api/update/check", { method: "POST", cache: "no-store" });
           const res = await resp.json();
           syncWebUpdateUi(res.update_available || null);
           if (res.status === "available" && res.update_available) {
@@ -3646,7 +3652,7 @@
       }
     };
     document.getElementById("btnFitMap").onclick = () => fitCurrentArea();
-    document.getElementById("btnFocusPlayer").onclick = () => {
+    const focusPlayer = () => {
       if (state.vision && state.vision.player_known) {
         if (state.vision.active_area_id !== state.currentAreaId) {
           switchArea(state.vision.active_area_id, false);
@@ -3660,6 +3666,8 @@
         fitCurrentArea();
       }
     };
+    document.getElementById("btnFocusPlayer").onclick = focusPlayer;
+    document.getElementById("btnFocusPlayerRoute").onclick = focusPlayer;
 
     window.addEventListener("keydown", async (e) => {
       if (e.key === "Escape" && workshop.draft) { closeUpload(); return; }

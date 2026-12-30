@@ -7,6 +7,7 @@ __pycache__/
 .gps-qa-*/
 build/
 dist/
+.venv/
 *.spec
 
 # Runtime / Local User Data (NEVER track)
@@ -19,10 +20,38 @@ logs/
 # Private Ops & Secrets (NEVER track)
 ops_cloudflare/
 
-# Heavy Raw Assets & Design Refs (Shared via local junction in dev worktree)
+# Original tracked raw assets remain in Git; never add unreviewed local extras.
 raw_apbm/
 design_reference/
 
 # Local Handoff & Scratch Docs
 *_HANDOFF.md
 GOLDEN_165HZ_GPU_LOCK_RECIPE.md
+
+# Optional private local datasets; never publish with the public app.
+family-index-local.json
+family-candidates-local.json
+name_crosswalk_ko.json
+vibe-curated-*.json
+height-raster-manifest.json
+guide-map-height-meta.json
+guide-h-*.webp
+easy-route-family-local/
+public-routes-vibe/
+terrain-elevation-source/
+
+# Private local exports, credentials, and release-review scratch
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.backup
+*.bak
+catalog_imports/
+private-route-catalog/
+public-routes-*/
+route-catalog-local/
+profile-backups/
+diagnostic-captures/

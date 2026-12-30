@@ -19,9 +19,12 @@ class WorkshopAccess:
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
             value = raw.get("mode") if isinstance(raw, dict) else None
+            startup = isinstance(raw,dict) and raw.get("startup_refresh") is True
         except (OSError, ValueError):
             value = None
+            startup = False
         self.mode = value if value in MODES else OFF
+        self.startup_refresh = bool(startup and self.mode != OFF)
 
     @property
     def effective_mode(self):
@@ -30,19 +33,28 @@ class WorkshopAccess:
     def select(self, mode):
         if mode not in MODES:
             raise ValueError("Unknown workshop access mode")
+        self._save(mode,self.startup_refresh and mode != OFF)
+
+    def select_startup_refresh(self, enabled):
+        if type(enabled) is not bool or (enabled and self.mode == OFF):
+            raise ValueError("공개 열람을 먼저 허용하세요.")
+        self._save(self.mode,enabled)
+
+    def _save(self,mode,startup):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp = None
         try:
             with NamedTemporaryFile("w", encoding="utf-8", dir=self.path.parent,
                                     prefix=".workshop-access-", suffix=".tmp", delete=False) as stream:
                 temp = Path(stream.name)
-                json.dump({"mode": mode}, stream)
+                json.dump({"mode": mode, "startup_refresh": startup}, stream)
                 stream.write("\n")
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temp, self.path)
             temp = None
             self.mode = mode
+            self.startup_refresh = startup
         finally:
             if temp is not None:
                 try:

@@ -161,7 +161,7 @@ class LaneGeometryTests(unittest.TestCase):
             self.assertAlmostEqual(abs(ay - g["cy"]), g["lane_half_width_px"])
         self.assertGreater(len(g["lane_dashes"]), 8)
 
-    def test_visible_ghosts_and_only_two_upcoming_including_after_completion(self):
+    def test_visible_ghosts_and_only_two_upcoming_clear_after_completion(self):
         self.route((-250, 0), (-30, 5), (15, 0), (42, 4), (64, -10), (5, 12), index=2)
         g = self.overlay()
         self.assertEqual(g["minimap_ghost"], [(2, 120, 120)])
@@ -170,11 +170,7 @@ class LaneGeometryTests(unittest.TestCase):
         for _ in range(4):
             self.nav.skip_current_waypoint()
         self.assertTrue(self.nav.get_snapshot().completed)
-        g = self.overlay()
-        self.assertFalse(g["has_target"])
-        self.assertEqual([n for n, *_ in g["minimap_ghost"]], [2, 3, 4, 5, 6])
-        self.assertEqual((g["lane_dashes"], g["minimap_upcoming"], g["lane_exit_marker"], g["lane_exit_rim"]),
-                         ([], [], None, None))
+        self.assertIsNone(self.overlay())
         self.assertIsNone(self.overlay(500))
         self.nav.restart_route()
         self.assertEqual(self.overlay()["minimap_ghost"], [])
@@ -420,7 +416,7 @@ class LaneIntegrationTests(unittest.TestCase):
         self.assertTrue(off["has_target"])
         self.assertIsNone(nav.lane_exit_marker)
         nav.update_player_position(self.aid, 60, 0)
-        client = self.enterContext(TestClient(create_web_app(db, engine, gps=nav)))
+        client = self.enterContext(TestClient(create_web_app(db, engine, gps=nav), base_url="http://127.0.0.1", headers={"X-StarAtlas-Local": "1"}))
         self.assertFalse(client.get("/api/filters").json()["filters"][key])
         self.assertTrue(client.post("/api/filters", json={key: True}).json()["filters"][key])
         hub.refresh()
@@ -467,15 +463,12 @@ class LaneIntegrationTests(unittest.TestCase):
         self.nav.skip_current_waypoint()
         restored = GpsNavigator(db, self.tmp / "route.json")
         overlay = restored.compute_minimap_overlay(self.aid, 0, 0, 1920, 1080)
-        self.assertEqual([n for n, *_ in overlay["minimap_ghost"]], [1, 2])
-        self.assertFalse(overlay["has_target"])
+        self.assertIsNone(overlay)
+        self.assertTrue(restored.get_snapshot().completed)
         self.assertIsNone(restored.lane_exit_marker)
         db.update_filters(minimap_lane_enabled=False)
         off_completed = restored.compute_minimap_overlay(self.aid, 0, 0, 1920, 1080)
-        self.assertIsNotNone(off_completed)
-        self.assertEqual([n for n, *_ in off_completed["minimap_ghost"]], [1, 2])
-        self.assertFalse(off_completed["has_target"])
-        self.assertEqual(off_completed["lane_dashes"], [])
+        self.assertIsNone(off_completed)
 
     def test_current_bundle_strict_and_legacy_bundles_upgrade(self):
         db = self.db
@@ -514,7 +507,7 @@ class LaneIntegrationTests(unittest.TestCase):
         engine = VisionEngine(db, self.nav)
         hub = ControlHubWindow(db, engine, self.nav, web_port=0, tray_enabled=False)
         self.addCleanup(hub.close)
-        client = self.enterContext(TestClient(create_web_app(db, engine, gps=self.nav)))
+        client = self.enterContext(TestClient(create_web_app(db, engine, gps=self.nav), base_url="http://127.0.0.1", headers={"X-StarAtlas-Local": "1"}))
         hub.show()
         hub.select_tab(3)
         slider = hub.findChild(QSlider, key)

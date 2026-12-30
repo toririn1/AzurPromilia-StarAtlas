@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+from dataclasses import replace
 import logging
 import math
+import os
 from pathlib import Path
 import sys
 import threading
@@ -27,6 +29,7 @@ from PyQt6.QtGui import (
     QBrush,
     QColor,
     QFont,
+    QFontMetrics,
     QFontMetricsF,
     QImage,
     QPainter,
@@ -60,20 +63,176 @@ from .d3d11_compositor import (
 )
 from .app_meta import OVERLAY_TITLE, OVERLAY_DISPLAY_TITLE
 from .database import FILTER_GROUPS, GROUP_META, MapDatabase, RAW_APBM_DIR
-from .ui_text_ko import game_display_text
+from .ui_text_ko import game_display_text, point_category_label
+from .semantic_alert import semantic_event, distance_text, fit_progress, alert_progress
 from .localization_ko import area_label
+from .tracking_status import classify_tracking, route_tracking_note, STATUS_LABELS
+from .minimap_visual_hold import MinimapVisualHold
 from .route_labels_ko import snapshot_route_label, snapshot_waypoint_label
 from .feature_modules import is_enabled
 from .gps_router import GpsNavigator
 from .hotkeys import ForegroundHotkeys, run_hotkey
-from .kibo_render import build_collect_zones, collect_zone_sprite, habitat_sprite, place_habitat
+from .kibo_render import build_collect_zones, collect_zone_sprite, habitat_sprite, place_habitat, habitat_cluster_cell
 from .modules.quiet_hud import should_hide_passive_hud
 from .modules import sweep_footprint
 from .modules import free_follow_compass as follow
 from .raw_input_atw import WM_INPUT
 from .star_compass import StarCompassState
+from .nearby_hint import NearbyHintLatch
+from .toast_display import select_events, card_lines, display_mode, alert_metrics, northup_wedge, event_age
+from .alert_layout import layout_for, positions, candidate_position
 from .star_compass_render import COMPASS_FRAME_S, _StarCompassSmoother, compass_sprites
-from .vision_engine import VisionEngine, VisionSnapshot, detect_minimap_player_heading
+from .vision_engine import VisionEngine, VisionSnapshot, detect_minimap_player_heading, TOAST_TTL_S
+
+def toast_opacity(age: float) -> float:
+    """Hold each event steady, then fade to zero before engine pruning."""
+    return min(1., max(0., (TOAST_TTL_S - age) / .3))
+
+
+def _symbol_shape(p,rc,category,color):
+    """Independent vector fallback when an existing project icon is unavailable."""
+    x,y,w,h=rc.x(),rc.y(),rc.width(),rc.height()
+    p.setPen(QPen(color,max(1.4,w*.055)))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    if category in ("chest","daily_chest"):
+        p.drawRoundedRect(QRectF(x+w*.16,y+h*.28,w*.68,h*.54),w*.08,w*.08)
+        p.drawLine(QPointF(x+w*.16,y+h*.48),QPointF(x+w*.84,y+h*.48))
+        p.drawRect(QRectF(x+w*.45,y+h*.43,w*.10,h*.21))
+    elif category in ("egg","refresh_egg"):
+        p.drawEllipse(QRectF(x+w*.26,y+h*.12,w*.48,h*.76))
+    elif category=="astraxiom":
+        p.drawPolygon(QPolygonF([QPointF(x+w*(.5+dx),y+h*(.5+dy)) for dx,dy in
+          ((0,-.39),(.11,-.12),(.39,0),(.11,.12),(0,.39),(-.11,.12),(-.39,0),(-.11,-.12))]))
+    elif category=="wumi":
+        p.drawEllipse(QRectF(x+w*.22,y+h*.25,w*.56,h*.58))
+        p.drawEllipse(QRectF(x+w*.22,y+h*.12,w*.19,h*.24))
+        p.drawEllipse(QRectF(x+w*.59,y+h*.12,w*.19,h*.24))
+    else:
+        p.drawRoundedRect(QRectF(x+w*.17,y+h*.17,w*.66,h*.66),w*.18,w*.18)
+        p.drawLine(QPointF(x+w*.34,y+h*.52),QPointF(x+w*.66,y+h*.52))
+        p.drawLine(QPointF(x+w*.50,y+h*.36),QPointF(x+w*.50,y+h*.68))
+
+def _gps_warp_transition_sprite(baker,event,metrics):
+    """Cached two-line action notification, reused by existing toast lifecycle."""
+    max_width,font_px,pad,gap,icon_px,brief_h,detail_h,_,_=metrics
+    lines=card_lines(event,"brief")
+    title=lines[0];detail=lines[1] if len(lines)>1 else ""
+    icon_rel=str(event.get("icon_rel") or "game/mapnode_csd.png")[:100]
+    title_font,detail_font=ko_font(),ko_font()
+    title_font.setPixelSize(max(13,round(font_px*.88)))
+    title_font.setWeight(QFont.Weight.Medium)
+    detail_font.setPixelSize(max(15,round(font_px*1.12)))
+    detail_font.setWeight(QFont.Weight.DemiBold)
+    tf,df=QFontMetrics(title_font),QFontMetrics(detail_font)
+    icon_px=max(24,min(42,round(icon_px*1.45)))
+    left=pad+icon_px+gap;avail=max(1,max_width-left-pad)
+    title=tf.elidedText(title,Qt.TextElideMode.ElideRight,avail)
+    detail=df.elidedText(detail,Qt.TextElideMode.ElideRight,avail)
+    bw=min(max_width,left+pad+max(tf.horizontalAdvance(title),df.horizontalAdvance(detail)))
+    ph=max(detail_h,icon_px+pad,tf.height()+df.height()+pad)
+    key=("gps_warp_transition",title,detail,icon_rel,bw,ph,font_px)
+    if key in baker.atlas.entries:return baker.atlas.entries[key]
+    img=QImage(bw,ph,QImage.Format.Format_ARGB32_Premultiplied);img.fill(0)
+    p=QPainter(img);p.setRenderHint(QPainter.RenderHint.Antialiasing,True)
+    p.setPen(QPen(QColor(232,190,102,205),1.5));p.setBrush(QBrush(QColor(20,24,34,246)))
+    p.drawRoundedRect(QRectF(1,1,bw-2,ph-2),8,8)
+    rc=QRectF(pad,(ph-icon_px)/2,icon_px,icon_px)
+    load=getattr(baker,"alert_icon_image",None)
+    im=load(icon_rel) if callable(load) else None
+    if im is not None and not im.isNull():p.drawImage(rc,im)
+    else:_symbol_shape(p,rc,"teleport",QColor("#E4BC72"))
+    top=(ph-tf.height()-df.height())/2
+    p.setFont(title_font);p.setPen(QColor("#82E1B9"))
+    p.drawText(QRectF(left,top,max(1,bw-left-pad),tf.height()),Qt.AlignmentFlag.AlignVCenter|Qt.AlignmentFlag.AlignLeft,title)
+    p.setFont(detail_font);p.setPen(QColor("#FFF1D0"))
+    p.drawText(QRectF(left,top+tf.height(),max(1,bw-left-pad),df.height()),Qt.AlignmentFlag.AlignVCenter|Qt.AlignmentFlag.AlignLeft,detail)
+    p.end();return baker.bake_custom_pill(key,img)
+
+def _semantic_card_sprite(baker,semantic,kind,metrics,map_octant,progress=""):
+    """A single event-sized cached QImage: object icon, name, state, optional fields."""
+    name,state,category,icon_rel,distance,undo=semantic
+    max_width,font_px,pad,gap,icon_px,brief_h,detail_h,_,_=metrics
+    key=("semantic_card_v2",semantic,kind,metrics[:7],map_octant,progress)
+    if key in baker.atlas.entries:
+        return baker.atlas.entries[key]
+    font=ko_font();font.setPixelSize(font_px);font.setWeight(QFont.Weight.DemiBold)
+    fm=QFontMetrics(font)
+    small=ko_font();small.setPixelSize(max(10,round(font_px*.86)))
+    sm=QFontMetrics(small)
+    ph=max(brief_h,detail_h)
+    icon_px=max(18,min(ph-8,round(icon_px*1.35)))
+    wedge=northup_wedge(map_octant)
+    compass_w=icon_px+gap if wedge else 0
+    left=pad+icon_px+gap
+    max_inside=max_width-left-pad-compass_w
+    # At tiny scale preserve the state and title, omit optional compass before core text.
+    if max_inside<sm.horizontalAdvance(state)+60 and wedge:
+        wedge=();compass_w=0;max_inside=max_width-left-pad
+    avail,state_w,distance,dw,undo,kw,progress,pw=fit_progress(max_inside,gap,sm.horizontalAdvance,name,state,distance,undo,progress,fm.horizontalAdvance)
+    if avail<fm.horizontalAdvance(name) and wedge:
+        # Never reserve the mini compass at the cost of readable primary text.
+        wedge=();compass_w=0;max_inside=max_width-left-pad
+        distance,undo=semantic[4:6]
+        avail,state_w,distance,dw,undo,kw,progress,pw=fit_progress(max_inside,gap,sm.horizontalAdvance,name,state,distance,undo,key[-1],fm.horizontalAdvance)
+    title=fm.elidedText(name,Qt.TextElideMode.ElideRight,avail)
+    title_w=fm.horizontalAdvance(title)
+    bw=min(max_width,left+title_w+gap+state_w+dw+kw+pw+pad+compass_w)
+    # If the viewport gets pathologically small, never paint overlapping fields.
+    if bw<left+state_w+gap+pad:
+        title=""; title_w=0
+    img=QImage(bw,ph,QImage.Format.Format_ARGB32_Premultiplied);img.fill(0)
+    p=QPainter(img);p.setRenderHint(QPainter.RenderHint.Antialiasing,True)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform,True)
+    accent=QColor("#76D7AF" if kind in ("auto_done","existing_done","undo") else "#E4BC72")
+    p.setPen(QPen(QColor(156,149,184,168),1.))
+    p.setBrush(QBrush(QColor(25,23,36,239)))
+    p.drawRoundedRect(QRectF(1,1,bw-2,ph-2),min(12,ph*.24),min(12,ph*.24))
+    iconrect=QRectF(pad,(ph-icon_px)/2,icon_px,icon_px)
+    # Only paths from the app's already-resolved map metadata; no rival assets.
+    im=None
+    loader=getattr(baker,"alert_icon_image",None)
+    if callable(loader):
+        im=loader(icon_rel)
+    if im is not None and not im.isNull():
+        ratio=icon_px/max(im.width(),im.height(),1)
+        iw,ih=im.width()*ratio,im.height()*ratio
+        p.drawImage(QRectF(iconrect.center().x()-iw/2,iconrect.center().y()-ih/2,iw,ih),im)
+    else:
+        _symbol_shape(p,iconrect,category,accent)
+    p.setFont(font);p.setPen(QColor("#F4F0FA"))
+    p.drawText(QRectF(left,0,title_w,ph),Qt.AlignmentFlag.AlignVCenter|Qt.AlignmentFlag.AlignLeft,title)
+    cx=left+title_w+gap
+    p.setFont(small)
+    if cx+state_w<=bw-pad:
+        chip_h=max(19,sm.height()+6)
+        chip=QRectF(cx,(ph-chip_h)/2,state_w,chip_h)
+        p.setPen(Qt.PenStyle.NoPen);p.setBrush(QBrush(QColor(accent.red(),accent.green(),accent.blue(),40)))
+        p.drawRoundedRect(chip,chip_h/2,chip_h/2)
+        p.setPen(accent);p.drawText(chip,Qt.AlignmentFlag.AlignCenter,state)
+    cx+=state_w
+    if distance and cx+dw<=bw-pad:
+        p.setPen(QColor("#DDD8E8"));p.drawText(QRectF(cx+gap,0,dw-gap,ph),Qt.AlignmentFlag.AlignCenter,distance)
+    cx+=dw
+    if progress and cx+pw<=bw-pad-compass_w:
+        chip_h=max(19,sm.height()+6)
+        chip=QRectF(cx+gap,(ph-chip_h)/2,pw-gap,chip_h)
+        p.setPen(Qt.PenStyle.NoPen);p.setBrush(QBrush(QColor(169,161,199,36)))
+        p.drawRoundedRect(chip,chip_h/2,chip_h/2)
+        p.setPen(QColor("#DDD8E8"));p.drawText(chip,Qt.AlignmentFlag.AlignCenter,progress)
+    cx+=pw
+    if undo and cx+kw<=bw-pad-compass_w:
+        chip=QRectF(cx+gap,(ph-sm.height()-8)/2,kw-gap,sm.height()+8)
+        p.setPen(QPen(QColor("#877F9A"),1));p.setBrush(Qt.BrushStyle.NoBrush);p.drawRoundedRect(chip,5,5)
+        p.setPen(QColor("#D7D1E5"));p.drawText(chip,Qt.AlignmentFlag.AlignCenter,undo)
+    if wedge:
+        cx=bw-pad-icon_px/2;cy=ph/2+2;r=icon_px*.32
+        p.setPen(QPen(QColor("#A9A1C7"),1.));p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(QRectF(cx-r,cy-r,2*r,2*r));p.drawLine(QPointF(cx,cy-r-3),QPointF(cx,cy-r+2))
+        p.setFont(small);p.drawText(QRectF(cx-icon_px/2,cy-r-12,icon_px,10),Qt.AlignmentFlag.AlignCenter,"N")
+        p.setPen(Qt.PenStyle.NoPen);p.setBrush(QBrush(accent));p.drawPolygon(QPolygonF([QPointF(cx+x*r,cy+y*r) for x,y in wedge]))
+    p.end()
+    return baker.bake_custom_pill(key,img)
+
 
 ICONS_DIR = RAW_APBM_DIR / "maps" / "poi" / "icons"
 
@@ -139,6 +298,113 @@ def _hex_to_rgb_float(hex_col: str) -> tuple[float, float, float]:
     return (int(s[0:2], 16) / 255.0, int(s[2:4], 16) / 255.0, int(s[4:6], 16) / 255.0)
 
 
+def _camera_pending_key(snap):
+    """Only the two visible status bits; no timestamp, angle, or frame ID."""
+    if snap.mode != "overworld":
+        return None
+    state = getattr(snap, "star_compass", None)
+    return (bool(getattr(state, "camera_heading_pending", False)),
+            bool(getattr(state, "rare_heading_pending", False)),
+            bool(getattr(state, "experimental_heading", False)),
+            bool(getattr(state, "actor_proxy_heading", False)))
+
+
+def bigmap_edge_safe_rect(w,h,right_limit,scale):
+    """Physical safe map area; right_limit may be the w+64 shader sentinel."""
+    physical_right=min(w,right_limit)
+    inset=max(8.,12.*scale)
+    # Native top/bottom chrome and WORLD MAP rail are never covered by edge cues.
+    return (max(inset,w*.05),max(inset,h*.11),
+            min(physical_right-inset,w*.78),h*.85)
+
+
+def bigmap_edge_placement(sx,sy,w,h,right_limit,scale,bw,bh):
+    """Ray from the visible map centre to the actual target, not a fake marker."""
+    l,t,r,b=bigmap_edge_safe_rect(w,h,right_limit,scale)
+    l+=bw/2;r-=bw/2;t+=bh/2;b-=bh/2
+    if l>r or t>b:return None
+    vx=min(w,right_limit)/2;vy=h/2
+    dx,dy=sx-vx,sy-vy
+    octant=round(math.degrees(math.atan2(dy,dx))/45)%8
+    cx=max(l,min(r,vx));cy=max(t,min(b,vy))
+    steps=[]
+    if dx>0:steps.append((r-cx)/dx)
+    elif dx<0:steps.append((l-cx)/dx)
+    if dy>0:steps.append((b-cy)/dy)
+    elif dy<0:steps.append((t-cy)/dy)
+    step=min(steps,default=0.)
+    x=max(l,min(r,cx+step*dx))-bw/2
+    y=max(t,min(b,cy+step*dy))-bh/2
+    return round(x),round(y),octant
+
+
+def _bigmap_edge_sprite(baker,title,idx,warp,paused,octant,scale,max_width):
+    """One static, high-contrast direction graphic + destination, atlas cached."""
+    scale=max(.8,min(1.55,scale));pad=max(8,round(10*scale));gap=round(8*scale)
+    arrow=max(30,round(40*scale))
+    header=f"지도 밖 · {'순간이동' if warp else '다음'} #{idx+1}"
+    if paused:header+=" · 일시정지"
+    head_font,dest_font=ko_font(),ko_font()
+    head_font.setPixelSize(max(12,round(14*scale)));head_font.setWeight(QFont.Weight.Medium)
+    dest_font.setPixelSize(max(15,round(20*scale)));dest_font.setWeight(QFont.Weight.DemiBold)
+    hf,df=QFontMetrics(head_font),QFontMetrics(dest_font)
+    left=pad+arrow+gap;available=max(1,max_width-left-pad)
+    header=hf.elidedText(header,Qt.TextElideMode.ElideRight,available)
+    destination=df.elidedText(title[:120],Qt.TextElideMode.ElideRight,available)
+    bw=min(max_width,left+pad+max(hf.horizontalAdvance(header),df.horizontalAdvance(destination)))
+    bh=max(arrow+2*pad,hf.height()+df.height()+2*pad)
+    key=("bigmap_edge_v2",header,destination,octant,warp,bw,bh,round(scale,2))
+    if key in baker.atlas.entries:return baker.atlas.entries[key]
+    img=QImage(bw,bh,QImage.Format.Format_ARGB32_Premultiplied);img.fill(0)
+    p=QPainter(img);p.setRenderHint(QPainter.RenderHint.Antialiasing,True)
+    accent=QColor("#FFD17E" if warp else "#72F0C7")
+    p.setPen(QPen(accent,1.5));p.setBrush(QBrush(QColor(12,19,28,250)))
+    p.drawRoundedRect(QRectF(1,1,bw-2,bh-2),9*scale,9*scale)
+    p.save();p.translate(pad+arrow/2,bh/2);p.rotate(octant*45)
+    rr=arrow*.43
+    p.setPen(QPen(QColor("#101820"),1.2));p.setBrush(QBrush(accent))
+    p.drawPolygon(QPolygonF([QPointF(x*rr,y*rr) for x,y in
+                             ((-.92,-.75),(.02,-.75),(1.,0),(.02,.75),(-.92,.75),(-.35,0))]))
+    p.restore()
+    top=(bh-hf.height()-df.height())/2
+    p.setFont(head_font);p.setPen(accent)
+    p.drawText(QRectF(left,top,max(1,bw-left-pad),hf.height()),Qt.AlignmentFlag.AlignVCenter|Qt.AlignmentFlag.AlignLeft,header)
+    p.setFont(dest_font);p.setPen(QColor("#FFFFFF"))
+    p.drawText(QRectF(left,top+hf.height(),max(1,bw-left-pad),df.height()),Qt.AlignmentFlag.AlignVCenter|Qt.AlignmentFlag.AlignLeft,destination)
+    p.end();return baker.bake_custom_pill(key,img)
+
+
+def _manual_warp_prompt(name: str) -> str:
+    # The name comes only from a validated static warp waypoint, not user text.
+    return f"{name.strip() or '성맥 노드'}로 순간이동"
+
+
+def _append_manual_warp_dashes(rows, segment, cx, cy, radius, scale, clip_x):
+    """One local transfer edge, no off-minimap connector and no arrowhead."""
+    if segment is None or not math.isfinite(scale) or scale <= 0:
+        return
+    ax, ay, bx, by = segment
+    if not all(math.isfinite(v) for v in (ax, ay, bx, by, cx, cy, radius)) or radius <= 0:
+        return
+    if max(math.hypot(ax - cx, ay - cy), math.hypot(bx - cx, by - cy)) > radius:
+        return
+    length = math.hypot(bx - ax, by - ay)
+    if length <= 0:
+        return
+    # At most 24 instances even with malformed viewport scale; normal local
+    # disc uses about 14–18 short dashes. Never span the gap outside the disc.
+    period = max(12.0 * scale, length / 24.0)
+    ink = period * .55
+    ux, uy = (bx - ax) / length, (by - ay) / length
+    for i in range(min(24, math.ceil(length / period))):
+        start = i * period
+        end = min(length, start + ink)
+        if end - start < .6 * scale:
+            continue
+        rows.append([ax + ux * start, ay + uy * start, ax + ux * end, ay + uy * end,
+                     1.0, .71, .29, 1.55 * scale, .94, clip_x, 1.0, .85 * scale])
+
+
 def _append_disc_sprite(rows, sprite, x, y, cx, cy, radius, clip_x):
     """Use one atlas quad in the interior. Crop the few rim sprites to exact disc scanlines."""
     u0, v0, u1, v1, width, height = sprite
@@ -163,13 +429,16 @@ class GpuSpriteBaker:
 
     def __init__(self, atlas: Any) -> None:
         self.atlas = atlas
+        self._cache_epoch = getattr(atlas, "epoch", None)
         self._raw_images: dict[str, QImage] = {}
         self._marker_anchors: dict[tuple[Any, ...], tuple[float, float, float, float, int, int, float, float]] = {}
         self._cluster_anchors: dict[tuple[str, int, int], tuple[float, float, float, float, int, int, float]] = {}
         self._label_cache: dict[tuple[str, str, int, bool], tuple[float, float, float, float, int, int]] = {}
 
     def clear_on_atlas_reset(self) -> None:
-        if len(self.atlas.entries) == 0:
+        epoch = getattr(self.atlas, "epoch", None)
+        if epoch != self._cache_epoch or len(self.atlas.entries) == 0:
+            self._cache_epoch = epoch
             self._marker_anchors.clear()
             self._cluster_anchors.clear()
             self._label_cache.clear()
@@ -183,6 +452,34 @@ class GpuSpriteBaker:
             self._raw_images[icon_rel] = img
         img = self._raw_images[icon_rel]
         return img if not img.isNull() else None
+
+    def alert_icon_image(self, icon_rel):
+        """Existing map assets only, small bounded CPU cache for absent map sprites."""
+        if not isinstance(icon_rel,str) or not icon_rel or len(icon_rel)>100:
+            return None
+        rel=Path(icon_rel)
+        if rel.is_absolute() or rel.drive or ".." in rel.parts or rel.suffix.lower()!=".png":
+            return None
+        if icon_rel in self._raw_images:
+            image=self._raw_images[icon_rel]
+            return None if image.isNull() else image
+        cache=getattr(self,"_alert_icons",None)
+        if cache is None:
+            cache=self._alert_icons={}
+        if icon_rel not in cache:
+            if len(cache)>=16:
+                cache.pop(next(iter(cache)))
+            path=ICONS_DIR/rel
+            # Static app icon metadata only; guard even malformed local data.
+            try:
+                if not path.is_file() or path.stat().st_size>256*1024:
+                    cache[icon_rel]=None
+                else:
+                    image=QImage(str(path))
+                    cache[icon_rel]=None if image.isNull() or max(image.width(),image.height())>512 else image
+            except OSError:
+                cache[icon_rel]=None
+        return cache[icon_rel]
 
     def get_marker(
         self, icon_rel: str, group_id: str, tier: str, status: str, r_int: int, is_hov: bool
@@ -421,7 +718,7 @@ class GpuSpriteBaker:
 
         fg = (
             QColor("#6CF7D2")
-            if style_kind in ("gps_active", "gps_rim")
+            if style_kind in ("gps_active", "gps_rim", "gps_rim_tag")
             else QColor("#FFE29A")
             if style_kind in ("verified_undone", "gold")
             else QColor("#FFD4C8")
@@ -432,7 +729,7 @@ class GpuSpriteBaker:
         )
 
         if pill_card:
-            pad_x, pad_y = (6, 2) if style_kind == "gps_rim" else (8, 4)
+            pad_x, pad_y = (6, 2) if style_kind in ("gps_rim", "gps_rim_tag") else (8, 4)
             w_px = tw + pad_x * 2 + 4
             h_px = th + pad_y * 2 + 4
             img = QImage(w_px, h_px, QImage.Format.Format_ARGB32_Premultiplied)
@@ -442,9 +739,12 @@ class GpuSpriteBaker:
             lp.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
             lp.setFont(font)
             box = QRectF(1.5, 1.5, w_px - 3.0, h_px - 3.0)
-            bd_col = QColor(74, 242, 194, 155) if style_kind in ("gps_active", "gps_rim") else QColor(240, 198, 108, 130)
+            bd_col = QColor(74, 242, 194, 155) if style_kind in ("gps_active", "gps_rim", "gps_rim_tag") else QColor(240, 198, 108, 130)
             lp.setPen(QPen(bd_col, 1.0))
-            lp.setBrush(QBrush(QColor(10, 18, 25, 224)))
+            # The rim distance tag lies directly over the guide ray. Its interior
+            # must cover that ray rather than tint it through text and background.
+            background_alpha = 255 if style_kind == "gps_rim_tag" else 224
+            lp.setBrush(QBrush(QColor(10, 18, 25, background_alpha)))
             lp.drawRoundedRect(box, 6.0, 6.0)
             lp.setPen(fg)
             lp.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
@@ -670,9 +970,19 @@ class D3D11FrameLockedOverlay:
         self.engine = engine
         self._compass_smoother = _StarCompassSmoother()
         self._center_alert = follow.CenterAlert()
+        self._nearby_latch = NearbyHintLatch()
         self._overworld_base = None
+        self._overworld_base_epoch = None
+        self._atlas_retry_pending = False
+        self._atlas_retry_after = 0.0
+        self._atlas_present_required = False
+        self._manual_warp_render = False
+        self._minimap_hold = MinimapVisualHold(trace_enabled=(getattr(engine, "camera_scalar_trace", None) is not None or getattr(engine,"camera_anomaly_trace",None) is not None),
+                                              persistence=os.environ.get("AP_DISPLAY_PERSISTENCE")=="1")
+        self._held_gps_compass = StarCompassState()
         self.gps = gps if gps is not None else engine.gps
         self.web_port = web_port
+        self.floating_map_request=None
         self.allow_capture = bool(allow_capture)
         self._win11 = is_win11_or_newer()
         self._window_capture = self._win11 or self.allow_capture
@@ -830,6 +1140,8 @@ class D3D11FrameLockedOverlay:
         self._custom_keys.dispatch(self.db, self.engine, self.gps, self._u32.GetAsyncKeyState,
                                    self._u32, self._hwnd)
         for vk, action in ((0x75, "gps_draw"), (0x77, "interactive"), (0x78, "web")):
+            # Native controller owns F9 independently of the GPU frame clock.
+            if vk==0x78 and self.floating_map_request is not None:continue
             down = (int(self._u32.GetAsyncKeyState(vk)) & 0x8000) != 0
             was_down = self._poll_key_down.get(vk, False)
             self._poll_key_down[vk] = down
@@ -839,10 +1151,19 @@ class D3D11FrameLockedOverlay:
                 elif action == "interactive":
                     self.request_set_interactive(None, source="async_poll:F8")
                 elif action == "web":
-                    now = time.perf_counter()
-                    if (now - self._hotkey_last_mono.get("web", 0.0)) >= 0.45:
-                        self._hotkey_last_mono["web"] = now
-                        self.open_companion_web()
+                    self.request_floating_map(source="gpu_poll:F9")
+
+    def request_floating_map(self, *, source="map_chip"):
+        # Global WM_HOTKEY and hardware fallback share one debounce BEFORE
+        # enqueueing to Qt; slow first-open cannot cause a delayed double-toggle.
+        with self._interactive_lock:
+            now=time.perf_counter()
+            if now-self._hotkey_last_mono.get("web",-10.)<.45:return
+            self._hotkey_last_mono["web"]=now
+        callback=getattr(self,"floating_map_request",None)
+        log.info("Floating map request source=%s native=%s",source,callback is not None)
+        if callback is None:self.open_companion_web()
+        else:callback()
 
     def undo_last_auto(self, *, from_hotkey: bool = True) -> None:
         # A message queued by the old Qt registration can outlive focus or a rebind.
@@ -1068,12 +1389,12 @@ class D3D11FrameLockedOverlay:
         return old_id != new_id
 
     def _trigger_gps_restart(self) -> None:
-        if self.gps is not None and self.gps.restart_route():
+        if self.gps is not None and self.gps.restart_route(resume=True):
             gs = self.gps.get_snapshot()
             self.engine.push_toast(
                 f"첫 지점부터 다시 안내 · {snapshot_route_label(gs)}",
                 f"총 {len(gs.waypoints)}개 지점 경로 안내 재개",
-                kind="gps_step",
+                kind="gps_step", explicit_action=True,
             )
             self._ui_dirty = True
 
@@ -1083,7 +1404,7 @@ class D3D11FrameLockedOverlay:
             self.engine.push_toast(
                 f"새 내 경로 생성 · {snapshot_route_label(gs)}",
                 "이전 경로는 별도로 유지됩니다. 경로 버튼 또는 Tab으로 돌아갈 수 있습니다.",
-                kind="gps_step",
+                kind="gps_step", explicit_action=True,
             )
             self._ui_dirty = True
 
@@ -1094,7 +1415,7 @@ class D3D11FrameLockedOverlay:
             self.engine.push_toast(
                 f"경로 변경 · {snapshot_route_label(gs)}",
                 f"총 {len(gs.waypoints)}개 지점（{st_txt}）",
-                kind="gps_step",
+                kind="gps_step", explicit_action=True,
             )
             self._ui_dirty = True
 
@@ -1129,7 +1450,7 @@ class D3D11FrameLockedOverlay:
                     if self.gps is not None:
                         self.gps.delete_current_route()
                 elif kind == "web":
-                    self.open_companion_web()
+                    self.request_floating_map()
                 elif kind == "passthrough":
                     self.request_set_interactive(False)
                     self.request_set_gps_draw(False)
@@ -1148,7 +1469,7 @@ class D3D11FrameLockedOverlay:
                         self.engine.push_toast(
                             f"안내 지점 변경 #{wp_idx + 1}",
                             f"{snapshot_route_label(gs)} · {wp_lbl}",
-                            kind="gps_step",
+                            kind="gps_step", explicit_action=True,
                         )
                         self._ui_dirty = True
                     return
@@ -1159,7 +1480,7 @@ class D3D11FrameLockedOverlay:
                 bv = snap.big_map_view
                 previous = self.gps.get_snapshot()
                 if (previous.segment_break_pending and previous.area_id != bv.area_id and is_enabled("route_segments")):
-                    self.engine.push_toast("현재 경로의 지역으로 돌아가세요.", "같은 지역에서 이동 구간을 추가하세요.", kind="gps_step")
+                    self.engine.push_toast("현재 경로의 지역으로 돌아가세요.", "같은 지역에서 이동 구간을 추가하세요.", kind="gps_step", explicit_action=True)
                     return
                 npx, npy = bv.viewport_to_native(mx, my)
                 self._update_hover(mx, my)
@@ -1177,7 +1498,7 @@ class D3D11FrameLockedOverlay:
                     self.engine.push_toast(
                         f"새 내 경로 시작 · {snapshot_route_label(gs_new)}",
                         "완료한 이전 경로는 별도로 저장했습니다(경로 버튼 또는 Tab으로 전환).",
-                        kind="gps_step",
+                        kind="gps_step", explicit_action=True,
                     )
                 self._ui_dirty = True
                 return
@@ -1391,15 +1712,17 @@ class D3D11FrameLockedOverlay:
                                 continue
                             nx = float(npx_arr[idx_raw])
                             ny = float(npy_arr[idx_raw])
+                            habitat_cell = habitat_cluster_cell(poi,inv_scale,ui_scale,scale,has_search)
                             is_priority = (
                                 poi["group_id"] == "boss"
-                                or (poi.get("display_species") and (poi["species_filtered"] or inv_scale >= 0.44))
+                                or (poi.get("display_species") and not habitat_cell and (poi["species_filtered"] or inv_scale >= 0.44))
                                 or poi["status"] == "verified_undone"
                                 or (hov_id is not None and poi["id"] == hov_id)
                             )
-                            if enable_lod_cluster and not is_priority:
-                                gx = int(math.floor(nx / cluster_cell_native))
-                                gy = int(math.floor(ny / cluster_cell_native))
+                            if (enable_lod_cluster or habitat_cell) and not is_priority:
+                                cell = habitat_cell or cluster_cell_native
+                                gx = int(math.floor(nx / cell))
+                                gy = int(math.floor(ny / cell))
                                 clusters.setdefault((poi["group_id"], gx, gy), []).append((nx, ny, poi))
                             else:
                                 rank = (
@@ -1451,7 +1774,7 @@ class D3D11FrameLockedOverlay:
                                 image, ax, ay = habitat_sprite(*args)
                                 u0, v0, u1, v1, sw, sh = baker.atlas.ensure_qimage(("habitat", *args), image)
                                 dx, dy = place_habitat(occupied_cells, nx * inv_scale, ny * inv_scale,
-                                                       sw, sh, ax, ay, cell_w, cell_h, bounds)
+                                                       sw, sh, ax, ay, cell_w, cell_h, bounds, max_offset=72.*ui_scale)
                                 cached_sng.append((u0, v0, u1, v1, sw, sh, ax, ay, nx + dx * scale,
                                                    ny + dy * scale, radius, poi, None, 0))
                                 continue
@@ -1526,7 +1849,7 @@ class D3D11FrameLockedOverlay:
                 if habitat and (abs(nx - poi["npx"]) > 1 or abs(ny - poi["npy"]) > 1):
                     origin_x = (poi["npx"] - live_left) * inv_scale
                     origin_y = (poi["npy"] - live_top) * inv_scale
-                    op_l = .28 if under_corner else .88
+                    op_l = .20 if under_corner else .48
                     leaders.append([origin_x, origin_y, sx, sy, .06, .15, .15, 2.4, op_l * .85, right_limit, 1.0, .65])
                     leaders.append([origin_x, origin_y, sx, sy, .68, .89, .80, 1.15, op_l, right_limit, 1.0, .55])
                     leaders.append([origin_x, origin_y, origin_x + .1, origin_y, .06, .15, .15, 6.2, op_l * .9, right_limit, 1.0, .65])
@@ -1556,12 +1879,23 @@ class D3D11FrameLockedOverlay:
             # 3. Top whisper open badge (auto-fades in 2.4s), F6 GPS Draw Bar, or F8 Interactive Filter Capsule
             self._append_top_capsule_instances(baker, snap, w, ui_scale, rows)
 
-        elif snap.mode == "overworld":
+        elif snap.mode == "overworld" or getattr(getattr(self, "_minimap_hold", None), "status", None) in ("hold","search"):
             if not _base_only:
-                self._center_alert.sample(snap, self.db, time.perf_counter())
-                rows.extend(self._compass_rows(baker, snap.star_compass, w, h))
+                now = time.perf_counter()
+                self._center_alert.sample(snap, self.db, now)
+                self._sample_nearby(snap, now)
+                hold_status=getattr(getattr(self,"_minimap_hold",None),"status",None)
+                shown = self._held_gps_compass if hold_status=="hold" else StarCompassState() if hold_status=="search" else snap.star_compass
+                if hold_status=="off" and getattr(getattr(self,"_minimap_hold",None),"persistence",False):
+                    shown=replace(shown,gps=None,gps_target_key=None,camera_heading_pending=False,actor_proxy_heading=False,experimental_heading=False,gps_map_bearing=None,proxy_hold_pending=False)
+                rows.extend(self._compass_rows(baker, shown, w, h))
             if self.db.overlay_minimap_gps_enabled:
+                gps_rows_start=len(rows)
                 self._append_overworld_minimap_gps_instances(baker, snap, w, h, ui_scale, rows)
+                hold=getattr(self,"_minimap_hold",None)
+                if getattr(hold,"persistence",False) and hold.status=="hold":
+                    for row in rows[gps_rows_start:]:
+                        row[8] *= .65
                 self._append_overworld_indicator(baker, snap, w, h, ui_scale, rows)
             if self.interactive:
                 self._append_top_capsule_instances(baker, snap, w, ui_scale, rows)
@@ -1569,7 +1903,7 @@ class D3D11FrameLockedOverlay:
             self._append_top_capsule_instances(baker, snap, w, ui_scale, rows)
 
         if snap.recent_toasts and (self.interactive or self.gps_draw_mode or not should_hide_passive_hud(self.db)):
-            self._append_toast_instances(baker, list(snap.recent_toasts), w, ui_scale, rows)
+            self._append_toast_instances(baker, list(self._visible_toasts(snap)), w, h, ui_scale, rows)
 
         # Render live mint-cyan reticle ring around the REAL local 165Hz mouse cursor during F6 GPS drawing
         # so the player never confuses it with the frozen remote video-stream cursor arrow!
@@ -1600,7 +1934,7 @@ class D3D11FrameLockedOverlay:
         if self.gps is None:
             return
         gs = self.gps.get_snapshot()
-        if gs.area_id != view.area_id or len(gs.waypoints) == 0:
+        if gs.area_id != view.area_id or len(gs.waypoints) == 0 or (gs.completed and not self.gps_draw_mode):
             return
 
         wps = gs.waypoints
@@ -1617,7 +1951,7 @@ class D3D11FrameLockedOverlay:
         arrow_rows: list[list[float]] = []
 
         # Live lead segment from player's current position -> active target checkpoint
-        if (not gs.completed and snap.player_known and snap.active_area_id == view.area_id
+        if (not gs.completed and getattr(gs, "paused", False) is not True and snap.player_known and snap.active_area_id == view.area_id
                 and act_idx < len(scr_pts) and not gs.waiting_for_transfer(snap.player_wx, snap.player_wz)):
             px_s = (snap.player_npx - live_left) * inv_scale
             py_s = (snap.player_npy - live_top) * inv_scale
@@ -1669,27 +2003,17 @@ class D3D11FrameLockedOverlay:
         for idx, (sx, sy) in enumerate(scr_pts):
             if sx < -48.0 or sx > right_limit + 24.0 or sy < -48.0 or sy > h + 48.0:
                 continue
-            if (self.interactive or self.gps_draw_mode) and 0.0 <= sx <= right_limit and 0.0 <= sy <= h:
+            if (self.interactive or self.gps_draw_mode) and 0.0 <= sx <= min(w,right_limit) and 0.0 <= sy <= h:
                 self._gps_waypoint_hitboxes.append((sx, sy, float(r_wp) + 6.0 * ui_scale, idx))
             st = "done" if idx < act_idx else ("active" if idx == act_idx and not gs.completed else "pending")
-            u0, v0, u1, v1, bw, bh, half_c = baker.get_gps_waypoint_badge(idx + 1, st, r_wp + (2 if st == "active" else 0))
+            if st == "active":
+                continue # compose the next target last, above all ordinary points
+            u0, v0, u1, v1, bw, bh, half_c = baker.get_gps_waypoint_badge(idx + 1, st, r_wp)
             dx = (sx - half_c) if subpx else round(sx - half_c)
             dy = (sy - half_c) if subpx else round(sy - half_c)
             rows.append([dx, dy, float(bw), float(bh), u0, v0, u1, v1, 1.0, right_limit, 0.0, 0.0])
 
-            if st == "active":
-                wp = wps[idx]
-                dist_str = ""
-                if snap.player_known and snap.active_area_id == view.area_id:
-                    dm = math.hypot(wp.wx - snap.player_wx, wp.wz - snap.player_wz)
-                    dist_str = f" · {dm:.0f}m"
-                wp_title = snapshot_waypoint_label(gs, wp.label) or f"경유 지점 {idx + 1}"
-                lbl_txt = f"#{idx + 1} {wp_title}{dist_str}"
-                lu0, lv0, lu1, lv1, lw, lh = baker.get_label(lbl_txt, "gps_active", font_px, pill_card=True)
-                lx = (sx - lw * 0.5) if subpx else round(sx - lw * 0.5)
-                ly = (sy - half_c - lh - 2.0) if subpx else round(sy - half_c - lh - 2.0)
-                rows.append([lx, ly, float(lw), float(lh), lu0, lv0, lu1, lv1, 1.0, right_limit, 0.0, 0.0])
-            elif gs.completed and idx == 0:
+            if gs.completed and idx == 0:
                 use_pill = bool(self.interactive or self.gps_draw_mode)
                 start_txt = "↺ #1 시작 · 눌러서 다시 안내" if use_pill else "#1 시작"
                 lu0, lv0, lu1, lv1, lw, lh = baker.get_label(start_txt, "gold", max(9, font_px - 1), pill_card=use_pill)
@@ -1697,29 +2021,196 @@ class D3D11FrameLockedOverlay:
                 ly = (sy - half_c - lh - 2.0) if subpx else round(sy - half_c - lh - 2.0)
                 rows.append([lx, ly, float(lw), float(lh), lu0, lv0, lu1, lv1, 0.95 if use_pill else 0.86, right_limit, 0.0, 0.0])
 
+        if not gs.completed and act_idx < len(scr_pts):
+            D3D11FrameLockedOverlay._append_bigmap_active_target(
+                self,baker,snap,view,gs,act_idx,scr_pts[act_idx],r_wp,ui_scale,right_limit,w,h,rows)
+
+    def _append_bigmap_active_target(self,baker,snap,view,gs,idx,point,r_wp,ui_scale,right_limit,w,h,rows):
+        """Next target highlight: true location when visible, edge hint otherwise."""
+        sx,sy=point
+        if not all(math.isfinite(v) for v in (sx,sy,right_limit,w,h,ui_scale)) or min(w,right_limit)<90 or h<90:
+            return
+        wp=gs.waypoints[idx]
+        warp=getattr(wp,"warp_anchor_id",None)
+        paused=getattr(gs,"paused",False) is True
+        title=snapshot_waypoint_label(gs,wp.label) or f"경유 지점 {idx+1}"
+        label=f"순간이동 #{idx+1} {title}" if warp else f"다음 #{idx+1} {title}"
+        if not warp and not paused and snap.player_known and snap.active_area_id==view.area_id:
+            label+=f" · {math.hypot(wp.wx-snap.player_wx,wp.wz-snap.player_wz):.0f}m"
+        if paused:label+=" · 일시정지"
+        height_get=getattr(self.gps,"height_cue",None)
+        if not warp and callable(height_get):
+            from .target_height_cue import compact_previous_hint
+            hint=compact_previous_hint(height_get(gs))
+            if hint:label+=" · "+hint
+        physical_right=min(w,right_limit)
+        visible=0<=sx<=physical_right and 0<=sy<=h
+        if not visible:
+            l,t,r,b=bigmap_edge_safe_rect(w,h,right_limit,ui_scale)
+            max_width=min(round(390*ui_scale),int(r-l))
+            if max_width<100:return
+            octant=round(math.degrees(math.atan2(sy-h/2,sx-physical_right/2))/45)%8
+            u0,v0,u1,v1,bw,bh=_bigmap_edge_sprite(baker,title,idx,bool(warp),paused,octant,ui_scale,max_width)
+            position=bigmap_edge_placement(sx,sy,w,h,right_limit,ui_scale,bw,bh)
+            if position is not None:
+                x,y,_=position
+                rows.append([float(x),float(y),float(bw),float(bh),u0,v0,u1,v1,1.,physical_right,0.,0.])
+            return
+        radius=max(r_wp+5,round(16*ui_scale))
+        if visible:
+            poi=getattr(self.db,"poi_by_id",{}).get(warp) if warp else None
+            if poi is not None and getattr(poi,"category",None)=="teleport":
+                u0,v0,u1,v1,bw,bh,ax,ay=baker.get_marker(poi.icon_rel,poi.group_id,poi.tier,"undone",radius,True)
+                rows.append([sx-ax,sy-ay,float(bw),float(bh),u0,v0,u1,v1,1.,right_limit,0.,0.])
+            else:
+                u0,v0,u1,v1,bw,bh,half=baker.get_gps_waypoint_badge(idx+1,"active",radius)
+                rows.append([sx-half,sy-half,float(bw),float(bh),u0,v0,u1,v1,1.,right_limit,0.,0.])
+        font_px=max(13,round(16*ui_scale))
+        font=ko_font();font.setPixelSize(font_px);font.setWeight(QFont.Weight.DemiBold)
+        pad=max(6.,8*ui_scale)
+        available=max(1,int(physical_right-2*pad-22))
+        label=QFontMetrics(font).elidedText(label,Qt.TextElideMode.ElideRight,available)
+        u0,v0,u1,v1,lw,lh=baker.get_label(label,"gold" if warp else "gps_active",font_px,pill_card=True)
+        if lw>physical_right-2*pad or lh>h-2*pad:return
+        lx=max(pad,min(physical_right-lw-pad,sx-lw/2))
+        ly=sy-radius-lh-4*ui_scale
+        if ly<pad:ly=sy+radius+4*ui_scale
+        ly=max(pad,min(h-lh-pad,ly))
+        if ly+lh>h*.905 and lx+lw>w*.805:ly=max(pad,h*.85-lh)
+        rows.append([round(lx),round(ly),float(lw),float(lh),u0,v0,u1,v1,1.,physical_right,0.,0.])
+
+    def _visible_toasts(self, snap):
+        events = snap.recent_toasts
+        if events:
+            mono_now, wall_now = time.perf_counter(), time.time()
+            events = tuple(e for e in events if "created_mono" not in e or 0<=event_age(e,mono_now,wall_now)<TOAST_TTL_S)
+        return select_events(events, display_mode(self.db),
+                             hide_discoveries=getattr(self.db, "nearby_hint_enabled", False)
+                             and snap.mode == "overworld")
+
+    def _sample_nearby(self, snap, now):
+        blocked = should_hide_passive_hud(self.db) or display_mode(self.db) == "off"
+        route_context = getattr(self,"_nearby_route_context",None)
+        if (not blocked and self.gps is not None and self.db.overlay_minimap_gps_enabled
+                and (snap.nearby_hint is not None or self._nearby_latch.current is not None)):
+            gs = self.gps.get_snapshot()
+            route_context = self._nearby_route_context = gs.route_id
+            blocked = bool(gs.active and not gs.paused and gs.at_manual_warp)
+        return self._nearby_latch.sample(snap, self.db, now, blocked=blocked, route_context=route_context)
+
     def _sample_hud(self, snap, now):
-        return (self._compass_smoother.sample(snap, self.db, now),
-                self._center_alert.sample(snap, self.db, now))
+        mode = getattr(getattr(self, "_minimap_hold", None), "status", None)
+        if mode == "hold":
+            compass = self._held_gps_compass  # display-only frozen GPS, no rare markers
+            self._compass_smoother.last_time = now
+        else:
+            if mode == "search" or getattr(getattr(self, "_minimap_hold", None), "capture_expired", False):
+                compass = self._compass_smoother.update(StarCompassState(), now)
+            else:
+                source=snap
+                if mode=="off" and getattr(getattr(self,"_minimap_hold",None),"persistence",False):
+                    source=replace(snap,star_compass=replace(snap.star_compass,gps=None,gps_target_key=None,camera_heading_pending=False,actor_proxy_heading=False,experimental_heading=False,gps_map_bearing=None,proxy_hold_pending=False))
+                compass = self._compass_smoother.sample(source, self.db, now)
+            if mode == "live":
+                self._held_gps_compass = replace(compass, kibo=None, radar_locked=False, sound_edge=False, kibo_acquired_frame=None, rare_heading_pending=False)
+                if getattr(self._minimap_hold,"persistence",False) and self._held_gps_compass.gps is not None:
+                    # Held geometry is a display cache, not a new position or
+                    # camera fix. Suppress stale numeric distances and source
+                    # indicators, retaining the last arrow at reduced opacity.
+                    self._held_gps_compass = replace(
+                        self._held_gps_compass, camera_heading_pending=True,
+                        actor_proxy_heading=False, experimental_heading=False,
+                        proxy_hold_pending=False,
+                        gps=replace(self._held_gps_compass.gps, opacity=self._held_gps_compass.gps.opacity*.65))
+            else:
+                self._held_gps_compass = StarCompassState()
+        anomaly=getattr(getattr(self,"engine",None),"camera_anomaly_trace",None)
+        if anomaly is not None and anomaly.due(now):
+            anomaly.sample(snap,compass,getattr(self,"_minimap_hold",None),getattr(self.engine,"_compass",None),now,
+                           slew_reason=getattr(self._compass_smoother,"recovery_reason",None))
+        trace = getattr(getattr(self, "engine", None), "camera_scalar_trace", None)
+        if trace is not None and trace.needs_frame and snap.frame_id == trace.last_frame:
+            trace.annotate_hud(snap.frame_id, snap.star_compass, compass, manual_warp=getattr(self, "_manual_warp_render", False), slew_recovering=getattr(self._compass_smoother, "recovering", False))
+        return (compass,
+                self._center_alert.sample(snap, self.db, now),
+                self._sample_nearby(snap, now))
 
     def _compass_rows(self, baker, state, w, h):
+        # Base snapshot updates already establish the barrier; do not add a
+        # separate 165 Hz GPS lookup for the smoothing-only render path.
+        if getattr(self, "_manual_warp_render", False) and state.gps is not None:
+            state = replace(state, gps=None)
         for sprite in compass_sprites(state, w, h, *follow.compass_layout(self.db)):
             u0, v0, u1, v1, sw, sh = baker.atlas.ensure_qimage(("star_compass", sprite.image.cacheKey()), sprite.image)
             yield [sprite.cx, sprite.cy, sw, sh, u0, v0, u1, v1, sprite.opacity, w, 3.0, math.radians(sprite.rotation)]
+        hold=getattr(self,"_minimap_hold",None)
+        if getattr(hold,"persistence",False) and hold.status in ("hold","search"):
+            return
         if self._center_alert.state:
             image, x, y, alpha = follow.alert_sprite(self._center_alert.state, w, h)
             uv = baker.atlas.ensure_dynamic_qimage(("center_alert", image.width()), image)
             yield [x, y, image.width(), image.height(), *uv[:4], alpha, w, 0., 0.]
+        nearby_rows = []
+        self._append_nearby_hint(baker, getattr(getattr(self, "_nearby_latch", None), "state", None), w, h,
+                                 max(.85, min(1.55, h/1080.)), nearby_rows)
+        yield from nearby_rows
 
-    def _live_instances(self, baker, snap, w, h, *, rebuild):
+    def _invalidate_atlas_rows(self):
+        self._overworld_base = None
+        self._overworld_base_epoch = None
+        self._pan_plan_cache = None
+        self._atlas_retry_pending = True
+        # Do not leave interaction targets for omitted sprites.
+        self._rendered_pois.clear()
+        self._gps_waypoint_hitboxes.clear()
+        self._toolbar_hitboxes.clear()
+
+    def _build_atlas_attempt(self, baker, snap, w, h, *, rebuild):
+        epoch = baker.atlas.epoch
         if snap.mode != "overworld":
+            self._atlas_retry_pending = False
             return self.build_gpu_instances(baker, snap, w, h)
         if rebuild:
             self._overworld_base = self.build_gpu_instances(baker, snap, w, h, _base_only=True)
-        rows = list(self._compass_rows(baker, self._compass_smoother.state, w, h))
+            self._overworld_base_epoch = epoch
+            self._atlas_retry_pending = False
+        elif self._overworld_base is not None and self._overworld_base_epoch != epoch:
+            self._invalidate_atlas_rows()
+        shown = self._held_gps_compass if getattr(getattr(self, "_minimap_hold", None), "status", None) == "hold" else self._compass_smoother.state
+        rows = list(self._compass_rows(baker, shown, w, h))
         if not rows:
             return self._overworld_base
         arcs = np.asarray(rows, np.float32)
         return arcs if self._overworld_base is None else np.concatenate((arcs, self._overworld_base))
+
+    def _live_instances(self, baker, snap, w, h, *, rebuild):
+        epoch = baker.atlas.epoch
+        instances = self._build_atlas_attempt(baker, snap, w, h, rebuild=rebuild)
+        if baker.atlas.epoch == epoch:
+            return instances
+        # Rollover can overwrite UVs already emitted by this build or cached
+        # base. Retry once from a clean generation before presenting anything.
+        self._invalidate_atlas_rows()
+        self._atlas_present_required = True
+        now = time.perf_counter()
+        if now >= self._atlas_retry_after:
+            baker.atlas.reset()
+            epoch = baker.atlas.epoch
+            instances = self._build_atlas_attempt(baker, snap, w, h, rebuild=True)
+            if baker.atlas.epoch == epoch:
+                return instances
+            # The working set may not fit in one atlas. Avoid repeated extra
+            # repacks every frame; retry recovery only on a later normal build.
+            self._atlas_retry_after = now + 1.0
+            self._invalidate_atlas_rows()
+        # Unavoidable overcapacity: only atlas-independent geometry is safe.
+        # The normal vision build retries; no second capture or render loop.
+        if instances is not None:
+            modes = instances[:, 10]
+            instances = instances[(modes == 1.) | (modes == 2.)]
+            if len(instances) == 0:
+                instances = None
+        return instances
 
     def _append_overworld_minimap_gps_instances(
         self,
@@ -1730,27 +2221,47 @@ class D3D11FrameLockedOverlay:
         ui_scale: float,
         rows: list[list[float]],
     ) -> None:
-        if self.gps is None or not snap.player_known:
+        self._manual_warp_render = False
+        hold = getattr(self, "_minimap_hold", None)
+        if self.gps is None or (hold is None and not snap.player_known) or (hold is not None and hold.status not in ("live","hold")):
             return
         mm_u = snap.minimap_ui_scale if snap.minimap_ui_scale > 0 else min(w / 1920.0, h / 1080.0)
         mm_px_nat = (snap.mm_1080_px_per_native * mm_u) if snap.mm_1080_px_per_native > 0 else None
         mm_ctr = (snap.minimap_cx, snap.minimap_cy) if (snap.minimap_cx > 0 and snap.minimap_cy > 0) else None
-        ov = self.gps.compute_minimap_overlay(
-            snap.active_area_id,
-            snap.player_wx,
-            snap.player_wz,
-            int(round(w)),
-            int(round(h)),
-            mm_px_per_native=mm_px_nat,
-            minimap_center=mm_ctr,
-            minimap_scale=mm_u,
-            player_heading_deg=snap.player_heading_deg,
-        )
+        if hold is not None and hold.status == "hold":
+            ov = hold.geometry
+        else:
+            ov = self.gps.compute_minimap_overlay(
+                snap.active_area_id,
+                snap.player_wx,
+                snap.player_wz,
+                int(round(w)),
+                int(round(h)),
+                mm_px_per_native=mm_px_nat,
+                minimap_center=mm_ctr,
+                minimap_scale=mm_u,
+                player_heading_deg=snap.player_heading_deg,
+            )
+            if hold is not None:
+                hold.remember(ov)
         if ov is None:
             return
 
         cx, cy = float(ov["cx"]), float(ov["cy"])
         radius, no_clip = ov["r_clip"], w + 64.0
+        if hold is not None and hold.status == "hold" and not getattr(hold,"persistence",False) and should_hide_passive_hud(self.db):
+            # Quiet HUD cannot hide the stale-geometry status.
+            label = "\uc704\uce58 \ud655\uc778 \uc911"
+            u0, v0, u1, v1, lw, lh = baker.get_label(label, "gps_rim", max(9, round(11 * ui_scale)), pill_card=True)
+            lx = round(max(0., min(w - lw, cx - lw / 2)))
+            ly = round(max(0., min(h - lh, cy + radius + 3 * ui_scale)))
+            rows.append([lx, ly, lw, lh, u0, v0, u1, v1, .96, no_clip, 0.0, 0.0])
+        if ov.get("at_manual_warp", False):
+            self._manual_warp_render = True
+            _append_manual_warp_dashes(rows, ov.get("warp_segment"), cx, cy, radius, mm_u, no_clip)
+            # The persistent action card is composed once by the overworld HUD.
+            # Preserve the local dashed route edge, but never duplicate its text.
+            return
         if "free_segments" in ov:
             for ax, ay, bx, by in ov["free_segments"]:
                 rows.append([ax, ay, bx, by, .29, .95, .81, 2.0 * mm_u, .88, no_clip, 1., 1.12 * mm_u])
@@ -1813,6 +2324,7 @@ class D3D11FrameLockedOverlay:
                 0.95, no_clip, 1.0, 1.32 * ui_scale,
             ])
 
+        rim_tag_row = None
         # 3. Rim directional arrowhead (when outside radar disc) OR pinned target ring badge (when inside disc)
         if in_disc:
             r_t = max(7, round(8.0 * ui_scale))
@@ -1822,12 +2334,16 @@ class D3D11FrameLockedOverlay:
             arrow_sz = 5.5 * ui_scale
             rows.append([tx, ty, dx_u, dy_u, 0.45, 0.98, 0.82, arrow_sz, 0.98, no_clip, 2.0, 0.0])
             # Compact distance micro-tag tucked slightly inward from the rim arrow
-            tag_txt = f"#{wp_num} {dist_m:.0f}m"
-            lu0, lv0, lu1, lv1, lw, lh = baker.get_label(tag_txt, "gps_rim", max(9, round(10.0 * ui_scale)), pill_card=True)
-            inward = 18.0 * ui_scale
+            stale = getattr(hold,"persistence",False) and hold.status=="hold"
+            tag_txt = f"#{wp_num} ? ?? ??" if stale else f"#{wp_num} {dist_m:.0f}m"
+            lu0, lv0, lu1, lv1, lw, lh = baker.get_label(tag_txt, "gps_rim_tag", max(9, round(10.0 * ui_scale)), pill_card=True)
+            # Avoid covering the arrow when the opaque tag is wide or nearly horizontal.
+            # Project the axis-aligned card along the ray, leaving an arrow-sized gap.
+            tag_half_extent = (abs(dx_u) * lw + abs(dy_u) * lh) * 0.5
+            inward = max(18.0 * ui_scale, tag_half_extent + arrow_sz + 2.0 * ui_scale)
             lx = round(tx - dx_u * inward - lw * 0.5)
             ly = round(ty - dy_u * inward - lh * 0.5)
-            rows.append([float(lx), float(ly), float(lw), float(lh), lu0, lv0, lu1, lv1, 0.92, no_clip, 0.0, 0.0])
+            rim_tag_row = [float(lx), float(ly), float(lw), float(lh), lu0, lv0, lu1, lv1, 1.0, no_clip, 0.0, 0.0]
 
         if ov["lane_exit_rim"] is not None:
             rx, ry = ov["lane_exit_rim"]
@@ -1837,41 +2353,151 @@ class D3D11FrameLockedOverlay:
             sprite = baker.get_minimap_marker("lane_exit_rim", 0, dot_radius)
             _append_disc_sprite(rows, sprite, cx + (rx - cx) * inset, cy + (ry - cy) * inset,
                                 cx, cy, radius, no_clip)
+        # Same-bearing lane marker may overlap the tag. Text is always the final
+        # minimap guidance layer, without adding an extra GPU instance.
+        if rim_tag_row is not None:
+            rows.append(rim_tag_row)
+
+    def _append_nearby_hint(self, baker, state, w, h, ui_scale, rows):
+        mode = display_mode(self.db)
+        if state is None or mode == "off" or should_hide_passive_hud(self.db) or getattr(self, "_manual_warp_render", False):
+            return
+        poi = self.db.poi_by_id.get(state.hint.poi_id)
+        # Structured hint always gets the actual known map icon, even if the
+        # normal map marker has not been baked at its current radius.
+        label = point_category_label(poi) if poi is not None else "근처 지점"
+        semantic = (label, "지도 후보", getattr(poi,"category",""), getattr(poi,"icon_rel",""),
+                    distance_text(getattr(state.hint,"distance_m",None),True), "")
+        layout = layout_for(self.db)
+        metrics = alert_metrics(w,h,ui_scale,layout.size)
+        u0,v0,u1,v1,pw,ph = self._alert_card_sprite(baker, (label,), "verified_undone", metrics,
+                                                       semantic=semantic,map_octant=state.hint.map_octant,
+                                                       progress=alert_progress(self,poi))
+        x,y = candidate_position(layout,w,h,metrics,pw,ph)
+        rows.append([float(x),float(y),float(pw),float(ph),u0,v0,u1,v1,state.opacity*layout.opacity/100,w,0.,0.])
+
+    def _append_manual_warp_action(self, baker, snap, gps_snap, w, h, ui_scale, rows):
+        """One cached, persistent manual action card; no game input or capture."""
+        if w < 100 or h < 100:
+            return
+        scale = max(.85, min(1.6, float(ui_scale)))
+        pad, gap, icon_px = round(10*scale), round(9*scale), round(36*scale)
+        max_width = max(1, min(round(390*scale), int(w)-12))
+        title = "순간이동"
+        destination = (gps_snap.manual_warp_name or "성맥 노드").strip()[:120]
+        target = getattr(gps_snap,"target",None)
+        poi = getattr(self.db,"poi_by_id",{}).get(getattr(target,"warp_anchor_id",None))
+        icon_rel = getattr(poi,"icon_rel","game/mapnode_csd.png")
+        title_font, dest_font = ko_font(), ko_font()
+        title_font.setPixelSize(round(14*scale));title_font.setWeight(QFont.Weight.Medium)
+        dest_font.setPixelSize(round(19*scale));dest_font.setWeight(QFont.Weight.DemiBold)
+        tf, df = QFontMetrics(title_font), QFontMetrics(dest_font)
+        left=pad+icon_px+gap
+        available=max(1,max_width-left-pad)
+        fitted=df.elidedText(destination,Qt.TextElideMode.ElideRight,available)
+        bw=min(max_width,left+pad+max(tf.horizontalAdvance(title),df.horizontalAdvance(fitted)))
+        bh=max(icon_px+pad*2,tf.height()+df.height()+pad*2)
+        key=("manual_warp_action", destination, icon_rel, bw,bh,round(scale,2))
+        if key not in baker.atlas.entries:
+            img=QImage(bw,bh,QImage.Format.Format_ARGB32_Premultiplied);img.fill(0)
+            p=QPainter(img);p.setRenderHint(QPainter.RenderHint.Antialiasing,True)
+            p.setPen(QPen(QColor(228,184,94,225),1.5));p.setBrush(QBrush(QColor(18,23,33,246)))
+            p.drawRoundedRect(QRectF(1,1,bw-2,bh-2),9*scale,9*scale)
+            icon_get=getattr(baker,"alert_icon_image",None)
+            icon=icon_get(icon_rel) if callable(icon_get) else None
+            if icon is not None:
+                p.drawImage(QRectF(pad,(bh-icon_px)/2,icon_px,icon_px),icon)
+            else:
+                p.setPen(QPen(QColor("#E4B85E"),2.));p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawEllipse(QRectF(pad+4*scale,(bh-icon_px)/2+4*scale,icon_px-8*scale,icon_px-8*scale))
+            top=(bh-tf.height()-df.height())/2
+            p.setFont(title_font);p.setPen(QColor("#F0CA83"))
+            p.drawText(QRectF(left,top,max(1,bw-left-pad),tf.height()),Qt.AlignmentFlag.AlignVCenter|Qt.AlignmentFlag.AlignLeft,title)
+            p.setFont(dest_font);p.setPen(QColor("#FFFFFF"))
+            p.drawText(QRectF(left,top+tf.height(),max(1,bw-left-pad),df.height()),Qt.AlignmentFlag.AlignVCenter|Qt.AlignmentFlag.AlignLeft,fitted)
+            p.end()
+            u0,v0,u1,v1,pw,ph=baker.bake_custom_pill(key,img)
+        else:
+            u0,v0,u1,v1,pw,ph=baker.atlas.entries[key]
+        mm_scale=float(getattr(snap,"minimap_ui_scale",0.) or 0.)
+        cx,cy=float(getattr(snap,"minimap_cx",0.) or 0.),float(getattr(snap,"minimap_cy",0.) or 0.)
+        if mm_scale>0 and cx>0 and cy>0:
+            px=cx+104.5*mm_scale;py=cy-89.5*mm_scale
+            if px+pw>w-6:
+                px=cx-pw/2;py=cy+104.5*mm_scale
+        else:
+            px=w*250./1920.;py=h*34./1080.
+        px=round(max(6,min(w-pw-6,px)));py=round(max(6,min(h-ph-6,py)))
+        rows.append([float(px),float(py),float(pw),float(ph),u0,v0,u1,v1,1.,w+64.,0.,0.])
 
     def _append_overworld_indicator(
         self, baker: GpuSpriteBaker, snap: VisionSnapshot, w: float, h: float, ui_scale: float, rows: list[list[float]]
     ) -> None:
-        if should_hide_passive_hud(self.db):
+        hold=getattr(self,"_minimap_hold",None)
+        persistence_lost=getattr(hold,"persistence",False) and hold.status in ("hold","search")
+        if should_hide_passive_hud(self.db) and not persistence_lost:
             return
         gps_snap = self.gps.get_snapshot() if self.gps is not None else None
-        has_active_gps = bool(
-            gps_snap is not None
-            and gps_snap.active
-            and snap.player_known
-            and gps_snap.area_id == snap.active_area_id
-        )
-        if not has_active_gps and not (
+        route_active = bool(gps_snap is not None and gps_snap.active)
+        route_paused = bool(route_active and getattr(gps_snap, "paused", False) is True)
+        manual_warp = bool(route_active and not route_paused and getattr(gps_snap, "at_manual_warp", False))
+        self._manual_warp_render = manual_warp
+        status = classify_tracking(snap, enabled=self.db.overlay_enabled,
+                                   route_active=route_active,
+                                   route_area=gps_snap.area_id if route_active else None)
+        hold = getattr(self, "_minimap_hold", None)
+        held = getattr(hold, "status", None) == "hold"
+        if persistence_lost or (getattr(hold, "capture_expired", False) and status == "fix"):
+            status = "lost"
+        has_active_gps = bool(route_active and not route_paused and status == "fix" and not held)
+        # Keep the active route's recovery status visible even with all optional
+        # auto-verifiers off. Existing quiet HUD policy still opts out above.
+        if not route_active and not (
             self.db.auto_verify_kibo_puzzle or self.db.auto_verify_chest_wumi or self.db.auto_verify_astraxiom
         ):
             return
 
-        if has_active_gps and gps_snap is not None:
+        if route_paused:
+            label = f"GPS #{gps_snap.active_idx + 1}/{len(gps_snap.waypoints)} · 안내 일시정지"
+        elif manual_warp:
+            D3D11FrameLockedOverlay._append_manual_warp_action(self, baker, snap, gps_snap, w, h, ui_scale, rows)
+            return
+        elif has_active_gps and gps_snap is not None:
             act_i = min(gps_snap.active_idx, len(gps_snap.waypoints) - 1)
             wp = gps_snap.waypoints[act_i]
             wp_lbl = snapshot_waypoint_label(gps_snap, wp.label) or f"경유 지점 {act_i + 1}"
             dm = math.hypot(wp.wx - snap.player_wx, wp.wz - snap.player_wz)
             rem_txt = f" · 전체 남은 거리 {gps_snap.remaining_m:.0f}m" if len(gps_snap.waypoints) - gps_snap.active_idx > 1 else ""
             label = f"GPS #{gps_snap.active_idx + 1}/{len(gps_snap.waypoints)} · {wp_lbl} {dm:.0f}m{rem_txt}"
+            height_get=getattr(self.gps,"height_cue",None)
+            if callable(height_get):
+                from .target_height_cue import compact_previous_hint
+                hint=compact_previous_hint(height_get(gps_snap))
+                if hint:label+=" · "+hint
             if gps_snap.waiting_for_transfer(snap.player_wx, snap.player_wz):
                 label = f"GPS · 다음 구간 시작점으로 이동 #{act_i + 1}{rem_txt}"
-        elif snap.player_known:
+        elif route_active and persistence_lost:
+            label = f"GPS #{gps_snap.active_idx + 1}/{len(gps_snap.waypoints)} · 위치 다시 찾는 중"
+            if held: label += " · 마지막 안내"
+        elif route_active:
+            hold = getattr(self, "_minimap_hold", None)
+            note = "마지막 안내 유지 · 위치 확인 중" if hold is not None and hold.status == "hold" else route_tracking_note(status)
+            label = f"GPS #{gps_snap.active_idx + 1}/{len(gps_snap.waypoints)} · {note}"
+        elif status == "fix":
             label = f"{OVERLAY_DISPLAY_TITLE} · {area_label(snap.active_area_id, snap.active_area_name)}"
-        elif gps_snap is not None and gps_snap.active:
-            label = f"GPS #{gps_snap.active_idx + 1}/{len(gps_snap.waypoints)} · 미니맵 지형 인식 중…"
         else:
-            label = f"{OVERLAY_DISPLAY_TITLE} · 미니맵 지형 인식 중…"
+            label = f"{OVERLAY_DISPLAY_TITLE} · {STATUS_LABELS[status]}"
 
-        key = ("ow_pill", label, round(ui_scale, 2), snap.player_known, has_active_gps)
+        compass = getattr(snap,"star_compass",None)
+        if has_active_gps and not manual_warp and getattr(compass,"camera_heading_pending",False):
+            label += " · 카메라 방향 확인 중"
+        if status == "fix" and getattr(compass,"rare_heading_pending",False):
+            label += " · 희귀 키보 감지 (방향 확인 중)"
+        if has_active_gps and not manual_warp and getattr(compass,"experimental_heading",False):
+            label += " \u00b7 \uc2e4\ud5d8\uc801 \ubc29\ud5a5 \ubcf4\uc815"
+        if has_active_gps and not manual_warp and not getattr(compass,"camera_heading_pending",False) and getattr(compass,"actor_proxy_heading",False):
+            label += " · 캐릭터 방향 기준"
+        key = ("ow_pill", label, round(ui_scale, 2), status, has_active_gps)
         if key not in baker.atlas.entries:
             font = ko_font()
             font.setPixelSize(round(10.5 * ui_scale))
@@ -1891,7 +2517,7 @@ class D3D11FrameLockedOverlay:
             p.setPen(QPen(bd_c, 1.0))
             p.setBrush(QBrush(QColor(10, 19, 25, 195 if has_active_gps else 142)))
             p.drawRoundedRect(box, 9.5 * ui_scale, 9.5 * ui_scale)
-            dot_c = QColor("#4AF2C2") if has_active_gps else (QColor("#3CC896") if snap.player_known else QColor("#8FA3B5"))
+            dot_c = QColor("#4AF2C2") if has_active_gps else (QColor("#3CC896") if status == "fix" else QColor("#8FA3B5"))
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QBrush(dot_c))
             p.drawEllipse(QPointF(9.5 * ui_scale, bh * 0.5), 3.2 * ui_scale, 3.2 * ui_scale)
@@ -1932,7 +2558,7 @@ class D3D11FrameLockedOverlay:
             if age >= 2.4:
                 return
             alpha = 1.0 if age < 1.5 else max(0.0, (2.4 - age) / 0.9)
-            hint = f"{OVERLAY_DISPLAY_TITLE} · {area_label(snap.active_area_id, snap.active_area_name)} (F6 경로 그리기 · F9 웹 지도 · F8 필터)"
+            hint = f"{OVERLAY_DISPLAY_TITLE} · {area_label(snap.active_area_id, snap.active_area_name)} (F6 경로 그리기 · F9 지도 · F8 필터)"
             key = ("open_whisper", hint, round(ui_scale, 2))
             if key not in baker.atlas.entries:
                 font = ko_font()
@@ -2016,7 +2642,7 @@ class D3D11FrameLockedOverlay:
             chips.append(("경로", "routes", "", self.db.show_routes, "#E5B85C"))
             chips.append(("완료 숨김", "hide_done", "", self.db.hide_done, "#3CC896"))
             chips.append(("체크 취소", "undo", "", False, "#F0C362"))
-            chips.append(("웹 지도(F9)", "web", "", False, "#5EC2F2"))
+            chips.append(("지도(F9)" if getattr(self,"floating_map_request",None) is not None else "웹 지도(F9)", "web", "", False, "#5EC2F2"))
             chips.append(("완료(F8)", "passthrough", "", True, "#E5B85C"))
 
         chip_widths = [math.ceil(fm.horizontalAdvance(lbl)) + round(16 * ui_scale) for lbl, *_ in chips]
@@ -2083,57 +2709,120 @@ class D3D11FrameLockedOverlay:
 
         rows.append([float(bar_x), float(bar_y), float(pw), float(ph), u0, v0, u1, v1, 1.0, w + 64.0, 0.0, 0.0])
 
+    @staticmethod
+    def _alert_card_sprite(baker, lines, kind, metrics, *, has_icon=False, undo_hint="",map_octant=None,semantic=None,progress=""):
+        """Cache one compact pill per actual event text; no new texture or animation."""
+        if semantic is not None:
+            return _semantic_card_sprite(baker,semantic,kind,metrics,map_octant,progress)
+        max_width, font_px, pad, gap, icon_px, brief_h, detail_h, _, _ = metrics
+        octant_key = map_octant if type(map_octant) is int and 0 <= map_octant < 8 else None
+        key = ("compact_alert", lines, kind, max_width, font_px, pad, gap, icon_px,
+               brief_h, detail_h, has_icon, undo_hint,octant_key)
+        if key in baker.atlas.entries:
+            return baker.atlas.entries[key]
+        wedge = northup_wedge(octant_key)
+        font = ko_font()
+        font.setPixelSize(font_px)
+        font.setWeight(QFont.Weight.Medium)
+        fm = QFontMetrics(font)
+        left = pad + (icon_px + gap if has_icon else 0)
+        hint = undo_hint[:18] if len(lines)==1 else ""
+        hint_width = fm.horizontalAdvance(hint) + gap if hint else 0
+        if max_width-left-pad-hint_width < max(80, 7*font_px):
+            hint, hint_width = "", 0
+        compass_width = (icon_px+gap) if wedge else 0
+        available = max(1, max_width-left-pad-hint_width-compass_width)
+        fitted = [fm.elidedText(line, Qt.TextElideMode.ElideRight, available) for line in lines[:2]]
+        text_width = max(fm.horizontalAdvance(line) for line in fitted)
+        bw = min(max_width, left+pad+text_width+hint_width+compass_width)
+        line_h = fm.height()
+        ph = max(brief_h if len(fitted)==1 else detail_h, line_h*len(fitted)+4)
+        img = QImage(bw, ph, QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(0)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setFont(font)
+        # Restrained own palette. Amber denotes candidate/estimate, green only a checked state.
+        accent = QColor("#75D6AD" if kind in ("auto_done","gps_done","existing_done") else
+                        "#D9B66C" if kind in ("estimated_done","verified_undone") else "#A9A1C7")
+        rc = QRectF(1.,1.,bw-2.,ph-2.)
+        p.setPen(QPen(QColor(accent.red(),accent.green(),accent.blue(),160),1.))
+        p.setBrush(QBrush(QColor(27,25,38,238)))
+        radius = max(6., min(12., ph*.20))
+        p.drawRoundedRect(rc,radius,radius)
+        top = (ph-len(fitted)*line_h)/2
+        for i,line in enumerate(fitted):
+            line_x = left
+            if i==0 and not has_icon and len(line)>2 and line[1]==" ":
+                mark=line[:2]
+                mark_width=fm.horizontalAdvance(mark)
+                p.setPen(accent)
+                p.drawText(QRectF(left,top,mark_width,line_h),Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,mark)
+                line_x += mark_width
+                line=line[2:]
+            p.setPen(QColor(241,239,247,255) if i==0 else QColor(191,187,208,255))
+            p.drawText(QRectF(line_x,top+i*line_h,max(1,text_width-(line_x-left)),line_h), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,line)
+        if hint:
+            p.setPen(QColor(190,185,205,255))
+            p.drawText(QRectF(left+text_width+gap,0,hint_width-gap,ph),Qt.AlignmentFlag.AlignCenter,hint)
+        if wedge:
+            # Tiny north-up map miniature, baked into this same cached card.
+            # The N marker/top notch intentionally distinguishes it from camera arrows.
+            cx = bw-pad-icon_px/2
+            cy = ph/2+2
+            radius = icon_px*.36
+            p.setPen(QPen(QColor("#A9A1C7"),1.))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(QRectF(cx-radius,cy-radius,2*radius,2*radius))
+            north_font = ko_font()
+            north_font.setPixelSize(max(7,round(icon_px*.32)))
+            p.setFont(north_font)
+            p.drawText(QRectF(cx-icon_px/2,cy-radius-8,icon_px,8),Qt.AlignmentFlag.AlignCenter,"N")
+            p.drawLine(QPointF(cx,cy-radius),QPointF(cx,cy-radius+2))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(accent))
+            p.drawPolygon(QPolygonF([QPointF(cx+x*radius,cy+y*radius) for x,y in wedge]))
+        p.end()
+        return baker.bake_custom_pill(key,img)
+
     def _append_toast_instances(
-        self, baker: GpuSpriteBaker, toasts: list[dict[str, Any]], w: float, ui_scale: float, rows: list[list[float]]
+        self, baker: GpuSpriteBaker, toasts: list[dict[str, Any]], w: float, h: float,
+        ui_scale: float, rows: list[list[float]]
     ) -> None:
         now = time.time()
-        y_cur = 56.0 * ui_scale
-        for t in reversed(toasts[-3:]):
-            age = now - float(t.get("ts", now))
-            if age > 5.0:
+        mono_now = time.perf_counter()
+        layout = layout_for(self.db)
+        metrics = alert_metrics(w,h,ui_scale,layout.size)
+        mode = display_mode(self.db)
+        # Candidate has a stable first slot; no ordinary notification jumps into it.
+        nearby = getattr(getattr(self,"_nearby_latch",None),"state",None)
+        limit = 1 if nearby is not None else 2
+        selected = toasts[-limit:]
+        if limit == 1:
+            preferred = next((t for t in reversed(toasts) if t.get("kind") in ("auto_done","estimated_done","undo")),None)
+            if preferred is not None:
+                selected = [preferred]
+        cards = []
+        for t in reversed(selected):
+            age = event_age(t,mono_now,now)
+            fade = toast_opacity(age) if age>=0 else 0.
+            if fade <= 0.0:
                 continue
-            fade = min(1.0, max(0.0, (5.0 - age) / 0.7)) if age > 4.3 else 1.0
-            kind = t.get("kind", "auto_done")
-            prefix = "✓ " if kind in ("auto_done", "gps_done") else "➤ " if kind == "gps_step" else "↺ " if kind == "undo" else "· "
-            line = f"{prefix}{t.get('title', '')} · {t.get('detail', '')}"
-            key = ("toast", line, kind, round(ui_scale, 2))
-            if key not in baker.atlas.entries:
-                font = ko_font()
-                font.setPixelSize(round(11.5 * ui_scale))
-                font.setWeight(QFont.Weight.Medium)
-                fm = QFontMetricsF(font)
-                tw = math.ceil(fm.horizontalAdvance(line))
-                bw = tw + round(24 * ui_scale)
-                bh = round(28 * ui_scale)
-                img = QImage(bw, bh, QImage.Format.Format_ARGB32_Premultiplied)
-                img.fill(0)
-                p = QPainter(img)
-                p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-                p.setFont(font)
-                accent = (
-                    QColor("#4AF2C2")
-                    if kind in ("gps_step", "gps_done")
-                    else QColor("#3CC896")
-                    if kind == "auto_done"
-                    else QColor("#E5B85C")
-                    if kind == "undo"
-                    else QColor("#5EC2F2")
-                )
-                bd = QColor(accent.red(), accent.green(), accent.blue(), 125)
-                rc = QRectF(1.0, 1.0, bw - 2.0, bh - 2.0)
-                p.setPen(QPen(bd, 1.0))
-                p.setBrush(QBrush(QColor(11, 18, 25, 224)))
-                p.drawRoundedRect(rc, bh * 0.48, bh * 0.48)
-                p.setPen(QColor(235, 243, 250, 245))
-                p.drawText(rc, Qt.AlignmentFlag.AlignCenter, line)
-                p.end()
-                u0, v0, u1, v1, pw, ph = baker.bake_custom_pill(key, img)
-            else:
-                u0, v0, u1, v1, pw, ph = baker.atlas.entries[key]
-
-            bx = w - pw - 20.0 * ui_scale
-            rows.append([round(bx), round(y_cur), float(pw), float(ph), u0, v0, u1, v1, fade, w + 64.0, 0.0, 0.0])
-            y_cur += ph + 6.0 * ui_scale
+            kind = t.get("kind","info")
+            if kind=="gps_warp_next":
+                u0,v0,u1,v1,pw,ph=_gps_warp_transition_sprite(baker,t,metrics)
+                cards.append((u0,v0,u1,v1,pw,ph,fade*layout.opacity/100))
+                continue
+            hint = ""  # Only semantic events can assert an exact undo target.
+            semantic = semantic_event(t,self.db,mode)
+            lines = card_lines(t,"brief") if semantic is None else (semantic[0],)
+            poi=getattr(self.db,"poi_by_id",{}).get(t.get("poi_id")) if semantic is not None else None
+            progress=alert_progress(self,poi)
+            u0,v0,u1,v1,pw,ph = self._alert_card_sprite(baker,lines,kind,metrics,undo_hint=hint,semantic=semantic,progress=progress)
+            cards.append((u0,v0,u1,v1,pw,ph,fade*layout.opacity/100))
+        _,locations = positions(layout,w,h,metrics,[(c[4],c[5]) for c in cards],nearby=nearby is not None)
+        for (x,y),(u0,v0,u1,v1,pw,ph,fade) in zip(locations,cards):
+            rows.append([x,y,float(pw),float(ph),u0,v0,u1,v1,fade,w,0.,0.])
 
     # -------------------------------------------------------------------------
     # Dedicated 165Hz RTX 3080 GPU Loop
@@ -2409,6 +3098,8 @@ class D3D11FrameLockedOverlay:
             self._hwnd = self._create_dcomp_hwnd()
             # Only duplicate the desktop when the HWND was successfully excluded.
             gpu = D3D11GpuEngine(desktop_duplication=self._wda_excluded)
+            if os.environ.get("AP_ROI_STAGING_REUSE") == "1":
+                gpu.enable_roi_staging_reuse()
             self.gpu_adapter_name = gpu.adapter_name
             self.gpu_vram_mb = gpu.vram_mb
             wgc = None
@@ -2455,8 +3146,11 @@ class D3D11FrameLockedOverlay:
         fg_topmost_sticky = False
         next_fg_retry_mono = 0.0
         next_vision_mono = 0.
-        last_compass = (StarCompassState(), None)
+        last_compass = (StarCompassState(), None, None)
         last_base_key = None
+        last_camera_pending = None
+        last_toast_sig = ()
+        last_minimap_status = "off"
         last_overworld_instances = None
         session = diagnostics.current()
 
@@ -2466,6 +3160,9 @@ class D3D11FrameLockedOverlay:
                 self._pump_messages()
                 found = self.engine.capture.find_target_window() if self.db.overlay_enabled else None
                 if found and self._last_target_hwnd and found[0] != self._last_target_hwnd:
+                    if getattr(self.gps,"lane_guard_enabled",False):
+                        self.gps.invalidate_lane_guard()
+                    self._minimap_hold.reset()
                     # No pose, locked texture or input state may cross target bindings.
                     if wgc is not None:
                         wgc.stop_session()
@@ -2484,8 +3181,12 @@ class D3D11FrameLockedOverlay:
                     self._apply_input_requests(False)
 
                 if found is None or vp_info is None:
+                    if getattr(self.gps,"lane_guard_enabled",False):
+                        self.gps.invalidate_lane_guard()
+                    self._minimap_hold.reset()
                     self._compass_smoother.update(StarCompassState(), t_loop0)
                     self._center_alert.reset()
+                    self._nearby_latch.reset()
                     if self._visible or was_locked_blit:
                         self._present(gpu, False, None)
                         self._set_overlay_visible(False)
@@ -2510,6 +3211,9 @@ class D3D11FrameLockedOverlay:
                 if focus_changed and not is_fg:
                     self._set_overlay_visible(False)
                 if focus_changed or vp_rect != self._cur_rect:
+                    if getattr(self.gps,"lane_guard_enabled",False):
+                        self.gps.invalidate_lane_guard()
+                    self._minimap_hold.reset()
                     if was_locked_blit:
                         self._present(gpu, False, None)
                         was_locked_blit = False
@@ -2655,10 +3359,14 @@ class D3D11FrameLockedOverlay:
                 # A blocking capture can span a rebind, resize or focus change.
                 if (acq == "stale" or not self.engine.capture.binding_current()
                         or not current_client(target_hwnd, vp_rect, self._hwnd, require_foreground=is_fg)):
+                    if getattr(self.gps,"lane_guard_enabled",False):
+                        self.gps.invalidate_lane_guard()
+                    self._minimap_hold.reset()
                     self._present(gpu, False, None)
                     was_locked_blit = False
                     last_overworld_instances = None
                     last_base_key = None
+                    last_camera_pending = None
                     if should_log_status:
                         capture_status = status
                         next_status_log = t_loop0 + 1.0
@@ -2670,6 +3378,7 @@ class D3D11FrameLockedOverlay:
                     self._present(gpu, False, None)
                     was_locked_blit = False
                 if acq == "new_frame":
+                    acquired_mono = time.perf_counter()
                     if cpu_capture is None:
                         now_wall = time.time()
                         want_probes = (last_mode == "overworld") and ((now_wall - last_overworld_probe_ts) >= 0.26)
@@ -2700,12 +3409,15 @@ class D3D11FrameLockedOverlay:
                             capture_mono=t_cap0,
                             capture_ms=cap_ms,
                             capture_method=cap_tag,
+                            **({"lane_focused":is_fg} if getattr(self.gps,"lane_guard_enabled",False) else {}),
                         )
                     else:
                         vp_frame, srect, thwnd, ttitle, cxy, cmono, cms, method = cpu_capture
+                        acquired_mono = cmono
                         snap = self.engine.process_frame(
                             vp_frame, screen_rect=srect, hwnd=thwnd, title=ttitle, cursor_xy=cxy,
                             capture_mono=cmono, capture_ms=cms, capture_method=method,
+                            **({"lane_focused":is_fg} if getattr(self.gps,"lane_guard_enabled",False) else {}),
                         )
                         self.wgc_info["fallback_frames"] += 1
 
@@ -2721,15 +3433,35 @@ class D3D11FrameLockedOverlay:
                     last_gps_ver = cur_gps_ver
                     self._ui_dirty = False
                     t_p0 = time.perf_counter()
+                    camera_pending = _camera_pending_key(snap)
+                    minimap_status = self._minimap_hold.sample(
+                        snap, self.gps.get_snapshot() if self.gps is not None else None, t_p0,
+                        enabled=self.db.overlay_enabled and self.db.overlay_minimap_gps_enabled, new_frame=True, acquired_mono=acquired_mono)
                     compass = self._sample_hud(snap, t_p0)
+                    minimap_changed = minimap_status != last_minimap_status
+                    last_minimap_status = minimap_status
+                    trace = getattr(self.engine, "camera_scalar_trace", None)
+                    if trace is not None and trace.needs_frame and snap.frame_id == trace.last_frame:
+                        trace.annotate_minimap(snap.frame_id, minimap_status, self._minimap_hold.reason,
+                                               self._visible and minimap_status == "hold" and self._minimap_hold.geometry is not None)
+                        trace.annotate_capture(snap.frame_id, (acquired_mono-t_cap0)*1000. if cpu_capture is None else None,
+                                               max(0.,cap_ms-(acquired_mono-t_cap0)*1000.) if cpu_capture is None else None,
+                                               snap.capture_ms,snap.track_ms)
+                    toast_sig = tuple(t.get("id") for t in self._visible_toasts(snap))
                     base_key = None
                     if snap.mode == "overworld":
-                        base_key = (snap.active_area_id, snap.player_known, snap.player_wx, snap.player_wz,
+                        # Same coordinate can transition from accepted fix to coast.
+                        # Invalidate only on the status class, not changing confidence values.
+                        base_key = (snap.active_area_id, snap.player_known,
+                                    classify_tracking(snap, enabled=self.db.overlay_enabled),
+                                    snap.player_wx, snap.player_wz,
                                     snap.player_heading_deg, snap.minimap_cx, snap.minimap_cy, snap.minimap_ui_scale,
                                     snap.mm_1080_px_per_native, last_state_ver, cur_gps_ver,
-                                    self.gps.lane_exit_marker if self.gps is not None else None, bool(snap.recent_toasts))
+                                    self.gps.lane_exit_marker if self.gps is not None else None, bool(self._visible_toasts(snap)),
+                                    camera_pending)
                     rebuild = (base_key is None or base_key != last_base_key or force_present
-                               or bool(snap.recent_toasts) or self.interactive or self.gps_draw_mode)
+                               or self._atlas_retry_pending or minimap_changed or toast_sig != last_toast_sig
+                               or bool(toast_sig) or self.interactive or self.gps_draw_mode)
                     # The recording mode exposes an overlay-only layer to recorders.
                     lock_blit = (self._visible and is_fg and not self.allow_capture and self.db.overlay_enabled
                                  and self.db.overlay_bigmap_enabled and snap.mode == "big_map"
@@ -2739,12 +3471,15 @@ class D3D11FrameLockedOverlay:
                             # PrintWindow returns the same native BGRA pixels just processed by vision.
                             gpu.upload_cpu_bgra_to_viewport(cpu_capture[0])
                         inst = self._live_instances(baker, snap, float(vw), float(vh), rebuild=rebuild)
-                        if (snap.mode != "overworld" or force_present
+                        if (snap.mode != "overworld" or force_present or self._atlas_present_required
                                 or not np.array_equal(inst, last_overworld_instances)):
                             self._present(gpu, lock_blit, inst)
+                            self._atlas_present_required = False
                             last_anim_present_mono = t_p0
                         last_overworld_instances = inst if snap.mode == "overworld" else None
                         last_compass, last_base_key = compass, base_key
+                        last_camera_pending = camera_pending
+                        last_toast_sig = toast_sig
                     was_locked_blit = lock_blit
                     if should_log_status:
                         capture_status = status
@@ -2769,14 +3504,31 @@ class D3D11FrameLockedOverlay:
                 elif acq == "timeout":
                     now_t = time.perf_counter()
                     snap = self.engine.get_snapshot()
+                    camera_pending = _camera_pending_key(snap)
+                    minimap_status = self._minimap_hold.sample(
+                        snap, self.gps.get_snapshot() if self.gps is not None else None, now_t,
+                        enabled=self.db.overlay_enabled and self.db.overlay_minimap_gps_enabled, new_frame=False)
                     compass = self._sample_hud(snap, now_t)
+                    minimap_changed = minimap_status != last_minimap_status
+                    last_minimap_status = minimap_status
+                    trace = getattr(self.engine, "camera_scalar_trace", None)
+                    if trace is not None and trace.needs_frame and snap.frame_id == trace.last_frame:
+                        trace.annotate_minimap(snap.frame_id, minimap_status, self._minimap_hold.reason,
+                                               self._visible and minimap_status == "hold" and self._minimap_hold.geometry is not None)
+                    # Timeout snapshots already age the camera observation.
+                    # Rebuild only when the visible status bits actually change.
+                    camera_pending_changed = (self._visible and snap.window_hwnd == target_hwnd
+                                              and snap.viewport_screen_rect == vp_rect
+                                              and (camera_pending != last_camera_pending))
                     open_age = (now_t - snap.big_map_open_mono) if snap.big_map_open_mono > 0 else 99.0
-                    animating = bool(snap.recent_toasts) or (
+                    toast_sig = tuple(t.get("id") for t in self._visible_toasts(snap))
+                    animating = bool(toast_sig) or (
                         snap.mode == "big_map" and not (self.interactive or self.gps_draw_mode) and open_age <= 2.5
                     )
                     need_anim_tick = animating and ((now_t - last_anim_present_mono) >= 0.016)
                     rebuild = (self._ui_dirty or self.db.state_version != last_state_ver
-                               or cur_gps_ver != last_gps_ver or need_anim_tick)
+                               or cur_gps_ver != last_gps_ver or need_anim_tick or camera_pending_changed or minimap_changed
+                               or toast_sig != last_toast_sig)
                     compass_tick = compass != last_compass and now_t - last_anim_present_mono >= COMPASS_FRAME_S
                     if rebuild or compass_tick:
                         last_state_ver = self.db.state_version
@@ -2788,8 +3540,16 @@ class D3D11FrameLockedOverlay:
                                          and snap.big_map_view is not None)
                             inst = self._live_instances(baker, snap, float(vw), float(vh), rebuild=rebuild)
                             self._present(gpu, lock_blit, inst)
+                            self._atlas_present_required = False
                             last_overworld_instances = inst if snap.mode == "overworld" else None
                             last_compass = compass
+                            last_toast_sig = toast_sig
+                            if rebuild:
+                                last_camera_pending = camera_pending
+                                # Keep the existing new-frame cache consistent,
+                                # so recovery after a timeout does not rebuild twice.
+                                if camera_pending is not None and last_base_key is not None:
+                                    last_base_key = (*last_base_key[:-1], camera_pending)
                             was_locked_blit = lock_blit
                         elif self._visible:
                             self._present(gpu, False, None)
@@ -2809,6 +3569,47 @@ class D3D11FrameLockedOverlay:
                         next_status_log = t_loop0 + 1.0
                         self._log_capture_status(status, target_hwnd)
                 else:
+                    if getattr(self._minimap_hold,"persistence",False) and not was_locked_blit and self._visible:
+                        now_t=time.perf_counter()
+                        snap=self.engine.get_snapshot()
+                        if snap.window_hwnd==target_hwnd and snap.viewport_screen_rect==vp_rect:
+                            route=self.gps.get_snapshot() if self.gps is not None else None
+                            previous_status=last_minimap_status
+                            status_now=self._minimap_hold.sample(snap,route,now_t,
+                                enabled=self.db.overlay_enabled and self.db.overlay_minimap_gps_enabled,new_frame=False)
+                            if status_now=="live":
+                                # A short acquisition failure is not a new scene.
+                                # Keep the last composed surface until hold/search
+                                # or an actual context change, without recomputing.
+                                last_minimap_status=status_now
+                                time.sleep(.008 if cap_tag=="window_printwindow" else .004)
+                                continue
+                            if status_now in ("hold","search"):
+                                compass=self._sample_hud(snap,now_t)
+                                trace=getattr(self.engine,"camera_scalar_trace",None)
+                                if trace is not None and trace.needs_frame and snap.frame_id==trace.last_frame:
+                                    trace.annotate_minimap(snap.frame_id,status_now,self._minimap_hold.reason,
+                                                          self._visible and status_now=="hold" and self._minimap_hold.geometry is not None)
+                                if previous_status!=status_now or self._ui_dirty:
+                                    inst=self._live_instances(baker,snap,float(vw),float(vh),rebuild=True)
+                                    self._present(gpu,False,inst)
+                                    last_overworld_instances=inst if snap.mode=="overworld" else None
+                                    last_compass=compass
+                                    self._ui_dirty=False
+                                last_minimap_status=status_now
+                                time.sleep(.008 if cap_tag=="window_printwindow" else .004)
+                                continue
+                            if previous_status in ("hold","search","live") and status_now=="off":
+                                last_minimap_status="off"
+                                last_base_key=None
+                                last_overworld_instances=None
+                                self._present(gpu,False,None)
+                    if self._minimap_hold.status != "off":
+                        self._minimap_hold.reset()
+                        last_minimap_status = "off"
+                        last_base_key = None
+                        last_overworld_instances = None
+                        self._present(gpu, False, None)
                     if was_locked_blit and (cap_tag == "window_printwindow" or dupl_unavail_streak >= 25):
                         self._present(gpu, False, None)
                         was_locked_blit = False

@@ -7,7 +7,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from .route_catalog import validate, NATIVE
-from ap_map_overlay.gps_router import GpsWaypoint, native_point_in_bounds
+from ap_map_overlay.gps_router import GpsWaypoint, native_point_in_bounds, manual_warp_waypoint
+from .manual_warp_route import has_manual_warp_metadata, validate_manual_warp_payload
 from ap_map_overlay.feature_modules import is_enabled
 
 MAX_ACTIVE_VERTICES = 4096  # preview guard; no thinning/truncation
@@ -43,7 +44,7 @@ def _affine_matches(route, stroke):
             return False
     return True
 
-def _checked(gps, route, allow_one_pass, allow_coordinate_only):
+def _checked(gps, route, allow_one_pass, allow_coordinate_only, allow_manual_warps=False):
     entry = validate(route)
     if entry["coord_frame"] != NATIVE or entry["warnings"]:
         raise ValueError("unverified frame or source/extent warning; preview only")
@@ -51,7 +52,10 @@ def _checked(gps, route, allow_one_pass, allow_coordinate_only):
         raise ValueError("unverified or corrected geometry; preview only")
     if entry["vertices"] > MAX_ACTIVE_VERTICES:
         raise ValueError("route exceeds preview activation guard; not simplified")
-    if entry["strokes"]>1 and not is_enabled("route_segments"):
+    manual_metadata=has_manual_warp_metadata(route)
+    if manual_metadata and allow_manual_warps is not True:
+        raise ValueError("Explicit manual warp confirmation required")
+    if entry["strokes"]>1 and not manual_metadata and not is_enabled("route_segments"):
         raise ValueError("enable route segments before importing multi-stroke geometry")
     area = gps._db.areas.get(entry["region"])
     if area is None or not getattr(area,"boundary_z7",None):
@@ -66,24 +70,26 @@ def _checked(gps, route, allow_one_pass, allow_coordinate_only):
     requires_coordinate_only = any(p is not None for st in route["strokes"] for p in st.get("poi_ids",[]))
     if requires_coordinate_only and allow_coordinate_only is not True:
         raise ValueError(COORDINATE_ONLY_WARNING + "; explicit coordinate-only choice required")
+    warp_ids=validate_manual_warp_payload(route,getattr(gps._db,"poi_by_id",{}),area,native_point_in_bounds) if manual_metadata else {}
     points = []
     for sid,st in enumerate(route["strokes"]):
         if not _affine_matches(route,st):
             raise ValueError("source/native transform mismatch; preview only")
-        for x,y in st["points"]:
+        for j,(x,y) in enumerate(st["points"]):
             if not native_point_in_bounds(area,x,y):
                 raise ValueError("outside strict map polygon; no clamping")
             wx,wz = area.projection.pixel_to_world(x,y)
             if not all(math.isfinite(v) for v in (wx,wz)):
                 raise ValueError("invalid world projection")
-            points.append((sid,x,y,wx,wz,st.get("label","")))
+            points.append((sid,x,y,wx,wz,st.get("label",""),warp_ids.get((sid,j))))
     return entry,points,requires_one_pass,requires_coordinate_only
 
-def prepare_exact_import(gps,route,*,allow_one_pass=False,allow_coordinate_only=False):
+def prepare_exact_import(gps,route,*,allow_one_pass=False,allow_coordinate_only=False,allow_manual_warps=False):
     """Non-mutating. UI must present choice and ask before confirming returned token."""
     with gps._lock:
-        entry,points,one_pass,coordinate_only=_checked(gps,route,allow_one_pass,allow_coordinate_only)
-        return {"payload_sha256":entry["payload_sha256"],"gps_version":gps._state.gps_version,
+        entry,points,one_pass,coordinate_only=_checked(gps,route,allow_one_pass,allow_coordinate_only,allow_manual_warps)
+        manual=has_manual_warp_metadata(route)
+        return {**({"requires_manual_warps":True,"allow_manual_warps":True,"goal_count":route["provenance"]["goal_count"],"anchor_count":route["provenance"]["anchor_count"]} if manual else {}),"payload_sha256":entry["payload_sha256"],"gps_version":gps._state.gps_version,
                 "allow_one_pass":allow_one_pass is True,"requires_one_pass":one_pass,
                 "allow_coordinate_only":allow_coordinate_only is True,"requires_coordinate_only":coordinate_only,
                 "coordinate_warning":COORDINATE_ONLY_WARNING if coordinate_only else "",
@@ -104,10 +110,11 @@ def confirm_exact_import(gps,route,*,confirmation):
         raise ValueError("missing confirmation")
     with gps._lock:
         expected = prepare_exact_import(gps,route,allow_one_pass=confirmation.get("allow_one_pass") is True,
-                                        allow_coordinate_only=confirmation.get("allow_coordinate_only") is True)
+                                        allow_coordinate_only=confirmation.get("allow_coordinate_only") is True,
+                                        allow_manual_warps=confirmation.get("allow_manual_warps") is True)
         if confirmation != expected:
             raise ValueError("stale/mismatched selection or GPS revision")
-        entry,rows,_,_=_checked(gps,route,expected["allow_one_pass"],expected["allow_coordinate_only"])
+        entry,rows,_,_=_checked(gps,route,expected["allow_one_pass"],expected["allow_coordinate_only"],expected.get("allow_manual_warps",False))
         old = gps._state
         # Reject external store changes (in-process lock is not an interprocess lock).
         if gps._load()!=old:
@@ -119,8 +126,9 @@ def confirm_exact_import(gps,route,*,confirmation):
         rid = "catalog_"+uuid4().hex
         while rid == old.route_id or any(r.route_id == rid for r in old.saved_routes):
             rid = "catalog_"+uuid4().hex
-        points = tuple(GpsWaypoint(uuid4().hex,entry["region"],wx,wz,x,y,label,None,sid)
-                       for sid,x,y,wx,wz,label in rows)
+        points = tuple(manual_warp_waypoint(gps._db,entry["region"],warp_id,uid=uuid4().hex,segment_id=sid)
+                       if warp_id is not None else GpsWaypoint(uuid4().hex,entry["region"],wx,wz,x,y,label,None,sid)
+                       for sid,x,y,wx,wz,label,warp_id in rows)
         saved = old.saved_routes + ((old.as_saved(),) if old.waypoints else ())
         # Per-route immutable original payload and old-state backup retained beside store.
         # Receipt is only valid for a route whose id is present in GPS store.
@@ -138,7 +146,12 @@ def confirm_exact_import(gps,route,*,confirmation):
         try:
             if (path.read_bytes() if path.exists() else None) != before:
                 raise ValueError("GPS store changed before write")
-            snapshot = gps._publish(points,0,route_id=rid,route_name="공개 · "+entry["name"],
+            single_destination=(entry["source"]=="local-route-draft" and len(points)==1
+                                and route["provenance"].get("source_kind")=="local single destination")
+            local_recommendation=(entry["source"]=="local-route-draft"
+                                  and route["provenance"].get("source_kind")=="local recommendation")
+            display_name=("목적지 · " if single_destination else "내 경로 · " if local_recommendation else "공개 · ")+entry["name"]
+            snapshot = gps._publish(points,0,route_id=rid,route_name=display_name,
                                     saved_routes=saved,route_reversed=False,preset_origin=False,
                                     segment_break_pending=False)
         except Exception:

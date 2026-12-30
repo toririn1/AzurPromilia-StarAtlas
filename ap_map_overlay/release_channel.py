@@ -1,0 +1,102 @@
+"""Fixed-repository release metadata and bounded verified HTTPS download."""
+from __future__ import annotations
+from dataclasses import dataclass
+import hashlib,json,os,re,shutil,tempfile
+from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import build_opener,HTTPRedirectHandler,Request
+
+REPOSITORY='toririn1/AzurPromilia-StarAtlas'
+API='https://api.github.com/repos/'+REPOSITORY+'/releases?per_page=20'
+TAG=re.compile(r'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-beta\.(0|[1-9][0-9]*))?')
+HEX=re.compile(r'[0-9a-f]{64}')
+COMMIT=re.compile(r'[0-9a-f]{40}')
+MAX_ARCHIVE=1024**3
+class UpdateError(ValueError):pass
+@dataclass(frozen=True)
+class Release:
+    tag:str; archive_url:str; archive_size:int; archive_sha256:str; exe_sha256:str; source_commit:str; notes:tuple[str,...]
+
+def _key(tag):
+    if not isinstance(tag,str) or len(tag)>80:raise UpdateError('invalid version')
+    m=TAG.fullmatch(tag)
+    if not m:raise UpdateError('invalid version')
+    major,minor,patch,beta=m.groups();return int(major),int(minor),int(patch),int(beta is None),int(beta or 0)
+
+def _asset_url(tag,name):return f'https://github.com/{REPOSITORY}/releases/download/{tag}/{name}'
+def _asset(assets,tag,name,maximum):
+    matches=[a for a in assets if isinstance(a,dict) and a.get('name')==name]
+    if len(matches)!=1:raise UpdateError('missing or ambiguous asset')
+    a=matches[0];digest=a.get('digest');size=a.get('size');url=a.get('browser_download_url')
+    if a.get('state')!='uploaded' or type(size) is not int or not 0<size<=maximum or not isinstance(digest,str) or not digest.startswith('sha256:') or not HEX.fullmatch(digest[7:]) or url!=_asset_url(tag,name):raise UpdateError('unverified asset')
+    return url,size,digest[7:]
+
+class _SafeRedirect(HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        # API requests never redirect. Asset downloads may redirect only to the dedicated GitHub release CDN.
+        src=urlsplit(req.full_url);dst=urlsplit(newurl)
+        if src.hostname not in ('github.com','release-assets.githubusercontent.com') or dst.scheme!='https' or dst.hostname!='release-assets.githubusercontent.com' or dst.username is not None or dst.password is not None or dst.port not in (None,443):raise UpdateError('redirect rejected')
+        return super().redirect_request(req,fp,code,msg,headers,newurl)
+
+def _open(url):
+    return build_opener(_SafeRedirect()).open(Request(url,headers={'User-Agent':'StarAtlas-Desktop','Accept':'application/vnd.github+json' if url==API else 'application/octet-stream'}),timeout=12)
+
+def _small(url,limit):
+    with _open(url) as response:
+        if getattr(response,'status',200)!=200:raise UpdateError('response failed')
+        raw=response.read(limit+1)
+    if len(raw)>limit:raise UpdateError('oversized response')
+    return raw
+
+def check_release(current_tag,*,fetch=_small):
+    current=_key(current_tag);raw=fetch(API,2*1024**2);listing=json.loads(raw)
+    if not isinstance(listing,list):raise UpdateError('bad release response')
+    options=[]
+    for rel in listing[:20]:
+        if not isinstance(rel,dict) or rel.get('draft') is not False:continue
+        try:tag=rel['tag_name'];key=_key(tag)
+        except (KeyError,ValueError):continue
+        if key<=current or (current[3] and not key[3]):continue
+        if rel.get('prerelease') is not (not bool(key[3])):continue
+        options.append((key,tag,rel))
+    if not options:return None
+    _,tag,rel=max(options,key=lambda a:a[0]);assets=rel.get('assets')
+    if not isinstance(assets,list):raise UpdateError('invalid asset list')
+    url,size,digest=_asset(assets,tag,'StarAtlas-update.json',32768);descriptor=fetch(url,size)
+    if len(descriptor)!=size or hashlib.sha256(descriptor).hexdigest()!=digest:raise UpdateError('descriptor verification failed')
+    d=json.loads(descriptor)
+    if not isinstance(d,dict) or d.get('schema')!='staratlas-update-v1' or d.get('tag')!=tag:raise UpdateError('invalid descriptor')
+    name=f'StarAtlas-{tag}-update.zip';asset_url,archive_size,archive_digest=_asset(assets,tag,name,MAX_ARCHIVE)
+    if d.get('archive_name')!=name or d.get('archive_size')!=archive_size or d.get('archive_sha256')!=archive_digest:raise UpdateError('archive mismatch')
+    exe=d.get('exe_sha256');commit=d.get('source_commit');notes=d.get('notes_ko')
+    if not isinstance(exe,str) or not HEX.fullmatch(exe) or not isinstance(commit,str) or not COMMIT.fullmatch(commit):raise UpdateError('bad source identity')
+    if not isinstance(notes,list) or not 1<=len(notes)<=6 or any(not isinstance(n,str) or not 1<=len(n)<=90 or any(ord(c)<32 for c in n) for n in notes):raise UpdateError('invalid patch notes')
+    return Release(tag,asset_url,archive_size,archive_digest,exe,commit,tuple(notes))
+
+def download_verified(root,release,*,opener=_open,progress=lambda n,total:None):
+    root=Path(root);folder=root/'.staratlas-update-cache'
+    # Only the caller's initialized portable root can be used.
+    if not root.is_dir() or root.is_symlink() or root.is_junction() or not (root/'state').is_dir():raise UpdateError('invalid install root')
+    folder.mkdir(exist_ok=True)
+    if folder.is_symlink() or folder.is_junction() or not folder.is_dir():raise UpdateError('invalid download folder')
+    expected_url=_asset_url(release.tag,f'StarAtlas-{release.tag}-update.zip');_key(release.tag)
+    if release.archive_url!=expected_url or type(release.archive_size) is not int or not 0<release.archive_size<=MAX_ARCHIVE or not HEX.fullmatch(release.archive_sha256):raise UpdateError('invalid release')
+    if shutil.disk_usage(root).free<release.archive_size+2*1024**3:raise UpdateError('not enough free space')
+    temp=None;total=0;sha=hashlib.sha256()
+    try:
+        with tempfile.NamedTemporaryFile('wb',dir=folder,prefix='download-',suffix='.zip',delete=False) as f:
+            temp=Path(f.name)
+            with opener(release.archive_url) as response:
+                if getattr(response,'status',200)!=200:raise UpdateError('download failed')
+                while True:
+                    block=response.read(1024*1024)
+                    if not block:break
+                    total+=len(block)
+                    if total>release.archive_size:raise UpdateError('oversized archive')
+                    sha.update(block);f.write(block);progress(total,release.archive_size)
+            f.flush();os.fsync(f.fileno())
+        if total!=release.archive_size or sha.hexdigest()!=release.archive_sha256:raise UpdateError('archive digest mismatch')
+        return temp
+    except BaseException:
+        if temp is not None and temp.exists():temp.unlink()
+        raise

@@ -62,6 +62,8 @@ def select_segment(gps: GpsNavigator, segment_id: int, *, gps_version=None) -> G
         start = next((i for i, p in enumerate(state.waypoints) if p.segment_id == segment_id), None)
         if start is None:
             raise ValueError("没有这个分段")
+        if not state.can_jump_to(start):
+            raise ValueError("Manual warp must be reached before selecting a later segment")
         if state.active_idx != start or state.segment_break_pending:
             state = gps._publish(state.waypoints, start, segment_break_pending=False)
         gps._reset_approach()

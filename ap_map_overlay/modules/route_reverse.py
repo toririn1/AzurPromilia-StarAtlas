@@ -17,6 +17,8 @@ def reverse_waypoints(
         raise ValueError("路线至少需要两站才能反向")
     if type(active_idx) is not int or not 0 <= active_idx <= len(waypoints):
         raise ValueError("当前站点无效")
+    if any(getattr(p, "warp_anchor_id", None) is not None for p in waypoints):
+        raise ValueError("Manual warp route must be rebuilt before reversal")
     return tuple(reversed(waypoints)), 0
 
 

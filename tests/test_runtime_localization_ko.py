@@ -33,11 +33,11 @@ class RuntimeKoreanDisplayTest(unittest.TestCase):
         self.assertEqual(m['APP_DISPLAY_NAME'],'StarAtlas')
         self.assertEqual(m['OVERLAY_DISPLAY_TITLE'],'StarAtlas v1.2 · 데스크톱 165Hz')
         hub=parse(APP/'control_hub_window.py')
-        self.assertTrue(any(isinstance(c.args[0],ast.Attribute) and c.args[0].attr=='APP_NAME' for c in call_nodes(hub,'setWindowTitle') if c.args))
+        self.assertTrue(any(isinstance(c.args[0],ast.Attribute) and c.args[0].attr=='APP_DISPLAY_NAME' for c in call_nodes(hub,'setWindowTitle') if c.args))
         qt=parse(APP/'qt_overlay.py')
         self.assertTrue(any(has_name(c,'OVERLAY_TITLE') for c in call_nodes(qt,'setWindowTitle')))
         run=parse(ROOT/'run_overlay.py')
-        self.assertTrue(any(has_name(c,'APP_NAME') for c in call_nodes(run,'setApplicationName')))
+        self.assertTrue(any(has_name(c,'APP_DISPLAY_NAME') for c in call_nodes(run,'setApplicationName')))
         # Native GPU window creation must keep the original window caption.
         gpu=parse(APP/'gpu_overlay_controller.py')
         self.assertTrue(any(has_name(c,'OVERLAY_TITLE') for c in call_nodes(gpu,'CreateWindowExW')))
@@ -85,8 +85,8 @@ class RuntimeKoreanDisplayTest(unittest.TestCase):
 
     def test_run_diagnostics_keep_raw_log_strings_and_identity(self):
         s=(ROOT/'run_overlay.py').read_text(encoding='utf-8')
-        self.assertIn('if buf.value == APP_NAME:',s)
-        self.assertIn('qt.setApplicationName(APP_NAME)',s)
+        self.assertIn('if buf.value in (APP_NAME, APP_DISPLAY_NAME):',s)
+        self.assertIn('qt.setApplicationName(APP_DISPLAY_NAME)',s)
         self.assertIn('log.error(msg)',s)
         self.assertIn('session.write_native_note(f"[WebHubFallback] {msg}")',s)
         self.assertIn('print(message, last_error, file=sys.stderr)',s)

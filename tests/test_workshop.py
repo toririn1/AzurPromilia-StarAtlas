@@ -115,7 +115,7 @@ class Worker(BaseHTTPRequestHandler):
 
 def http(base, path, body=None, headers=None):
     request = Request(base + path, data=json.dumps(body).encode() if body is not None else None,
-                      headers={"Content-Type": "application/json", **(headers or {})})
+                      headers={"Content-Type": "application/json", "X-StarAtlas-Local": "1", **(headers or {})})
     try:
         response = urlopen(request, timeout=8)
     except HTTPError as error:
@@ -236,9 +236,11 @@ class WorkshopTests(unittest.TestCase):
                 with patch.dict(os.environ, {"AP_WORKSHOP_API_URL": self.remote + "/"}):
                     self.assertEqual(ws.base_url(), self.remote)
             self.assertEqual(ws.base_url(), "https://update.example")
-            args = workshop_hook(self.temp)
-            self.assertEqual(args[0], "--runtime-hook")
-            self.assertIn("'https://update.example'", Path(args[1]).read_text(encoding="utf-8"))
+            self.assertEqual(workshop_hook(self.temp), [])
+            with patch.dict(os.environ, {"AP_WORKSHOP_API_URL": "https://build.example/atlas/"}):
+                args = workshop_hook(self.temp)
+                self.assertEqual(args[0], "--runtime-hook")
+                self.assertIn("'https://build.example/atlas'", Path(args[1]).read_text(encoding="utf-8"))
         with patch.dict(os.environ, {"AP_WORKSHOP_API_URL": "", "AP_UPDATE_CHECK_URL": ""}):
             self.assertEqual(workshop_hook(self.temp), [])
         for url in ("file:///atlas", "https://bad:password@example.test", "https://example.test/?access=hidden"):
@@ -623,7 +625,7 @@ DETECT_PROBE = r"""
                seen.map.aid === 100000 && seen.layers > 0, "工坊载入后本地路线的覆盖带");
     result = {ok: true};
   } catch (error) { result = {ok: false, message: error.message}; }
-  await fetch("/_probe_result", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(result)});
+  await fetch("/_probe_result", {method:"POST", headers:{"Content-Type":"application/json","X-StarAtlas-Local":"1"}, body:JSON.stringify(result)});
 })();
 """
 
@@ -690,7 +692,7 @@ BROWSER_PROBE = r"""
     check(id("gpsRouteSelect").value.startsWith("workshop_") && id("wsPreviewBar").hidden, "当前 GPS 路线");
     id("openUpload").click();
     check(id("uploadForm").hidden, "已下载路线被识别为自绘路线");
-    const post = (path, body) => fetch(path, {method: "POST", headers: {"Content-Type": "application/json"},
+    const post = (path, body) => fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-StarAtlas-Local": "1"},
                                              body: JSON.stringify(body)}).then(r => r.json());
     const empty = await post("/api/gps/new", {name: "边界预检"});
     await wait(() => id("gpsRouteSelect").value === empty.gps.route_id, "空白路线");
@@ -703,6 +705,6 @@ BROWSER_PROBE = r"""
     check(id("wsPublish").disabled && id("wsValidation").textContent.includes("地图边界"), "网页未拦截越界点");
     result = {ok: true};
   } catch (error) { result = {ok: false, message: error.message}; }
-  await fetch("/_probe_result", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(result)});
+  await fetch("/_probe_result", {method: "POST", headers: {"Content-Type": "application/json", "X-StarAtlas-Local": "1"}, body: JSON.stringify(result)});
 })();
 """

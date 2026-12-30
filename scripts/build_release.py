@@ -17,8 +17,10 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from ap_map_overlay.app_meta import APP_NAME, APP_VERSION
+PACKAGE_NAME = "StarAtlas"
 from ap_map_overlay.database import AREA_KEY_TO_ID, BOSS_PORTRAIT_ICONS, FILTER_GROUPS, MapDatabase
 from ap_map_overlay.workshop_client import service_url
+from scripts.release_provenance import MANIFEST_NAME, make_plan, finalize_package, RIGHTS_REVIEW
 
 RAW = Path("raw_apbm")
 ICONS = RAW / "maps/poi/icons"
@@ -27,8 +29,29 @@ KIBO_PIXELS = STATIC / "assets/kibo_pixels"
 COLLECT_ICONS = STATIC / "assets/collect_icons"
 STATIC_MODULES = STATIC / "modules"
 README = "README_发布说明.txt"
+RELEASE_DOCS = (README, "LICENSE", "README_EN.md", "README_KO.md", "README_LOCAL_KO.md",
+                "README_CAPTURE_VISIBILITY.md", "README_WORKSHOP_ACCESS.md",
+                "README_EASY_ROUTE_NEXT.md", "README_FAMILY_INDEX_NEXT.md",
+                "README_FLIGHT_ROUTE_NEXT.md", "ASSET_ATTRIBUTIONS.md", "THIRD_PARTY_NOTICES.md")
 POI_COUNT = 12239
-PRIVATE_DIRS = {"ops_cloudflare", "state", "logs", "design_reference"}
+PRIVATE_DIRS = {"ops_cloudflare", "state", "logs", "design_reference", ".venv", "__pycache__",
+                "easy-route-family-local", "public-routes-vibe", "terrain-elevation-source",
+                "catalog_imports", "private-route-catalog", "route-catalog-local", "profile-backups", "diagnostic-captures"}
+PRIVATE_DATA_FILES = {"family-index-local.json", "family-candidates-local.json",
+                      "height-raster-manifest.json", "guide-map-height-meta.json",
+                      "name_crosswalk_ko.json", "family_index_preferences.json",
+                      "guide-h-100.webp", "guide-h-101.webp", "guide-h-200.webp",
+                      "login data", "local state", "cookies"}
+# Public distribution still requires a rights review; the manifest is a local build allowlist.
+DISTRIBUTION_REVIEW = RIGHTS_REVIEW
+KOREAN_ASSETS = (
+    "localized_names_ko.json", "localized_poi_names_ko.json", "localized_exhaustive_map_ko.json",
+    "assets/ai_check.svg", "assets/ai_chevron_down.svg", "assets/ai_chevron_up.svg",
+    "assets/fonts/PretendardVariable.ttf", "assets/fonts/PretendardVariable.woff2",
+    "assets/fonts/Pretendard-OFL.txt", "assets/fonts/FONT_SOURCE.json",
+    "assets/fonts/NanumSquareRoundB.ttf", "assets/fonts/NanumSquareRound-OFL.txt",
+    "assets/fonts/NanumSquareRound-SOURCE.json",
+)
 PRIVATE_MARKERS = ("ops_cloudflare", "admin_key", "private_secret_")
 PRIVATE_BYTES = tuple(s.encode(enc) for s in PRIVATE_MARKERS for enc in ("ascii", "utf-16-le", "utf-16-be"))
 
@@ -85,14 +108,11 @@ def static_module_files():
     }
 
 
-def manifest():
+def manifest(*, with_metadata=False):
     files = {STATIC / name for name in ("app.js", "style.css", "index.html", "assets/sifria_bg.jpg",
                                         "assets/lumi_icon.png", "assets/lumi_icon.ico", "assets/special_kibo_compass.png",
-                                        "assets/rare_kibo_egg_template.png",
-                                        "assets/fonts/PretendardVariable.ttf",
-                                        "assets/fonts/PretendardVariable.woff2",
-                                        "assets/fonts/Pretendard-OFL.txt",
-                                        "assets/fonts/FONT_SOURCE.json")}
+                                        "assets/rare_kibo_egg_template.png")}
+    files.update(STATIC / name for name in KOREAN_ASSETS)
     files.update(kibo_pixel_files())
     files.update(collect_icon_files())
     files.update(static_module_files())
@@ -127,18 +147,23 @@ def manifest():
         files.update(ICONS / icon for icon in icons)
     # Development worktrees share the read-only raw asset tree via a junction.
     raw_root = (ROOT / RAW).resolve()
-    for path in [*files, Path(README), Path("run_overlay.py")]:
+    for path in [*files, *(Path(name) for name in RELEASE_DOCS), Path("run_overlay.py")]:
         check_public_name(path)
         source = ROOT / path
         allowed_root = raw_root if path.is_relative_to(RAW) else ROOT
         if not source.resolve().is_relative_to(allowed_root) or not source.is_file() or source.stat().st_size == 0:
             raise ValueError(f"发布资源缺失或无效：{path}")
-    return sorted(files)
+    paths = sorted(files)
+    counts = {"adventure_area_ids": sorted(AREA_KEY_TO_ID.values()), "visual_reference_area_ids": sorted(set(AREA_KEY_TO_ID.values()) | {701001}), "adventure_poi_count": len(rows), "builtin_route_count": sum(map(len, db.routes_by_area.values())), "boss_portrait_count": len(portraits), "boss_portrait_resources": sorted((ICONS / icon).as_posix() for icon in portraits)}
+    return (paths, counts) if with_metadata else paths
 
 
 def check_public_name(name):
     name = str(name).casefold().replace("\\", "/")
-    if PRIVATE_DIRS.intersection(name.split("/")) or any(marker in name for marker in PRIVATE_MARKERS):
+    parts = name.split("/")
+    if (PRIVATE_DIRS.intersection(parts) or PRIVATE_DATA_FILES.intersection(parts)
+            or any(part.startswith(("vibe-curated-", "public-routes-", ".env.")) or part == ".env" or part.endswith((".key", ".pfx", ".p12", ".backup", ".bak")) for part in parts)
+            or any(marker in name for marker in PRIVATE_MARKERS)):
         raise ValueError("发布目录或归档含有私密路径（已隐藏文件名）")
 
 
@@ -148,7 +173,7 @@ def check_public_bytes(data):
         raise ValueError("发布内容含有私密标记（已隐藏内容）")
 
 
-def verify_isolation(dest):
+def verify_isolation(dest, *, require_embedded_scan=False):
     if dest.is_symlink() or dest.is_junction() or not dest.is_dir():
         raise ValueError("发布路径无效")
     for path in dest.rglob("*"):
@@ -163,11 +188,13 @@ def verify_isolation(dest):
                         check_public_name(entry.filename)
                         check_public_bytes(archive.read(entry))
     # PyInstaller compresses both the entry script and the collected Python modules.
-    exe_path = dest / (APP_NAME + ".exe")
+    exe_path = dest / (PACKAGE_NAME + ".exe")
     if exe_path.is_file():
         try:
             from PyInstaller.archive.readers import CArchiveReader
         except ImportError:
+            if require_embedded_scan:
+                raise ValueError("PyInstaller embedded scan unavailable") from None
             return
         archive = CArchiveReader(str(exe_path))
         for name in archive.toc:
@@ -184,17 +211,18 @@ def verify_isolation(dest):
 def validate_release(dest, files):
     import pefile
 
-    exe = dest / (APP_NAME + ".exe")
-    verify_isolation(dest)
+    exe = dest / (PACKAGE_NAME + ".exe")
+    verify_isolation(dest, require_embedded_scan=True)
     entries = list(dest.rglob("*"))
-    if sum(not path.is_relative_to(KIBO_PIXELS) and not path.is_relative_to(COLLECT_ICONS)
-           and not path.is_relative_to(STATIC_MODULES) for path in files) != 125:
-        raise ValueError("基础离线资源应为 125 份")
+    # Validate against the full deterministic allowlist, not a stale asset count.
+    if len(files) != len(set(files)) or set(files) != set(manifest()):
+        raise ValueError("发布资源与明确允许的资源清单不一致")
     for rel in files:
         if (ROOT / rel).read_bytes() != (dest / "_internal" / rel).read_bytes():
             raise ValueError(f"离线资源校验失败：{rel}")
-    if (ROOT / README).read_bytes() != (dest / README).read_bytes():
-        raise ValueError("发布说明与源码不一致")
+    for name in RELEASE_DOCS:
+        if (ROOT / name).read_bytes() != (dest / name).read_bytes():
+            raise ValueError("发布说明或许可证与源码不一致")
 
     # Compare the PE's actual RT_GROUP_ICON and RT_ICON payloads with the Lumi ICO.
     ico = (ROOT / STATIC / "assets/lumi_icon.ico").read_bytes()
@@ -235,13 +263,36 @@ def validate_release(dest, files):
         raise ValueError("可执行文件的露米图标与七档源图不符")
     return dict(file_count=sum(p.is_file() for p in entries),
                 bytes=sum(p.stat().st_size for p in entries if p.is_file()),
-                assets_verified=len(files), embedded_lumi_icon_sizes=sizes, private_content_verified=True,
+                assets_verified=len(files), embedded_lumi_icon_sizes=sizes, isolation_screen_passed=True,
+                isolation_screen_scope="path/link and configured private marker scan, not a comprehensive secret or license audit",
+                exe_name=exe.name,
                 exe_sha256=hashlib.sha256(exe.read_bytes()).hexdigest())
 
 
+def trim_unused_video_plugin(stage):
+    """Remove only OpenCV's optional movie-file plugin; image recognition remains intact."""
+    import pefile
+    # Abort if a future app module references the video file backend.
+    inputs = [ROOT / "run_overlay.py", *(ROOT / "ap_map_overlay").rglob("*.py")]
+    terms = ("VideoCapture", "VideoWriter", "CAP_FFMPEG")
+    if any(any(term in file.read_text(encoding="utf-8") for term in terms) for file in inputs):
+        raise ValueError("video backend is used; do not trim")
+    cv2_root = stage / "_internal" / "cv2"
+    with pefile.PE(str(cv2_root / "cv2.pyd"), fast_load=True) as pe:
+        pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]])
+        if any(b"ffmpeg" in entry.dll.lower() for entry in pe.DIRECTORY_ENTRY_IMPORT):
+            raise ValueError("FFmpeg is a static dependency; do not trim")
+    removed = 0
+    for plugin in cv2_root.glob("opencv_videoio_ffmpeg*_64.dll"):
+        if plugin.is_symlink() or plugin.is_junction() or not plugin.resolve().is_relative_to(stage.resolve()):
+            raise ValueError("invalid optional plugin path")
+        removed += plugin.stat().st_size
+        plugin.unlink()
+    return removed
+
 def workshop_hook(work):
     """Inject deployment settings only into this build's temporary hook."""
-    url = service_url(os.environ.get("AP_WORKSHOP_API_URL"), os.environ.get("AP_UPDATE_CHECK_URL"))
+    url = service_url(os.environ.get("AP_WORKSHOP_API_URL"))
     if not url:
         return []
     hook = work / "workshop_runtime.py"
@@ -254,23 +305,33 @@ def main():
     parser = argparse.ArgumentParser(description=f"构建 {APP_NAME} {APP_VERSION}")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--replace", action="store_true", help="校验新包后替换旧的纯发布目录")
+    parser.add_argument("--release-tag", help="Version identity for an update-ready local package")
+    parser.add_argument("--trim-unused-video", action="store_true", help="Remove only unused dynamic movie backend after dependency check")
     args = parser.parse_args()
+    if args.release_tag:
+        from ap_map_overlay.release_channel import _key
+        _key(args.release_tag)
     qt_runtime = verify_qt6_runtime()
-    files = manifest()
-    dest = ROOT / "dist" / APP_NAME
-    if args.check and dest.exists():
-        verify_isolation(dest)
-    print(json.dumps({"app": APP_NAME, "version": APP_VERSION, **qt_runtime, "resource_count": len(files),
-                      "release_isolation_verified": bool(args.check and dest.exists()),
-                      "areas": list(AREA_KEY_TO_ID.values()), "pois": POI_COUNT, "boss_portraits": 27,
-                      "routes": 7, "resources": [p.as_posix() for p in files]}, ensure_ascii=False))
+    files, counts = manifest(with_metadata=True)
+    dest = ROOT / "dist" / PACKAGE_NAME
+    plan = make_plan(ROOT, files, RELEASE_DOCS, counts, APP_VERSION, qt_runtime)
+    if args.release_tag:plan["release_tag"]=args.release_tag
+    # --check is source/input verification only. A preexisting dist may be stale;
+    # never count its presence as verification of this source candidate.
+    print(json.dumps(plan, ensure_ascii=False))
     if args.check:
         return
+    if not plan["source_commit_binding_verified"]:
+        raise SystemExit("Local build requires a clean Git revision and all allowlisted inputs tracked; review plan for mismatches.")
     if dest.exists() and not args.replace:
         raise SystemExit(f"输出目录已存在，使用 --replace 可重新编译：{dest}")
     dest.parent.mkdir(exist_ok=True)
     if dest.exists():
-        if dest.resolve() != dest or {p.name for p in dest.iterdir()} != {APP_NAME+".exe", README, "_internal"}:
+        # Permit replacing the original upstream layout or the complete new layout,
+        # never a mixed/partial folder containing user files.
+        root_files = {p.name for p in dest.iterdir()}
+        base_files = {PACKAGE_NAME+".exe", "_internal"}
+        if dest.resolve() != dest or root_files not in (base_files | {README}, base_files | (set(RELEASE_DOCS)-{"THIRD_PARTY_NOTICES.md"}), base_files | set(RELEASE_DOCS), base_files | set(RELEASE_DOCS) | {MANIFEST_NAME}):
             raise SystemExit("目标目录包含非发布内容，已保留原目录")
         if any(p.is_symlink() or p.is_junction() or p.name.casefold() in PRIVATE_DIRS
                for p in dest.rglob("*")):
@@ -278,8 +339,8 @@ def main():
     work = dest.parent / f".atlas-build-{uuid.uuid4().hex[:8]}"
     work.mkdir(parents=True, exist_ok=False)
     try:
-        stage = work / "release" / APP_NAME
-        cmd = [sys.executable, "-m", "PyInstaller", "--onedir", "--windowed", "--noupx", "--uac-admin", "--name", APP_NAME,
+        stage = work / "release" / PACKAGE_NAME
+        cmd = [sys.executable, "-m", "PyInstaller", "--onedir", "--windowed", "--noupx", "--uac-admin", "--name", PACKAGE_NAME,
                "--workpath", str(work / "work"), "--specpath", str(work),
                "--distpath", str(stage.parent), "--icon", str(ROOT / STATIC / "assets/lumi_icon.ico"),
                "--collect-submodules", "uvicorn", "--exclude-module", "PyQt5",
@@ -296,8 +357,16 @@ def main():
             cmd += ["--add-data", f"{staged_datas / top};{top}"]
         subprocess.run([*cmd, str(ROOT / "run_overlay.py")], cwd=ROOT, check=True,
                        env={**os.environ, "PYINSTALLER_CONFIG_DIR": str(work / "cache")})
-        shutil.copy2(ROOT / README, stage / README)
+        for name in RELEASE_DOCS:
+            shutil.copy2(ROOT / name, stage / name)
+        removed_video_bytes = trim_unused_video_plugin(stage) if args.trim_unused_video else 0
         result = validate_release(stage, files)
+        result["removed_unused_video_bytes"] = removed_video_bytes
+        after = make_plan(ROOT, files, RELEASE_DOCS, counts, APP_VERSION, qt_runtime)
+        if not after["source_commit_binding_verified"] or after["source_commit"] != plan["source_commit"] or after["input_manifest_sha256"] != plan["input_manifest_sha256"]:
+            raise ValueError("Source or allowlisted inputs changed during build")
+        evidence = finalize_package(plan, stage, result)
+        (stage / MANIFEST_NAME).write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
         # Keep the previous directory intact until compilation and verification succeed.
         previous = dest.parent / (work.name + "-previous")
         if dest.exists():
@@ -310,7 +379,7 @@ def main():
             raise
         if previous.exists():
             shutil.rmtree(previous)
-        print(json.dumps(result, ensure_ascii=False))
+        print(json.dumps(evidence, ensure_ascii=False))
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print(f"发布目录：{dest}")

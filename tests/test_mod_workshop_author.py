@@ -140,7 +140,7 @@ class WorkshopAuthorModuleTests(unittest.TestCase):
     def _call(self, method: str, path: str, body: dict | None = None):
         data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
         req = Request(self.base + path, method=method, data=data,
-                      headers={"Content-Type": "application/json"} if data else {})
+                      headers={"X-StarAtlas-Local": "1", **({"Content-Type": "application/json"} if data else {})})
         with urlopen(req, timeout=5) as r:
             return r.status, json.load(r)
 

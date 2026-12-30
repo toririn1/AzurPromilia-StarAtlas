@@ -27,14 +27,26 @@ import win32ui
 
 from . import diagnostics
 from .database import AreaAtlas, MapDatabase, PoiEntry, RAW_APBM_DIR
-from .app_meta import APP_NAME, OVERLAY_TITLE
+from .app_meta import APP_NAME, OVERLAY_TITLE, APP_DISPLAY_NAME
 from .gps_router import GpsNavigator
 from .ui_text_ko import gps_event_label, point_label, point_category_label
 from .star_compass import StarCompass, StarCompassState
+from .nearby_hint import NearbyHint, derive_nearby_hint
+from .lane_marker_guard import LaneObservation
+from .toast_display import event_age, offer_event, display_mode
+from .camera_diagnostic import CameraDiagnostic
+from .camera_reference import predicted_reference_disk
+from .camera_auto_diag import automatic_camera_from_environment
+from .camera_scalar_trace import scalar_trace_from_environment
+from .camera_anomaly_trace import camera_anomaly_from_environment
+from .camera_residual_trial import residual_gate_from_environment, qualified_candidate
 from .modules import sweep_footprint
+from .position_candidate_gate import PositionCandidateGate
 from .raw_input_atw import AsyncTimewarpEngine
 
 log = logging.getLogger(__name__)
+
+TOAST_TTL_S = 4.5  # Shared with renderer fade; prune only at zero opacity.
 
 # Prevent OpenCV 24-thread spinlock overhead on <2ms micro-kernels
 cv2.setNumThreads(1)
@@ -319,9 +331,11 @@ class VisionSnapshot:
     big_map_open_mono: float = 0.0
     capture_cursor_xy: tuple[int, int] = (0, 0)
     big_map_hold_frame: bool = False
+    minimap_weak_present: bool = False  # display-only, never a pose
     recent_toasts: tuple[dict[str, Any], ...] = ()
     nearby_candidates: tuple[dict[str, Any], ...] = ()
     star_compass: StarCompassState = StarCompassState()
+    nearby_hint: NearbyHint | None = None
 
 
 class _OneEuroScalar:
@@ -629,7 +643,7 @@ class DesktopGameWindowCapture:
                 return None
             title = win32gui.GetWindowText(hwnd) or ""
             cls = win32gui.GetClassName(hwnd) or ""
-            if (not title.strip() or not cls or title in (APP_NAME, OVERLAY_TITLE)
+            if (not title.strip() or not cls or title in (APP_NAME, APP_DISPLAY_NAME, OVERLAY_TITLE)
                     or cls.casefold() in {"progman", "workerw", "shell_traywnd", "shell_secondarytraywnd",
                                           "dv2controlhost", "windows.ui.core.corewindow"}
                     or win32gui.GetWindowLong(hwnd, -20) & 0x20):  # WS_EX_TRANSPARENT
@@ -913,6 +927,13 @@ class VisionEngine:
         self.db = db
         self.gps = gps
         self._compass = StarCompass()
+        self.camera_diagnostic = CameraDiagnostic()
+        self.camera_auto_diagnostic = automatic_camera_from_environment(self.camera_diagnostic)
+        self.camera_scalar_trace = scalar_trace_from_environment()
+        self.camera_anomaly_trace = camera_anomaly_from_environment()
+        self._weak_minimap_display = os.environ.get("AP_DISPLAY_WEAK_MINIMAP") == "1"
+        self._position_gate = PositionCandidateGate() if os.environ.get("AP_POSITION_CONFIRM_GATE") == "1" else None
+        self.camera_residual_trial = residual_gate_from_environment()
         self._compass_received_mono = time.perf_counter()
         self._on_special_kibo = on_special_kibo
         self.capture = DesktopGameWindowCapture(db)
@@ -1074,16 +1095,61 @@ class VisionEngine:
                                        self.db.special_kibo_radar_enabled, self.db.profile_revision,
                                        self.db.compass_revision)
 
+    def _camera_reference_for_diagnostic(self, snap, now, source_size):
+        # Same accepted registration and raw chevron geometry from this frame.
+        # Coasting/other-area/old fixes must never produce a seemingly valid pair.
+        if (snap.mode != "overworld" or not snap.player_known
+                or self._mm_area_id != snap.active_area_id
+                or self._mm_last_fix_mono != now
+                or not self._compass.radar.has_atlas_fix(snap)):
+            return None, "no_current_fix"
+        aid = snap.active_area_id
+        area = self.db.areas.get(aid)
+        atlas = self._atlas_bgr.get(aid)
+        if area is None or atlas is None:
+            return None, "no_reference_atlas"
+        native_center = area.projection.world_to_pixel(self._mm_wx, self._mm_wz)
+        return predicted_reference_disk(
+            atlas, native_center=native_center, ratio=self._atlas_ratio.get(aid),
+            match_scale=self._mm_scale, match_geom=self._mm_geom_hint,
+            disk_geom=(snap.minimap_cx, snap.minimap_cy, snap.minimap_ui_scale),
+            source_size=source_size,
+        )
+
     def _observe_compass(self, source: np.ndarray, now: float) -> None:
         # Called once under the frame/profile locks, never by a paint or a poll.
         snap = self._snapshot
+        auto = getattr(self, "camera_auto_diagnostic", None)
+        trace = getattr(self, "camera_scalar_trace", None)
+        auto_context = None
+        if auto is not None and auto.needs_frame:
+            auto_context = (snap.window_hwnd, snap.active_area_id, snap.viewport_screen_rect[2:],
+                            self.db.profile_revision, self.db.compass_revision)
+        tracing = trace is not None and trace.needs_frame
+        if tracing:
+            previous_context = self._compass.context
+            previous_heading = self._compass.heading
         if not self._configure_compass(snap):
+            if tracing:
+                trace.record(now=now, frame=snap.frame_id, mode=snap.mode, confidence=snap.minimap_confidence, accepted_fix=False, actor=snap.player_heading_deg, raw=None, filtered=None, held=None, age=None, visible=False, disk=False,
+                             compass_reset=("disabled" if not (self.db.overlay_enabled and self.db.star_compass_enabled) else
+                                            "scene" if snap.mode != "overworld" else "location"),
+                             stable_reason="unconfigured", gps_mode="original" if self._compass.original_gps is not None else "stable" if self._compass.stable_gps is not None else "raw")
+            if auto_context is not None:
+                auto.consider(context=auto_context, frame_id=snap.frame_id, now=now,
+                              position=None, accepted=False, sector_deg=None)
             if sweep_footprint.active(self.db):
                 self.db.footprint_tracker.observe(snap, self.db.sweep_footprint_radius_m, None, now)
             return
         radar = self.db.special_kibo_radar_enabled
         recent_fix = self._compass.radar.has_recent_fix(snap, now)
-        gps_active = self.gps and self.db.overlay_minimap_gps_enabled and self.gps.get_snapshot().active
+        gps_snap = (self.gps.get_snapshot()
+                    if self.gps is not None and self.db.overlay_minimap_gps_enabled else None)
+        gps_active = bool(gps_snap is not None and gps_snap.active)
+        target = getattr(gps_snap, "target", None) if (gps_snap is not None and not getattr(gps_snap, "paused", False)
+                                                      and not getattr(gps_snap, "at_manual_warp", False)) else None
+        target_key = ((gps_snap.route_id, target.uid, target.area_id, target.native_px,
+                       target.native_py, gps_snap.active_idx) if target is not None else None)
         disk = None
         if recent_fix or gps_active:
             cx, cy, unit = snap.minimap_cx, snap.minimap_cy, snap.minimap_ui_scale
@@ -1092,7 +1158,75 @@ class VisionEngine:
             # A truncated GPU ROI cannot be stretched into a valid circular minimap.
             if r > 0 and 0 <= round(cx-r) < round(cx+r) <= w and 0 <= round(cy-r) < round(cy+r) <= h:
                 disk = self._extract_minimap_full_246(source, mm_geom=(cx, cy, unit))
-        edge = self._compass.observe(snap, disk, now, radar_enabled=radar)
+        if tracing:
+            context_reset = self._compass.heading is not previous_heading
+            before_observe = self._compass.heading
+            previous_stable = self._compass.stable_gps
+            accepted = previous_stable.last_accepted_measurement if previous_stable is not None else None
+            gap = now - self._compass.last_observation > self._compass.radar.config.max_gap_s
+            target_changed = target_key != self._compass.heading_target_key
+        edge = self._compass.observe(snap, disk, now, radar_enabled=radar, target_key=target_key)
+        residual = getattr(self, "camera_residual_trial", None)
+        if residual is not None and self._compass.stable_gps is None and self._compass.original_gps is None:
+            heading=self._compass.heading
+            fixed=(target_key is not None and disk is not None and snap.player_known and snap.mode=="overworld" and self._mm_area_id==snap.active_area_id and self._mm_last_fix_mono==now and self._compass.frame==snap.frame_id and self._compass.radar.has_atlas_fix(snap))
+            def candidate():
+                try:
+                    ref,status=self._camera_reference_for_diagnostic(snap,now,(source.shape[1],source.shape[0]))
+                    return qualified_candidate(disk,ref) if status=="registered" else None
+                except (cv2.error, ValueError, TypeError, ArithmeticError):
+                    return None
+            recovered=residual.observe(context=(id(heading),self._compass.context,target_key),now=now,raw=heading.last_sector_measurement,raw_accepted=heading.sector_visible,fixed=fixed,candidate_factory=candidate)
+            self._compass.experimental_view=residual.result if recovered is not None else None
+        if tracing:
+            heading = self._compass.heading
+            stable = self._compass.stable_gps
+            original = self._compass.original_gps
+            reset_reason = ("initial" if context_reset and previous_context is None else "context" if context_reset
+                            else "gap" if self._compass.heading is not before_observe and gap
+                            else "position_jump" if stable is not previous_stable else
+                            "target" if target_changed else "none")
+            raw = heading.last_sector_measurement if self._compass.frame == snap.frame_id else None
+            if stable is None:
+                stable_reason = "disabled"
+            elif raw is None:
+                stable_reason = "raw_missing" if disk is not None else "no_disk"
+            elif stable.sector_visible:
+                stable_reason = "accepted"
+            elif accepted is None:
+                stable_reason = "reset"
+            else:
+                jump = abs((raw-accepted+180.) % 360.-180.)
+                stable_reason = "mid" if jump < 50. else "large" if jump < 90. else "very_large"
+            trace.record(now=now, frame=snap.frame_id, mode=snap.mode, confidence=snap.minimap_confidence,
+                         accepted_fix=(disk is not None and snap.player_known and snap.mode == "overworld" and self._mm_area_id == snap.active_area_id and self._mm_last_fix_mono == now and self._compass.frame == snap.frame_id and self._compass.radar.has_atlas_fix(snap)),
+                         actor=snap.player_heading_deg, raw=heading.last_sector_measurement if self._compass.frame == snap.frame_id else None, filtered=heading.angle_at(now), held=heading.angle, age=now-heading.last_sector, visible=heading.sector_visible and self._compass.frame == snap.frame_id, disk=disk is not None, experimental=residual.view_at(now) if residual is not None else None,
+                         stable_filtered=self._compass.stable_gps.angle_at(now) if self._compass.stable_gps is not None else None,
+                         stable_held=self._compass.stable_gps.angle if self._compass.stable_gps is not None else None,
+                         stable_accepted=self._compass.stable_gps.sector_visible if self._compass.stable_gps is not None else None,
+                         compass_reset=reset_reason, stable_reason=stable_reason,
+                         candidate_age=now-stable.pending_start if stable is not None and stable.pending_start is not None else None,
+                         gps_mode="original" if original is not None else "stable" if stable is not None else "raw",
+                         original_angle=original.angle if original is not None else None,
+                         original_guard=getattr(original,"guard_reason",None))
+        if auto_context is not None:
+            current_fix = (disk is not None and snap.player_known and snap.mode == "overworld"
+                           and self._mm_area_id == snap.active_area_id and self._mm_last_fix_mono == now
+                           and self._compass.frame == snap.frame_id and self._compass.radar.has_atlas_fix(snap))
+            auto.consider(context=auto_context, frame_id=snap.frame_id, now=now,
+                          position=(self._mm_wx, self._mm_wz) if current_fix else None,
+                          accepted=current_fix, sector_deg=self._compass.heading.last_sector_measurement)
+        if self.camera_diagnostic.armed and self._compass.frame == snap.frame_id:
+            h, w = source.shape[:2]
+            self.camera_diagnostic.observe(
+                disk=disk, frame_id=snap.frame_id, capture_mono=now,
+                actor_deg=snap.player_heading_deg,
+                sector_deg=self._compass.heading.last_sector_measurement,
+                filtered_deg=self._compass.heading.angle_at(now),
+                center=(snap.minimap_cx, snap.minimap_cy), unit=snap.minimap_ui_scale,
+                viewport_size=snap.viewport_screen_rect[2:], source_size=(w, h),
+                confidence=snap.minimap_confidence,
+                reference_factory=lambda: self._camera_reference_for_diagnostic(snap, now, (w, h)))
         if sweep_footprint.active(self.db):
             self.db.footprint_tracker.observe(snap, self.db.sweep_footprint_radius_m,
                                               self._compass.radar if radar else None, now)
@@ -1104,16 +1238,20 @@ class VisionEngine:
         with self._lock:
             self._sync_profile()
             now = time.time()
-            active_toasts = [dict(t) for t in self._toasts if now - t["ts"] <= 4.5]
+            mono_now = time.perf_counter()
+            active_toasts = [dict(t) for t in self._toasts if 0 <= event_age(t,mono_now,now) < TOAST_TTL_S] if display_mode(self.db)!="off" else []
             self._toasts = active_toasts
             snap = self._snapshot
             compass = StarCompassState()
+            nearby_hint = None
             if snap.mode == "overworld":
                 with self.db.profile_access():
+                    camera_heading = None
                     if self._configure_compass(snap):
                         gps_snap = (self.gps.get_snapshot()
                                     if self.gps is not None and self.db.overlay_minimap_gps_enabled else None)
-                        target = gps_snap.target if gps_snap is not None else None
+                        target = gps_snap.target if (gps_snap is not None and getattr(gps_snap, "at_manual_warp", False) is not True
+                                                     and getattr(gps_snap, "paused", False) is not True) else None
                         waypoint_index = (gps_snap.active_idx + 1) if (gps_snap is not None and target is not None) else None
                         # Age the last captured observation even when WGC/DXGI times out.
                         elapsed = time.perf_counter() - self._compass_received_mono
@@ -1121,22 +1259,32 @@ class VisionEngine:
                             snap, target, self.db.areas[snap.active_area_id].projection.scale,
                             now=self._compass.last_observation + elapsed,
                             waypoint_index=waypoint_index,
+                            route_id=gps_snap.route_id if gps_snap is not None and target is not None else None,
                         )
+                        if getattr(self.db, "nearby_hint_enabled", False) and self._compass.heading.sector_visible:
+                            camera_heading = self._compass.heading.angle_at(self._compass.last_observation + elapsed)
+                    if getattr(self.db, "nearby_hint_enabled", False):
+                        nearby_hint = derive_nearby_hint(snap, self.db, camera_heading, time.perf_counter())
             elif self._compass.context is not None:
                 self._compass.reset()
-            return replace(snap, recent_toasts=tuple(active_toasts), star_compass=compass)
+            return replace(snap, recent_toasts=tuple(active_toasts), star_compass=compass, nearby_hint=nearby_hint)
 
-    def push_toast(self, title: str, detail: str, kind: str = "auto_done") -> None:
+    def push_toast(self, title: str, detail: str, kind: str = "auto_done", *, poi_id=None, distance_m=None, record_ts=None, explicit_action=False) -> None:
         with self._lock:
             self._sync_profile()
             now = time.time()
-            self._toasts.append({
-                "id": f"{now:.3f}_{len(self._toasts)}",
-                "ts": now,
-                "title": title,
-                "detail": detail,
-                "kind": kind,
-            })
+            mono_now = time.perf_counter()
+            event = {"id": str(time.perf_counter_ns()), "ts": now, "created_mono": mono_now,
+                     "title": title, "detail": detail, "kind": kind}
+            if kind=="gps_step" and explicit_action is True:
+                event["explicit_action"]=True
+            poi = getattr(self.db,"poi_by_id",{}).get(poi_id) if isinstance(poi_id, str) else None
+            if poi is not None:
+                event.update(poi_id=poi.id, item_name=point_label(poi), category=poi.category,
+                             icon_rel=getattr(poi,"icon_rel",""), distance_m=distance_m, record_ts=record_ts)
+            self._toasts = offer_event(self._toasts,event,display_mode(self.db),mono_now=mono_now,
+                                       wall_now=now,ttl=TOAST_TTL_S,
+                                       hide_discoveries=getattr(self.db,"nearby_hint_enabled",False))
         self._emit_frame_updated()
 
     def _emit_frame_updated(self) -> None:
@@ -1170,6 +1318,7 @@ class VisionEngine:
             self._last_ver_pos = self._last_bigmap_hint = self._cold_candidate = None
             self._mm_last_fix_mono = 0.0
             self._mm_area_id = self._mm_geom_hint = None
+            self._position_gate_cut()
             self._frame_seq += 1
             self._snapshot = VisionSnapshot(frame_id=self._frame_seq, timestamp=time.time())
         self._report_frame(self._snapshot)
@@ -1300,14 +1449,19 @@ class VisionEngine:
         sc_1080 = self._mm_scale if self._mm_scale is not None else (0.58 * area.projection.scale * ratio)
         return round(float(ratio) / max(1e-4, float(sc_1080)), 5)
 
-    def _advance_gps_and_emit_toast(self, aid: int, wx: float, wz: float) -> None:
+    def _advance_gps_and_emit_toast(self, aid: int, wx: float, wz: float, *, capture_mono: float | None = None,
+                                    lane_observation: LaneObservation | None = None) -> None:
         if self.gps is None or not self.db.overlay_enabled or not self.db.overlay_minimap_gps_enabled:
             return
         done_ids = set(self.db.done_map.keys())
-        ev = self.gps.update_player_position(aid, wx, wz, done_poi_ids=done_ids)
+        ev = self.gps.update_player_position(aid, wx, wz, done_poi_ids=done_ids,
+                                             observation_mono=capture_mono,
+                                             **({"lane_observation":lane_observation} if getattr(self.gps,"lane_guard_enabled",False) else {}))
         if ev is None:
             return
-        if ev.get("event") == "route_completed":
+        if ev.get("event") == "route_lap_completed":
+            self.push_toast("반복 안내",f"{ev.get('lap',2)}바퀴째 · 첫 지점 안내",kind="gps_step")
+        elif ev.get("event") == "route_completed":
             log.info("GPS 路线已完成")
             self.push_toast(
                 "GPS 목적지 도착",
@@ -1317,11 +1471,18 @@ class VisionEngine:
         elif ev.get("event") == "waypoint_reached":
             log.info("GPS 已切换至下一航点")
             r_idx = int(ev.get("reached_index", 0)) + 1
-            nxt_lbl = gps_event_label(self.gps.get_snapshot(), ev.get("next_label") or f"경유 지점 #{r_idx + 1}", self.db)
+            gps_snapshot=self.gps.get_snapshot()
+            from .toast_display import next_manual_warp_toast
+            warp_notice=next_manual_warp_toast(ev,gps_snapshot)
+            if warp_notice is not None:
+                title,detail,warp_id=warp_notice
+                self.push_toast(title,detail,kind="gps_warp_next",poi_id=warp_id)
+                return
+            nxt_lbl = gps_event_label(gps_snapshot, ev.get("next_label") or f"경유 지점 #{r_idx + 1}", self.db)
             nxt_dist = ev.get("next_dist_m")
             dist_txt = f" · 다음 지점까지 {nxt_dist:.0f}m" if isinstance(nxt_dist, (int, float)) else ""
             self.push_toast(
-                f"경유 지점 #{r_idx} 도착",
+                f"경유 지점 {r_idx}/{ev['total_waypoints']} 도착" if type(ev.get("total_waypoints")) is int and ev["total_waypoints"]>=r_idx else f"경유 지점 #{r_idx} 도착",
                 f"다음 안내 지점: {nxt_lbl}{dist_txt}",
                 kind="gps_step",
             )
@@ -1339,6 +1500,7 @@ class VisionEngine:
         capture_mono: float | None = None,
         capture_ms: float = 0.0,
         capture_method: str = "dxgi_dupl_gpu",
+        lane_focused: bool = False,
     ) -> VisionSnapshot:
         """Zero-full-readback RTX 3080 GPU fast-path consuming 640x360 HLSL-downsampled gray + tiny minimap ROI."""
         now = time.time()
@@ -1353,22 +1515,29 @@ class VisionEngine:
             self._mm_geom_hint = None
             self._mm_geom_res = full_sz
         mm_arrow = locate_minimap_player_arrow(mm_bgra, full_size=full_sz, hint=self._mm_geom_hint)
+        if mm_arrow is None:
+            self._position_gate_cut(mono_now)
         if mm_arrow is not None:
             heading, mm_cx, mm_cy, mm_u = mm_arrow
             self._mm_geom_hint = (mm_cx, mm_cy, mm_u)
             self._reset_bigmap_state()
             pos_res = self._track_overworld_minimap(
-                mm_bgra, full_size=full_sz, mono_now=mono_now, mm_geom=(mm_cx, mm_cy, mm_u)
+                mm_bgra, full_size=full_sz, mono_now=mono_now, mm_geom=(mm_cx, mm_cy, mm_u),
+                fix_context=(hwnd, screen_rect, capture_method, getattr(self.db, "profile_revision", None)),
             )
             nearby_debug: list[dict[str, Any]] = []
             track_ms = (time.perf_counter() - t_track0) * 1000.0
             fixed_pos: tuple[int, float, float] | None = None
+            lane_observation = None
             with self._lock, self.db.profile_access():
                 prev = self._snapshot
                 self._frame_seq += 1
                 if pos_res is not None:
                     aid, wx, wz, score = pos_res
                     fixed_pos = (aid, wx, wz)
+                    if getattr(self.gps,"lane_guard_enabled",False):
+                        lane_observation = LaneObservation(mono_now,score,self._frame_seq,hwnd,screen_rect,
+                                                           self.db.profile_revision,lane_focused)
                     area = self.db.areas[aid]
                     npx, npy = area.projection.world_to_pixel(wx, wz)
                     z7x = 3072.0 + npx if aid == 200000 else npx
@@ -1388,7 +1557,7 @@ class VisionEngine:
                         window_title=title,
                         window_hwnd=hwnd,
                         viewport_screen_rect=screen_rect,
-                        mode="overworld",
+                        mode="overworld", minimap_weak_present=False,
                         active_area_id=aid,
                         active_area_name=area.name,
                         player_known=True,
@@ -1424,7 +1593,7 @@ class VisionEngine:
                             window_title=title,
                             window_hwnd=hwnd,
                             viewport_screen_rect=screen_rect,
-                            mode="overworld",
+                            mode="overworld", minimap_weak_present=False,
                             active_area_id=c_aid,
                             active_area_name=self.db.areas[c_aid].name,
                             player_known=True,
@@ -1455,7 +1624,7 @@ class VisionEngine:
                             window_title=title,
                             window_hwnd=hwnd,
                             viewport_screen_rect=screen_rect,
-                            mode="overworld",
+                            mode="overworld", minimap_weak_present=False,
                             active_area_id=prev_aid,
                             active_area_name=self.db.areas[prev_aid].name,
                             player_known=False,
@@ -1475,9 +1644,14 @@ class VisionEngine:
                         )
                 self._observe_compass(mm_bgra, mono_now)
             if fixed_pos is not None:
-                self._advance_gps_and_emit_toast(fixed_pos[0], fixed_pos[1], fixed_pos[2])
+                self._advance_gps_and_emit_toast(fixed_pos[0], fixed_pos[1], fixed_pos[2], capture_mono=mono_now,
+                    **({"lane_observation":lane_observation} if lane_observation is not None else {}))
+            elif getattr(self.gps,"lane_guard_enabled",False):
+                self.gps.invalidate_lane_guard()
             return self._report_frame(self.get_snapshot(), sub_gray, mm_bgra)
 
+        if getattr(self.gps,"lane_guard_enabled",False):
+            self.gps.invalidate_lane_guard()
         raw_view = self._track_or_locate_big_map_from_subgray(sub_gray, (4.0, 4.0), vw, vh, mono_now, full_frame_bgr=None)
         if raw_view is not None:
             self._bigmap_lost_since_mono = 0.0
@@ -1504,7 +1678,7 @@ class VisionEngine:
                     window_title=title,
                     window_hwnd=hwnd,
                     viewport_screen_rect=screen_rect,
-                    mode="big_map",
+                    mode="big_map", minimap_weak_present=False,
                     active_area_id=stable_view.area_id,
                     active_area_name=area.name,
                     player_known=prev.player_known and (prev.active_area_id == stable_view.area_id),
@@ -1562,7 +1736,17 @@ class VisionEngine:
                         )
                     return self._report_frame(self.get_snapshot(), sub_gray, mm_bgra)
 
-        # Scene cut / menu / loading -> drop cleanly to idle transparent passthrough
+        # A weaker unique centered game-arrow match can bridge presentation
+        # only when a recent trusted overworld crop exists. Never emit a pose.
+        weak = False
+        prior = self._snapshot
+        if (getattr(self, "_weak_minimap_display", False)
+                and (prior.mode == "overworld" or (prior.mode == "idle" and prior.minimap_weak_present))
+                and prior.window_found and prior.window_hwnd == hwnd and prior.viewport_screen_rect == screen_rect
+                and prior.capture_method == capture_method and self._mm_geom_hint is not None
+                and 0. <= mono_now-self._mm_last_fix_mono <= .8):
+            weak = _probe_minimap_arrow_at(mm_bgra, *self._mm_geom_hint, min_iou=.42) is not None
+        # Scene cut / menu / loading -> idle; weak evidence is display-only.
         self._reset_bigmap_state()
         self._obs_state.clear()
         track_ms = (time.perf_counter() - t_track0) * 1000.0
@@ -1583,6 +1767,7 @@ class VisionEngine:
                 mode="idle",
                 big_map_view=None,
                 big_map_hold_frame=False,
+                minimap_weak_present=weak,
             )
         return self._report_frame(self.get_snapshot(), sub_gray, mm_bgra)
 
@@ -1597,6 +1782,7 @@ class VisionEngine:
         capture_mono: float | None = None,
         capture_ms: float = 0.0,
         capture_method: str = "sim",
+        lane_focused: bool = False,
     ) -> VisionSnapshot:
         """Process a single 16:9 game viewport frame (3-ch BGR or 4-ch zero-copy BGRA) and return VisionSnapshot."""
         now = time.time()
@@ -1609,21 +1795,28 @@ class VisionEngine:
             self._mm_geom_hint = None
             self._mm_geom_res = (vw, vh)
         mm_arrow = locate_minimap_player_arrow(frame_bgr, hint=self._mm_geom_hint)
+        if mm_arrow is None:
+            self._position_gate_cut(mono_now)
 
         if mm_arrow is not None:
             heading, mm_cx, mm_cy, mm_u = mm_arrow
             self._mm_geom_hint = (mm_cx, mm_cy, mm_u)
             # === MODE 1: OVERWORLD MINIMAP TRACKING & TRI-STATE AUTO-VERIFY ===
             self._reset_bigmap_state()
-            pos_res = self._track_overworld_minimap(frame_bgr, mono_now=mono_now, mm_geom=(mm_cx, mm_cy, mm_u))
+            pos_res = self._track_overworld_minimap(frame_bgr, mono_now=mono_now, mm_geom=(mm_cx, mm_cy, mm_u),
+                                                     fix_context=(hwnd, screen_rect, capture_method, getattr(self.db, "profile_revision", None)))
             nearby_debug: list[dict[str, Any]] = []
             fixed_pos_cpu: tuple[int, float, float] | None = None
+            lane_observation = None
             with self._lock, self.db.profile_access():
                 prev = self._snapshot
                 self._frame_seq += 1
                 if pos_res is not None:
                     aid, wx, wz, score = pos_res
                     fixed_pos_cpu = (aid, wx, wz)
+                    if getattr(self.gps,"lane_guard_enabled",False):
+                        lane_observation = LaneObservation(mono_now,score,self._frame_seq,hwnd,screen_rect,
+                                                           self.db.profile_revision,lane_focused)
                     area = self.db.areas[aid]
                     npx, npy = area.projection.world_to_pixel(wx, wz)
                     z7x = 3072.0 + npx if aid == 200000 else npx
@@ -1639,7 +1832,7 @@ class VisionEngine:
                         window_title=title,
                         window_hwnd=hwnd,
                         viewport_screen_rect=screen_rect,
-                        mode="overworld",
+                        mode="overworld", minimap_weak_present=False,
                         active_area_id=aid,
                         active_area_name=area.name,
                         player_known=True,
@@ -1671,7 +1864,7 @@ class VisionEngine:
                             window_title=title,
                             window_hwnd=hwnd,
                             viewport_screen_rect=screen_rect,
-                            mode="overworld",
+                            mode="overworld", minimap_weak_present=False,
                             active_area_id=c_aid,
                             active_area_name=self.db.areas[c_aid].name,
                             player_known=True,
@@ -1698,7 +1891,7 @@ class VisionEngine:
                             window_title=title,
                             window_hwnd=hwnd,
                             viewport_screen_rect=screen_rect,
-                            mode="overworld",
+                            mode="overworld", minimap_weak_present=False,
                             active_area_id=prev_aid,
                             active_area_name=self.db.areas[prev_aid].name,
                             player_known=False,
@@ -1718,10 +1911,15 @@ class VisionEngine:
                         )
                 self._observe_compass(frame_bgr, mono_now)
             if fixed_pos_cpu is not None:
-                self._advance_gps_and_emit_toast(fixed_pos_cpu[0], fixed_pos_cpu[1], fixed_pos_cpu[2])
+                self._advance_gps_and_emit_toast(fixed_pos_cpu[0], fixed_pos_cpu[1], fixed_pos_cpu[2], capture_mono=mono_now,
+                    **({"lane_observation":lane_observation} if lane_observation is not None else {}))
+            elif getattr(self.gps,"lane_guard_enabled",False):
+                self.gps.invalidate_lane_guard()
             return self._report_frame(self.get_snapshot(), frame_bgr, frame_bgr)
 
         # === MODE 2: CHECK / TRACK FULL-SCREEN 'M' BIG MAP ===
+        if getattr(self.gps,"lane_guard_enabled",False):
+            self.gps.invalidate_lane_guard()
         raw_view = self._track_or_locate_big_map(frame_bgr, mono_now)
         if raw_view is not None:
             self._bigmap_lost_since_mono = 0.0
@@ -1781,7 +1979,7 @@ class VisionEngine:
                     window_title=title,
                     window_hwnd=hwnd,
                     viewport_screen_rect=screen_rect,
-                    mode="big_map",
+                    mode="big_map", minimap_weak_present=False,
                     active_area_id=stable_view.area_id,
                     active_area_name=area.name,
                     player_known=p_known,
@@ -1816,7 +2014,15 @@ class VisionEngine:
                     )
                 return self._report_frame(self.get_snapshot(), frame_bgr, frame_bgr)
 
-        # Neither overworld minimap nor big map (menus / dialog / loading / combat cutscene)
+        # Neither overworld minimap nor big map: weak match is display-only.
+        weak = False
+        prior = self._snapshot
+        if (getattr(self, "_weak_minimap_display", False)
+                and (prior.mode == "overworld" or (prior.mode == "idle" and prior.minimap_weak_present))
+                and prior.window_found and prior.window_hwnd == hwnd and prior.viewport_screen_rect == screen_rect
+                and prior.capture_method == capture_method and self._mm_geom_hint is not None
+                and 0. <= mono_now-self._mm_last_fix_mono <= .8):
+            weak = _probe_minimap_arrow_at(frame_bgr, *self._mm_geom_hint, min_iou=.42) is not None
         self._reset_bigmap_state()
         self._obs_state.clear()
         with self._lock:
@@ -1831,6 +2037,8 @@ class VisionEngine:
                 viewport_screen_rect=screen_rect,
                 mode="idle",
                 big_map_view=None,
+                minimap_weak_present=weak,
+                capture_mono=mono_now, capture_method=capture_method,
             )
         return self._report_frame(self.get_snapshot(), frame_bgr, frame_bgr)
 
@@ -2532,13 +2740,16 @@ class VisionEngine:
         if mm_geom is not None:
             cx, cy, u = mm_geom
             half = 68.5 * u
-            y0, y1 = max(0, round(cy - half)), min(frame_bgr.shape[0], round(cy + half))
-            x0, x1 = max(0, round(cx - half)), min(frame_bgr.shape[1], round(cx + half))
+            y0, y1 = round(cy - half), round(cy + half)
+            x0, x1 = round(cx - half), round(cx + half)
         else:
             w, h = full_size if full_size is not None else (frame_bgr.shape[1], frame_bgr.shape[0])
             y0, y1 = round(55 * h / 1080), round(192 * h / 1080)
             x0, x1 = round(77 * w / 1920), round(214 * w / 1920)
-        if y1 > frame_bgr.shape[0] or x1 > frame_bgr.shape[1] or (y1 - y0) < 40 or (x1 - x0) < 40:
+        # Never stretch a truncated minimap into a full-size template.
+        if not (0 <= y0 < y1 <= frame_bgr.shape[0] and 0 <= x0 < x1 <= frame_bgr.shape[1]):
+            return None
+        if (y1 - y0) < 40 or (x1 - x0) < 40:
             return None
         region = frame_bgr[y0:y1, x0:x1, :3]
         if region.size == 0:
@@ -2562,8 +2773,11 @@ class VisionEngine:
             cy = 123.5 * h / 1080.0
             cx = 145.5 * w / 1920.0
             r = 92.0 * h / 1080.0
-        y0, y1 = max(0, round(cy - r)), min(frame_bgr.shape[0], round(cy + r))
-        x0, x1 = max(0, round(cx - r)), min(frame_bgr.shape[1], round(cx + r))
+        y0, y1 = round(cy - r), round(cy + r)
+        x0, x1 = round(cx - r), round(cx + r)
+        # The disk's pixel origin must match the expected full-circle geometry.
+        if not (0 <= y0 < y1 <= frame_bgr.shape[0] and 0 <= x0 < x1 <= frame_bgr.shape[1]):
+            return None
         region = frame_bgr[y0:y1, x0:x1, :3]
         if region.size == 0 or min(region.shape[:2]) < 60:
             return None
@@ -2665,6 +2879,17 @@ class VisionEngine:
             return None
         return query
 
+    def _position_gate_cut(self, stamp=None) -> None:
+        gate = getattr(self, "_position_gate", None)
+        if gate is not None:
+            gate.discontinuity(stamp)
+
+    def _accept_position_fix(self, aid, wx, wz, scale, score, t_mono, *, weak=False, kind="local"):
+        gate = getattr(self, "_position_gate", None)
+        if gate is not None and not gate.accept(aid, wx, wz, weak=weak, kind=kind):
+            return None
+        return self._commit_minimap_fix(aid, wx, wz, scale, score, t_mono)
+
     def _track_overworld_minimap(
         self,
         frame_bgr: np.ndarray,
@@ -2672,13 +2897,21 @@ class VisionEngine:
         *,
         mono_now: float | None = None,
         mm_geom: tuple[float, float, float] | None = None,
+        fix_context=None,
     ) -> tuple[int, float, float, float] | None:
         t_mono = time.perf_counter() if mono_now is None else mono_now
+        gate = getattr(self, "_position_gate", None)
+        if gate is not None and not gate.begin(t_mono, fix_context):
+            return None
         mm_bgr = self._extract_minimap_137(frame_bgr, full_size=full_size, mm_geom=mm_geom)
         if mm_bgr is None:
+            if gate is not None:
+                gate.miss()
             return None
         query = self._prepare_clean_minimap_query(mm_bgr)
         if query is None:
+            if gate is not None:
+                gate.miss()
             return None
 
         if self._mm_area_id is not None and self._mm_area_id in self._atlas_gray:
@@ -2687,22 +2920,24 @@ class VisionEngine:
             res = self._local_minimap_step(aid_cur, query, radius=28)
             if res is not None:
                 score, scale, wx, wz = res
-                return self._commit_minimap_fix(aid_cur, wx, wz, scale, score, t_mono)
+                return self._accept_position_fix(aid_cur, wx, wz, scale, score, t_mono)
 
             # Tier 2: Sprint / symmetric city street grid step (continuity prior relaxes secondary-peak margin near center)
             res_wide = self._local_minimap_step(aid_cur, query, radius=58, near_continuity=True)
             if res_wide is not None:
                 score, scale, wx, wz = res_wide
-                return self._commit_minimap_fix(aid_cur, wx, wz, scale, score, t_mono)
+                return self._accept_position_fix(aid_cur, wx, wz, scale, score, t_mono)
 
             # Tier 3: City zoom-scale change (0.75x..1.26x) & 65m wide local re-acquire (throttled, NEVER wipes _mm_area_id!)
             since_fix = (t_mono - self._mm_last_fix_mono) if self._mm_last_fix_mono > 0.0 else 0.0
+            wide_attempted = False
             if since_fix <= 20.0 and (t_mono - self._last_mm_wide_mono) >= 0.14:
+                wide_attempted = True
                 self._last_mm_wide_mono = t_mono
                 res_multi = self._local_minimap_step(aid_cur, query, radius=76, multi_scale=True)
                 if res_multi is not None:
                     score, scale, wx, wz = res_multi
-                    return self._commit_minimap_fix(aid_cur, wx, wz, scale, score, t_mono)
+                    return self._accept_position_fix(aid_cur, wx, wz, scale, score, t_mono, kind="wide")
 
             # Tier 4: Long-range waypoint teleport (>70m) or cross-map teleport check without prematurely dropping Coast Hold
             if since_fix >= 0.95 and (t_mono - self._last_mm_cold_mono) >= 0.22:
@@ -2715,17 +2950,23 @@ class VisionEngine:
             elif since_fix > 20.0:
                 self._mm_area_id = None
                 self._mm_scale = None
+            if gate is not None and gate.pending_kind != "cold":
+                if gate.pending_kind != "wide" or wide_attempted:
+                    gate.miss()
             return None
 
         # Instant 2ms Big-Map handoff when closing 'M' Big Map directly into Overworld!
         if self._last_bigmap_hint is not None:
             h_aid, h_wx, h_wz, h_mono = self._last_bigmap_hint
             if h_aid in self._atlas_gray and (t_mono - h_mono) <= 25.0:
+                saved_hint_pose = (self._mm_wx, self._mm_wz, self._mm_scale)
                 self._mm_wx, self._mm_wz, self._mm_scale = h_wx, h_wz, None
                 res_hint = self._local_minimap_step(h_aid, query, radius=64, multi_scale=True)
+                if gate is not None:
+                    self._mm_wx, self._mm_wz, self._mm_scale = saved_hint_pose
                 if res_hint is not None and res_hint[0] >= 0.42:
                     score, scale, wx, wz = res_hint
-                    return self._commit_minimap_fix(h_aid, wx, wz, scale, score, t_mono)
+                    return self._accept_position_fix(h_aid, wx, wz, scale, score, t_mono)
 
         return self._cold_start_minimap_search(query, mono_now=t_mono)
 
@@ -2855,20 +3096,28 @@ class VisionEngine:
             self._mm_wx, self._mm_wz, self._mm_scale = saved_wx, saved_wz, saved_sc
 
         if not candidates_ranked:
+            if getattr(self, "_position_gate", None) is not None:
+                self._position_gate.miss()
             return None
         candidates_ranked.sort(key=lambda it: it[0], reverse=True)
         if len(candidates_ranked) >= 2 and (candidates_ranked[0][0] - candidates_ranked[1][0]) < 0.045:
+            if getattr(self, "_position_gate", None) is not None:
+                self._position_gate.miss()
             return None
 
         score, aid, sc, wx, wz = candidates_ranked[0]
+        if getattr(self, "_position_gate", None) is not None:
+            return self._accept_position_fix(aid, wx, wz, sc, score, t_mono,
+                                             weak=score < .54, kind="cold")
         # High-confidence fine-verified match (>= 0.54) locks immediately on frame #1!
         if score >= 0.54:
             return self._commit_minimap_fix(aid, wx, wz, sc, score, t_mono)
 
-        now = time.time()
+        # Use monotonic completion time: wall-clock corrections must not revive or expire a candidate.
+        now = time.perf_counter()
         if self._cold_candidate is not None:
             c_aid, c_wx, c_wz, c_ts = self._cold_candidate
-            if c_aid == aid and (now - c_ts) <= 3.5 and math.hypot(wx - c_wx, wz - c_wz) <= 28.0:
+            if c_aid == aid and 0.0 <= (now - c_ts) <= 3.5 and math.hypot(wx - c_wx, wz - c_wz) <= 28.0:
                 return self._commit_minimap_fix(aid, wx, wz, sc, score, t_mono)
         self._cold_candidate = (aid, wx, wz, now)
         return None
@@ -3051,6 +3300,14 @@ class VisionEngine:
                 if d <= 19.5:
                     pairs.append((d, poi.id, b["idx"]))
         pairs.sort(key=lambda item: item[0])
+        # For the opt-in hint only, reuse the already computed associations.
+        # A direction is not claimed if several plausible matches compete.
+        hint_enabled = getattr(self.db, "nearby_hint_enabled", False)
+        candidate_counts, blob_counts = {}, {}
+        if hint_enabled:
+            for _, pid, b_idx in pairs:
+                candidate_counts[pid] = candidate_counts.get(pid, 0) + 1
+                blob_counts[b_idx] = blob_counts.get(b_idx, 0) + 1
 
         assigned_blob_for_poi: dict[str, dict[str, Any]] = {}
         used_blobs: set[int] = set()
@@ -3096,6 +3353,7 @@ class VisionEngine:
                 st["spot"] = 0
 
             zone_state = "outer_ring"
+            direction_candidate = False
 
             # Branch A: Close-range On-Spot Stand-Still Inspection (dist_m <= 7.5m)
             # Handles Chests & Wumi (which don't emit far minimap icons) AND inner-arrow blindspot (<8.8m) puzzles!
@@ -3110,9 +3368,9 @@ class VisionEngine:
                             if rec is not None:
                                 zone_state = "auto_marked_done_on_spot"
                                 self.push_toast(
-                                    f"자동 완료 체크: {point_label(poi)}",
-                                    f"{dist_m:.1f}m 지점에 멈춰 수집 완료로 판단 (층이 다르면 {self.db.hotkey_undo_mark}로 취소)",
-                                    kind="auto_done",
+                                    f"완료로 추정: {point_label(poi)}",
+                                    f"가까이 멈춘 지점 · 실제 획득 미확인 · {self.db.hotkey_undo_mark}로 취소",
+                                    kind="estimated_done", poi_id=poi.id, distance_m=dist_m, record_ts=rec["ts"],
                                 )
                 else:
                     # Moving fast / in combat / '[F]' prompt active -> reset spot streak so sprinting never false-clears!
@@ -3153,13 +3411,19 @@ class VisionEngine:
                             if rec is not None:
                                 zone_state = "auto_marked_done_checkmark"
                                 self.push_toast(
-                                    f"미니맵 ✓ 완료 확인: {point_category_label(poi)}",
-                                    f"{point_label(poi)} ({dist_m:.0f}m에서 완료 표시 감지 · {self.db.hotkey_undo_mark}로 취소)",
-                                    kind="auto_done",
+                                    f"이미 완료 표시 확인: {point_label(poi)}",
+                                    f"{dist_m:.0f}m에서 미니맵 완료 체크 발견 · 실제 획득 시점 미확인 · {self.db.hotkey_undo_mark}로 취소",
+                                    kind="existing_done", poi_id=poi.id, distance_m=dist_m, record_ts=rec["ts"],
                                 )
                 elif verdict == "active_icon":
                     zone_state = "active_icon_undone"
                     st["alert"] += 1
+                    direction_candidate = bool(
+                        hint_enabled and st["alert"] >= 2 and matched_blob is not None
+                        and poi.id not in self._coincident_poi_ids
+                        and candidate_counts.get(poi.id) == 1
+                        and blob_counts.get(matched_blob["idx"]) == 1
+                    )
                     st["quiet"] = 0
                     st["check"] = 0
                     st["last_ts"] = now
@@ -3168,7 +3432,7 @@ class VisionEngine:
                             self.push_toast(
                                 f"미니맵 미완료 감지: {point_category_label(poi)}",
                                 f"{point_label(poi)} ({dist_m:.0f}m에서 미완료 아이콘 감지 · 큰 지도 강조 표시)",
-                                kind="verified_undone",
+                                kind="verified_undone", poi_id=poi.id, distance_m=dist_m,
                             )
                 elif verdict == "quiet_terrain":
                     # Never far-clear Chest/Wumi or Checkmark-only Challenges on quiet minimap!
@@ -3189,9 +3453,9 @@ class VisionEngine:
                                 if rec is not None:
                                     zone_state = "auto_marked_done_quiet"
                                     self.push_toast(
-                                        f"자동 완료 체크: {point_category_label(poi)}",
-                                        f"{point_label(poi)} ({dist_m:.0f}m 통과 시 미니맵 반응 없음 · {self.db.hotkey_undo_mark}로 취소)",
-                                        kind="auto_done",
+                                        f"완료로 추정: {point_category_label(poi)}",
+                                        f"{point_label(poi)} · 미니맵 반응 없음 · {self.db.hotkey_undo_mark}로 취소",
+                                        kind="estimated_done", poi_id=poi.id, distance_m=dist_m, record_ts=rec["ts"],
                                     )
                     else:
                         zone_state = "on_spot_or_checkmark_waiting"
@@ -3213,6 +3477,7 @@ class VisionEngine:
                 "alert_hits": st["alert"],
                 "check_hits": st["check"],
                 "state": zone_state,
+                **({"direction_candidate": True} if direction_candidate else {}),
             })
 
         nearby_report.sort(key=lambda item: item["dist_m"])

@@ -164,6 +164,27 @@ def displays():
     return result
 
 
+def _reported_build_identity(directory=None):
+    """Report only bounded packaged provenance identity; never claim signature verification."""
+    if directory is None:
+        if not getattr(sys,"frozen",False):return {"build_identity_source":"source_unpinned"}
+        directory=Path(sys.executable).parent
+    path=Path(directory)/"BUILD_PROVENANCE.json"
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size>8*1024*1024:return {"build_identity_source":"missing"}
+        with path.open("rb") as f:raw=f.read(8*1024*1024+1)
+        if len(raw)>8*1024*1024:return {"build_identity_source":"invalid"}
+        record=json.loads(raw)
+        build=record.get("candidate_build_id","");commit=record.get("source_commit","")
+        if (record.get("schema")!="staratlas-release-provenance-v1" or record.get("stage")!="local_package_validated"
+            or record.get("package_validated") is not True or record.get("source_commit_binding_verified") is not True
+            or not isinstance(commit,str) or not re.fullmatch(r"[0-9a-f]{40}",commit)
+            or not isinstance(build,str) or len(build)>128 or not re.fullmatch(r"[0-9A-Za-z.+_-]+",build)
+            or ("-ko.g"+commit[:12]+".") not in build):return {"build_identity_source":"invalid"}
+        return {"build_identity_source":"local_package_manifest","candidate_build_id":build,"source_commit":commit}
+    except (OSError,ValueError,TypeError,AttributeError):return {"build_identity_source":"unavailable"}
+
+
 def _dated_path(directory, stem, suffix):
     basename = stem + datetime.now().strftime("%Y%m%d_%H%M%S")
     path = directory / (basename + suffix)
@@ -489,7 +510,7 @@ class Diagnostics:
         log.critical("未捕获 Python 异常 %s\n%s", path.name, report)
         self.pending.join()
         if self.gui:
-            ctypes.windll.user32.MessageBoxW(None, f"오류가 발생했습니다. logs 폴더의 로그를 {app_meta.QQ_GROUP_DISPLAY}에 보내 주세요.",
+            ctypes.windll.user32.MessageBoxW(None, "오류가 발생했습니다. logs 폴더에 진단 로그를 저장했어요. 필요할 때 직접 공유해 주세요.",
                                             app_meta.APP_DISPLAY_NAME, 0x10)
         return path
 
@@ -539,12 +560,14 @@ class Diagnostics:
             if self.attach_crops and generation == self.generation:
                 self.crops.append((kind, small))
 
-    def export(self):
+    def export(self, *, include_crops=True):
         with self.export_lock:
             with self.state_lock:
                 generation = self.generation
-                samples = tuple(self.crops) if self.attach_crops else None
+                samples = tuple(self.crops) if self.attach_crops and include_crops else None
             summary = self.summary()
+            summary.update(_reported_build_identity())
+            if not include_crops:summary["attach_crops"]=False
             self.pending.join()
             # Snapshot rotated files together. Never hold the writer lock during ZIP compression.
             self.file.acquire()
@@ -671,10 +694,10 @@ def sync_settings(db, *, verbose_changed=False):
         _session.settings(db)
 
 
-def export_diagnostics_zip():
+def export_diagnostics_zip(*, include_crops=True):
     if _session is None:
-        raise RuntimeError("日志服务尚未初始化")
-    return _session.export()
+        raise RuntimeError("진단 로그가 아직 준비되지 않았습니다.")
+    return _session.export(include_crops=include_crops)
 
 
 def open_log_directory():

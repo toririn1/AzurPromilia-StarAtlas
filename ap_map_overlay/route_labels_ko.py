@@ -47,3 +47,12 @@ def snapshot_route_label(snapshot):
 def snapshot_waypoint_label(snapshot, raw_label):
     daily = _daily_area(snapshot.route_id, snapshot.route_name, snapshot.area_id)
     return daily[1] if daily is not None and raw_label == daily[0] else raw_label
+
+def guidance_history_label(name,area_id,idx,count):
+    """Compact actual archive progress; no fabricated date or route identity."""
+    if not count:return "안내할 경로를 선택하세요"
+    name=name.removeprefix("기본 경로 · ")
+    area=_DAILY_AREAS.get(area_id,("", ""))[1]
+    prefix=f"{name} · {area}" if area and area not in name else name
+    detail=f"완료 {count}/{count}" if idx==count else f"진행 {idx}/{count}"
+    return f"{prefix} · {detail}"

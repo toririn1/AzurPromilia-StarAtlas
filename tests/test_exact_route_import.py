@@ -192,5 +192,13 @@ class TestExactImport(unittest.TestCase):
         self.assertEqual(len(list((self.path.parent/"catalog_imports").glob("*.receipt.json"))),0)
         self.assertEqual(len(list((self.path.parent/"catalog_imports").glob("*.before.json"))),1)
 
+    def test_import_labels_follow_known_provenance(self):
+        a=route();a["source"]="local-route-draft";a["provenance"].update(source_kind="local recommendation",url="local://staratlas/easy-route")
+        local,_=self.apply_route(a)
+        self.assertEqual(local.route_name,"내 경로 · same name")
+        public,_=self.apply_route(route())
+        self.assertEqual(public.route_name,"공개 · same name")
+        self.assertEqual(public.saved_routes[-1],local.as_saved())
+
 if __name__=="__main__":
     unittest.main()

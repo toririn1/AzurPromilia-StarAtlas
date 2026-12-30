@@ -28,7 +28,7 @@ class RouteTestCase(unittest.TestCase):
                                   minimap_lane_enabled=True)
         self.gps = GpsNavigator(self.db, self.path)
         self.engine = Mock()
-        self.client = self.enterContext(TestClient(create_web_app(self.db, self.engine, gps=self.gps)))
+        self.client = self.enterContext(TestClient(create_web_app(self.db, self.engine, gps=self.gps), base_url="http://127.0.0.1", headers={"X-StarAtlas-Local": "1"}))
 
     def add(self, x, y=500, **kwargs):
         return self.gps.add_waypoint_native(1, x, y, snap_poi_radius_px=0, **kwargs)

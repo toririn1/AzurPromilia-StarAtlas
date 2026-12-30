@@ -10,8 +10,10 @@ BUILD_TAG = "v1.2.0-pyqt6"
 
 # Author & community metadata
 AUTHOR_NAME = "天之圣杯hikari"
-RELEASE_URL = "https://space.bilibili.com/587247"
-HOMEPAGE_PLACEHOLDER = "https://space.bilibili.com/587247"
+UPSTREAM_AUTHOR_URL = "https://space.bilibili.com/587247"
+# Own fork's verified HTTPS release page: empty until owner establishes it.
+RELEASE_URL = ""
+HOMEPAGE_PLACEHOLDER = UPSTREAM_AUTHOR_URL
 QQ_GROUP_NAME = "星图交流群"
 QQ_GROUP_NUMBER = "535714492"
 QQ_GROUP = f"{QQ_GROUP_NAME}（{QQ_GROUP_NUMBER}）"
@@ -36,7 +38,7 @@ KOREAN_TRANSLATION_CREDIT = "Korean translation by Hatsune Miku"
 OVERLAY_DISPLAY_TITLE = f"{APP_DISPLAY_NAME} v1.2 · 데스크톱 165Hz"
 QQ_GROUP_DISPLAY_NAME = "StarAtlas QQ 커뮤니티"
 QQ_GROUP_DISPLAY = f"{QQ_GROUP_DISPLAY_NAME} ({QQ_GROUP_NUMBER})"
-ANTI_RESALE_NOTICE_KO = "완전 무료 오픈소스 도구입니다. 재판매와 유료 재포장을 엄격히 금지합니다. 돈을 주고 구매했다면 즉시 환불받고 신고하세요!"
+ANTI_RESALE_NOTICE_KO = "소스 코드는 MIT 라이선스입니다. 지도·이미지·제3자 데이터의 권리는 별도 확인이 필요합니다. 공식 배포처 사칭에 주의하세요."
 DATA_SOURCE_SUMMARY_KO = "오픈소스 커뮤니티의 오프라인 지도 데이터 · 순수 로컬 비침습 화면 인식"
 DATA_SOURCE_DETAIL_KO = "내장 지도와 탐색 지점은 오픈소스 커뮤니티의 공유 데이터를 기반으로 합니다. 새싹 골짜기, 플리스 성방, 샤루루 마을의 지점과 보스 이미지, 자주 쓰는 탐색 경로를 포함합니다. 지도·아이콘·탐색 진행 기록은 모두 PC에 저장되며 오프라인으로 사용됩니다."
 CAPTURE_DETAIL_KO = "Windows 11에서는 WGC로 게임 창을 우선 캡처합니다. Windows 10에서는 전경 게임 영역을 DXGI로, 백그라운드 창 화면을 PrintWindow로 캡처합니다. D3D11로 레이어를 렌더링하며 프로세스 주입 및 메모리 읽기·쓰기를 하지 않습니다."
@@ -172,9 +174,41 @@ def resource_root() -> Path:
     return Path(__file__).resolve().parents[1]
 
 
+def _portable_state_dir(executable: Path) -> Path:
+    """Stable data directory for explicitly initialized, versioned portable installs.
+
+    Legacy flat installs retain their existing sibling state. A recognized portable
+    layout fails closed if its shared state is missing; never create fresh progress
+    implicitly when a portable installation is incomplete.
+    """
+    import json
+    base = executable.resolve().parent
+    versions = base.parent
+    root = versions.parent
+    marker = root / ".staratlas-portable.json"
+    if versions.name != "staratlas-versions":
+        return base / "state"
+    try:
+        if marker.is_symlink() or marker.is_junction() or not marker.is_file() or marker.stat().st_size > 4096:
+            raise ValueError("invalid portable marker")
+        with marker.open("rb") as handle:
+            raw = handle.read(4097)
+        if len(raw) > 4096 or json.loads(raw) != {"schema": "staratlas-portable-v1"}:
+            raise ValueError("invalid portable marker")
+        shared = root / "state"
+        if not shared.is_dir() or shared.is_symlink() or shared.is_junction():
+            raise ValueError("shared state unavailable")
+        if (base / "state").exists():
+            raise ValueError("conflicting version-local state")
+        return shared
+    except (OSError, ValueError, TypeError) as error:
+        raise RuntimeError("StarAtlas 진행 기록 폴더를 확인할 수 없습니다. 기존 기록을 보호하기 위해 시작을 중단합니다.") from error
+
+
 def state_dir() -> Path:
-    base = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else resource_root()
-    return base / "state"
+    if getattr(sys, "frozen", False):
+        return _portable_state_dir(Path(sys.executable))
+    return resource_root() / "state"
 
 
 def metadata() -> dict[str, str]:
@@ -185,6 +219,7 @@ def metadata() -> dict[str, str]:
         engine_version=ENGINE_VERSION,
         author_name=AUTHOR_NAME,
         release_url=RELEASE_URL,
+        upstream_author_url=UPSTREAM_AUTHOR_URL,
         qq_group=QQ_GROUP,
         anti_resale_notice=ANTI_RESALE_NOTICE,
         data_source_summary=DATA_SOURCE_SUMMARY,

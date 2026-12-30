@@ -25,14 +25,22 @@ def _parse_constant(value):
     raise ValueError("nonfinite JSON")
 
 def _encode(obj):
-    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    try:
+        return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    except RecursionError as err:
+        raise ValueError("JSON nesting too deep") from err
 
-def _read(path):
+def _read(path, *, max_bytes=MAX_BYTES):
+    if type(max_bytes) is not int or not 0 < max_bytes <= MAX_BYTES:
+        raise ValueError("invalid byte limit")
     with path.open("rb") as f:
-        raw = f.read(MAX_BYTES + 1)
-    if len(raw) > MAX_BYTES:
+        raw = f.read(max_bytes + 1)
+    if len(raw) > max_bytes:
         raise ValueError("payload too large")
-    return json.loads(raw, object_pairs_hook=_unique, parse_constant=_parse_constant)
+    try:
+        return json.loads(raw, object_pairs_hook=_unique, parse_constant=_parse_constant)
+    except RecursionError as err:
+        raise ValueError("JSON nesting too deep") from err
 
 def _str(obj, key, required=True, maximum=2048):
     v = obj.get(key, "")
@@ -83,7 +91,13 @@ def validate(route):
     for key in ("url", "revision", "retrieved_at", "author", "rights"):
         _str(prov, key, required=key in {"url", "revision", "retrieved_at"})
     # Private local storage does not assert redistribution permission.
-    if not prov["url"].startswith(("https://", "http://")):
+    if source == "ai-user-draft":
+        if prov["url"] != "local://staratlas/ai-route":
+            raise ValueError("AI route must use local provenance")
+    elif source == "local-route-draft":
+        if prov["url"] != "local://staratlas/easy-route":
+            raise ValueError("Local route must use local provenance")
+    elif not prov["url"].startswith(("https://", "http://")):
         raise ValueError("provenance URL")
     if route.get("strokes") is None or not isinstance(route["strokes"], list) or not 1 <= len(route["strokes"]) <= 10000:
         raise ValueError("invalid stroke list")
@@ -154,7 +168,7 @@ def read_index(root):
         raise ValueError("index schema")
     return idx
 
-def load_selected(root, index, key):
+def load_selected(root, index, key, *, max_bytes=MAX_BYTES):
     """Open exactly one bounded payload; reject path traversal, mismatch, tampering."""
     if not isinstance(key,str) or HEX.fullmatch(key) is None:
         raise ValueError("invalid index key")
@@ -162,7 +176,7 @@ def load_selected(root, index, key):
     path = Path(root) / "routes" / (key+".json")
     if path.resolve().parent != (Path(root)/"routes").resolve():
         raise ValueError("payload path escapes catalog")
-    route = _read(path)
+    route = _read(path,max_bytes=max_bytes)
     actual = validate(route)
     if actual != expected or actual["key"] != key:
         raise ValueError("index/payload mismatch")

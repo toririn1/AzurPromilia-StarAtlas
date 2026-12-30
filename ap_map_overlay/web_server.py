@@ -12,6 +12,7 @@ from pydantic import AliasChoices, BaseModel, Field, StrictBool, StrictFloat, St
 
 from . import feature_modules as modules
 from . import update_checker
+from .web_security import rejection as reject_local_request
 from . import workshop_client as workshop
 from .modules import detect_radius as detect_radius_mod
 from .modules import workshop_author as workshop_author_mod
@@ -150,15 +151,16 @@ def create_web_app(
 
     @app.middleware("http")
     async def no_cache_headers(request: Request, call_next: Any) -> Response:
-        origin = request.headers.get("origin")
-        if request.url.path.startswith(("/api/workshop/", "/api/footprint")) and (
-            request.headers.get("sec-fetch-site") == "cross-site"
-            or (origin and origin != str(request.base_url).rstrip("/"))
-        ):
-            message = "请从本地星图打开工坊" if request.url.path.startswith("/api/workshop/") else "请从本地星图操作"
-            resp = JSONResponse({"ok": False, "error": message}, status_code=403)
+        denied = reject_local_request(request.scope)
+        if denied is not None:
+            status, reason = denied
+            resp = JSONResponse({"ok": False, "error": reason}, status_code=status)
         else:
             resp = await call_next(request)
+        resp.headers["X-Frame-Options"] = "SAMEORIGIN"
+        resp.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
+        resp.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        resp.headers["Referrer-Policy"] = "no-referrer"
         if request.url.path == "/" or request.url.path.startswith(("/static", "/api")):
             resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
             resp.headers["Pragma"] = "no-cache"
@@ -194,6 +196,14 @@ def create_web_app(
         if not target.is_relative_to(ICONS_DIR.resolve()) or not target.is_file():
             raise HTTPException(status_code=404)
         return FileResponse(target, headers={"Cache-Control": "public, max-age=86400"})
+
+    @app.get("/assets/local-kibo/{filename}")
+    async def serve_local_kibo(filename: str) -> FileResponse:
+        from .local_kibo_icons import PREFIX,resolve_url
+        target=resolve_url(PREFIX+filename)
+        if target is None or not target.is_file():
+            raise HTTPException(status_code=404)
+        return FileResponse(target,headers={"Cache-Control":"no-store"})
 
     @app.get("/assets/map/{area_id}/{kind}")
     async def serve_map_image(area_id: int, kind: str) -> FileResponse:
@@ -468,7 +478,7 @@ def create_web_app(
             rec = db.undo_last_auto()
         if rec:
             engine.notify_undo(str(rec.get("poi_id", "")))
-            engine.push_toast("최근 완료 체크 취소", f"{record_label(db, rec)} · 미완료로 복원", kind="undo")
+            engine.push_toast("최근 완료 체크 취소", f"{record_label(db, rec)} · 미완료로 복원", kind="undo", poi_id=rec["poi_id"])
         return JSONResponse({"ok": rec is not None, "restored": rec, "state_version": db.state_version})
 
     @app.post("/api/overlay/toggle_interactive")
@@ -563,7 +573,7 @@ def create_web_app(
             )
         if previous.completed and req.fork_if_completed and gps_nav.get_snapshot().route_id != previous.route_id:
             cur_s = gps_nav.get_snapshot()
-            engine.push_toast(f"새 경로 시작 · {snapshot_route_label(cur_s)}", "완료한 이전 경로는 자동 저장되었습니다. 언제든 돌아가 다시 시작할 수 있습니다.", kind="gps_step")
+            engine.push_toast(f"새 경로 시작 · {snapshot_route_label(cur_s)}", "완료한 이전 경로는 자동 저장되었습니다. 언제든 돌아가 다시 시작할 수 있습니다.", kind="gps_step", explicit_action=True)
         return JSONResponse({"ok": wp is not None, "gps": gps_nav.to_api_dict()})
 
     @app.post("/api/gps/skip")
@@ -573,17 +583,17 @@ def create_web_app(
 
     @app.post("/api/gps/restart")
     async def api_gps_restart() -> JSONResponse:
-        ok = gps_nav.restart_route()
+        ok = gps_nav.restart_route(resume=True)
         if ok:
             cur_s = gps_nav.get_snapshot()
-            engine.push_toast(f"#1 시작 지점부터 다시 안내 · {snapshot_route_label(cur_s)}", f"총 {len(cur_s.waypoints)}개 지점 안내 재개", kind="gps_step")
+            engine.push_toast(f"#1 시작 지점부터 다시 안내 · {snapshot_route_label(cur_s)}", f"총 {len(cur_s.waypoints)}개 지점 안내 재개", kind="gps_step", explicit_action=True)
         return JSONResponse({"ok": ok, "gps": gps_nav.to_api_dict()})
 
     @app.post("/api/gps/new")
     async def api_gps_new(req: GpsNewRouteReq | None = None) -> JSONResponse:
         rname = req.name if req is not None else ""
         gs = gps_nav.start_new_route(rname)
-        engine.push_toast(f"새 경로 생성 · {snapshot_route_label(gs)}", "이전 경로는 별도로 보관됩니다. 지도를 클릭해 #1 시작 지점을 추가하세요.", kind="gps_step")
+        engine.push_toast(f"새 경로 생성 · {snapshot_route_label(gs)}", "이전 경로는 별도로 보관됩니다. 지도를 클릭해 #1 시작 지점을 추가하세요.", kind="gps_step", explicit_action=True)
         return JSONResponse({"ok": True, "gps": gps_nav.to_api_dict()})
 
     @app.post("/api/gps/switch")

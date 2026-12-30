@@ -214,17 +214,125 @@ class HeadingAndRadarTests(unittest.TestCase):
         self.assertIsNone(sector_heading(terrain()))
         self.assertIsNone(sector_heading(np.full((246, 246, 3), 220, np.uint8)))
 
-    def test_heading_crosses_north_and_holds_then_uses_validated_arrow(self):
+    def test_heading_crosses_north_holds_then_expires_without_character_fallback(self):
         view = ViewHeading()
-        self.assertIsNone(view.update(None, None, 0))
+        self.assertIsNone(view.update(None, 180, 0))
         self.assertAlmostEqual(view.update(terrain(354), 170, 1), 354, delta=2)
         angle = view.update(terrain(6), 170, 1.06)
         self.assertLess(abs(relative_bearing(angle, 0)), 6)
         self.assertEqual(view.update(None, 85, 1.16), angle)
-        turning = view.update(None, 85, 1.19)
-        self.assertTrue(0 < relative_bearing(turning, angle) < 40)
-        self.assertEqual(view.update(None, None, 1.21), turning)
-        self.assertLess(abs(relative_bearing(view.update(None, 85, 2), 85)), 1)
+        self.assertEqual(view.update(None, 180, 1.29), angle)
+        self.assertIsNone(view.update(None, 180, 1.32))
+        self.assertIsNone(view.update(None, 85, 2))
+        self.assertIsNone(view.update(terrain(90), 180, 2.1))
+        self.assertFalse(view.sector_visible)
+        self.assertAlmostEqual(view.update(terrain(90), 180, 2.2), 90, delta=2)
+
+    def test_stationary_camera_character_reversal_snapshot_expiry_recovery(self):
+        tracker = StarCompass()
+        snap = replace(LOCK, frame_id=1)
+        wp = GpsWaypoint("n", snap.active_area_id, 0, 84, 0, -84, "test")
+        tracker.configure(snap, True, False, 0, 0)
+        tracker.observe(snap, None, 1., radar_enabled=False)
+        self.assertTrue(tracker.snapshot(snap, wp, 1.).is_empty)
+        snap = replace(snap, frame_id=2)
+        with patch("ap_map_overlay.star_compass.sector_heading", return_value=0.):
+            tracker.observe(snap, object(), 1.1, radar_enabled=False)
+        self.assertEqual(tracker.snapshot(snap, wp, 1.).gps.angle_deg, 0.)
+        snap = replace(snap, frame_id=3, player_heading_deg=180)
+        tracker.observe(snap, None, 1.3, radar_enabled=False)
+        self.assertEqual(tracker.snapshot(snap, wp, 1., now=1.34).gps.angle_deg, 0.)
+        # Even if capture stops, polling/rendering can't keep a stale direction alive.
+        self.assertTrue(tracker.snapshot(snap, wp, 1., now=1.36).is_empty)
+        self.assertTrue(tracker.snapshot(snap, wp, 1., now=1.36).camera_heading_pending)
+        self.assertFalse(tracker.snapshot(snap, None, 1., now=1.36).camera_heading_pending)
+        snap = replace(snap, frame_id=4)
+        with patch("ap_map_overlay.star_compass.sector_heading", return_value=90.):
+            tracker.observe(snap, object(), 1.4, radar_enabled=False)
+        self.assertTrue(tracker.snapshot(snap, wp, 1.).camera_heading_pending)
+        self.assertTrue(tracker.snapshot(snap, wp, 1.).is_empty)
+        # Second coherent fresh sector confirms a large turn; normal rotation stays smooth.
+        snap = replace(snap, frame_id=5)
+        with patch("ap_map_overlay.star_compass.sector_heading", return_value=120.):
+            tracker.observe(snap, object(), 1.45, radar_enabled=False)
+        self.assertEqual(tracker.snapshot(snap, wp, 1.).gps.angle_deg, -120.)
+        snap = replace(snap, frame_id=6)
+        with patch("ap_map_overlay.star_compass.sector_heading", return_value=135.):
+            tracker.observe(snap, object(), 1.47, radar_enabled=False)
+        angle = tracker.snapshot(snap, wp, 1.).gps.angle_deg
+        self.assertTrue(-135 < angle < -120)
+        for changed in (replace(snap, active_area_id=200000), replace(snap, window_hwnd=999)):
+            tracker.configure(changed, True, False, 0, 0)
+            tracker.observe(changed, None, 1.5, radar_enabled=False)
+            self.assertTrue(tracker.snapshot(changed, wp, 1.).is_empty)
+
+    def test_temporal_large_jump_single_false_and_sustained_at_slow_cadence(self):
+        for gap in (.06,.15,.25,.35):
+            with self.subTest(gap=gap):
+                v=ViewHeading()
+                def update(raw,t):
+                    with patch("ap_map_overlay.star_compass.sector_heading",return_value=raw):
+                        return v.update(object(),180,t)
+                self.assertEqual(update(0,1.),0.)
+                self.assertEqual(update(120,1.06),0.)
+                self.assertFalse(v.sector_visible)
+                self.assertEqual(v.last_sector_measurement,120)
+                self.assertEqual(v.last_sector,1.)
+                self.assertEqual(update(0,1.06+gap),0.)
+                self.assertTrue(v.sector_visible)
+                start=1.06+gap+.06
+                update(120,start)
+                self.assertFalse(v.sector_visible)
+                angle=update(125,start+gap)
+                self.assertTrue(v.sector_visible)
+                self.assertLess(abs(relative_bearing(angle,125)),40)
+
+    def test_temporal_gap_miss_duplicate_and_normal_wrap_sweep(self):
+        v=ViewHeading()
+        def update(raw,t):
+            with patch("ap_map_overlay.star_compass.sector_heading",return_value=raw):
+                return v.update(object(),180,t)
+        update(350,1.)
+        update(5,1.06)
+        self.assertTrue(v.sector_visible)
+        update(30,1.12)
+        self.assertTrue(v.sector_visible)
+        update(150,1.18)
+        self.assertFalse(v.sector_visible)
+        update(152,1.18)
+        self.assertFalse(v.sector_visible)  # same timestamp is not independent
+        update(None,1.19)
+        self.assertIsNone(v.pending_measurement)
+        update(150,1.25)
+        self.assertFalse(v.sector_visible)
+        update(152,1.8)
+        self.assertFalse(v.sector_visible)  # too old to confirm
+        update(155,1.86)
+        self.assertTrue(v.sector_visible)
+
+    def test_temporal_pending_clears_target_teleport_and_context(self):
+        tracker=StarCompass()
+        snap=replace(LOCK,frame_id=1)
+        tracker.configure(snap,True,False,0,0)
+        def observe(raw,i,t,key,**kw):
+            f=replace(snap,frame_id=i,**kw)
+            tracker.configure(f,True,False,0,0)
+            with patch("ap_map_overlay.star_compass.sector_heading",return_value=raw):
+                tracker.observe(f,object(),t,radar_enabled=False,target_key=key)
+        observe(0,1,1.,"a")
+        observe(120,2,1.06,"a")
+        self.assertFalse(tracker.heading.sector_visible)
+        observe(125,3,1.12,"b")
+        self.assertFalse(tracker.heading.sector_visible)
+        observe(127,4,1.18,"b",player_wx=100)
+        self.assertFalse(tracker.heading.sector_visible)
+        observe(130,5,1.24,"b",player_wx=100)
+        self.assertTrue(tracker.heading.sector_visible)
+        observe(0,6,1.30,"b",player_wx=100)
+        self.assertFalse(tracker.heading.sector_visible)
+        observe(5,7,1.36,"b",active_area_id=200000)
+        self.assertTrue(tracker.heading.sector_visible)  # fresh new context
+        self.assertIsNone(tracker.heading.pending_measurement)
 
     def test_subdegree_sector_centers_and_fine_motion(self):
         y, x = np.mgrid[:246, :246] - CENTER
@@ -259,9 +367,9 @@ class HeadingAndRadarTests(unittest.TestCase):
         target = GpsWaypoint("n", snap.active_area_id, 30, 124, tx, ty, "北")
         tracker = StarCompass()
         tracker.configure(snap, True, True, 3, 0)
-        tracker.observe(snap, None, 1, radar_enabled=True)
+        tracker.observe(snap, terrain(35), 1, radar_enabled=True)
         result = tracker.snapshot(snap, target, projection.scale)
-        self.assertAlmostEqual(result.gps.angle_deg, 0)
+        self.assertAlmostEqual(result.gps.angle_deg, 0, delta=2)
         self.assertEqual(result.gps.distance_m, 84)
         self.assertIsNone(result.kibo)
         self.assertTrue(tracker.snapshot(snap, replace(target, area_id=200000), 2).is_empty)
@@ -489,6 +597,111 @@ class HeadingAndRadarTests(unittest.TestCase):
         self.assertIsNone(observe(14, positive, 4.1).kibo)
         self.assertTrue(observe(15, positive, 4.2).sound_edge)
 
+    def test_renderer_freezes_actual_display_angle_until_same_target_camera_recovers(self):
+        tracker = StarCompass()
+        smoother = _StarCompassSmoother()
+        db = Mock(profile_revision=0, compass_revision=0)
+        snap = replace(LOCK, frame_id=1)
+        wp = GpsWaypoint("n", snap.active_area_id, 0, 84, 0, -84, "test")
+        def sample(frame, target, t, route="route_1"):
+            tracker.configure(frame, True, False, 0, 0)
+            state = tracker.snapshot(frame, target, 1., now=t, waypoint_index=1, route_id=route)
+            return smoother.sample(replace(frame, star_compass=state), db, t)
+        tracker.configure(snap, True, False, 0, 0)
+        tracker.observe(snap, None, 1., radar_enabled=False)
+        self.assertIsNone(sample(snap, wp, 1.).gps)
+        snap = replace(snap, frame_id=2)
+        with patch("ap_map_overlay.star_compass.sector_heading", return_value=0):
+            tracker.observe(snap, object(), 1.1, radar_enabled=False)
+        self.assertEqual(sample(snap, wp, 1.1).gps.angle_deg, 0.)
+        snap = replace(snap, frame_id=3)
+        with patch("ap_map_overlay.star_compass.sector_heading", return_value=90):
+            tracker.observe(snap, object(), 1.2, radar_enabled=False)
+        self.assertEqual(sample(snap, wp, 1.2).gps.angle_deg, 0.)
+        snap = replace(snap, frame_id=4)
+        with patch("ap_map_overlay.star_compass.sector_heading", return_value=90):
+            tracker.observe(snap, object(), 1.21, radar_enabled=False)
+        sample(snap, wp, 1.21)
+        displayed = sample(snap, wp, 1.23).gps
+        self.assertTrue(-90 < displayed.angle_deg < 0)
+        snap = replace(snap, frame_id=5, player_heading_deg=180, player_npx=40, player_wx=40)
+        tracker.observe(snap, None, 1.24, radar_enabled=False)
+        for t in (1.24, 1.5, 5., 20.):
+            frozen = sample(snap, wp, t)
+            self.assertEqual(frozen.gps.angle_deg, displayed.angle_deg)
+            self.assertEqual(frozen.gps.distance_m, displayed.distance_m)
+            self.assertEqual(frozen.gps.opacity, displayed.opacity)
+            self.assertFalse(smoother.moving)
+        snap = replace(snap, frame_id=6)
+        with patch("ap_map_overlay.star_compass.sector_heading", return_value=90):
+            tracker.observe(snap, object(), 20.1, radar_enabled=False)
+        recovered = sample(snap, wp, 20.1).gps
+        self.assertEqual(recovered.angle_deg, displayed.angle_deg)
+        self.assertEqual(recovered.opacity, displayed.opacity)
+        recovered_next = sample(snap, wp, 20.12).gps
+        self.assertLess(recovered_next.angle_deg, recovered.angle_deg)
+        self.assertEqual(recovered_next.opacity, 1.)
+        snap = replace(snap, frame_id=7)
+        tracker.observe(snap, None, 20.2, radar_enabled=False)
+        self.assertIsNotNone(sample(snap, wp, 20.2).gps)
+        self.assertIsNone(sample(snap, wp, 20.21, "another_route").gps)
+        self.assertIsNone(sample(snap, wp, 20.22).gps)
+        self.assertIsNone(sample(snap, None, 20.23).gps)
+
+    def test_renderer_clears_frozen_angle_on_target_or_location_context_change(self):
+        db = Mock(profile_revision=0, compass_revision=0)
+        for change in ("target", "teleport", "area", "window", "pause", "idle"):
+            smoother = _StarCompassSmoother()
+            base = StarCompassState(True, CompassTarget(35, 80), gps_target_key=("r","w"))
+            snap = replace(LOCK, star_compass=base)
+            self.assertIsNotNone(smoother.sample(snap, db, 1.).gps)
+            pending = StarCompassState(camera_heading_pending=True, gps_target_key=("r","w"))
+            waiting = replace(snap, star_compass=pending)
+            self.assertIsNotNone(smoother.sample(waiting, db, 2.).gps)
+            changes = {
+                "target": {"star_compass": replace(pending, gps_target_key=("r","x"))},
+                "teleport": {"player_wx": 100},
+                "area": {"active_area_id": 999},
+                "window": {"window_hwnd": 999},
+                "pause": {"star_compass": StarCompassState()},
+                "idle": {"mode": "idle"},
+            }[change]
+            self.assertIsNone(smoother.sample(replace(waiting, **changes), db, 3.).gps, change)
+
+    def test_pending_compass_marks_previous_direction_without_stale_distance(self):
+        app=QApplication.instance() or QApplication([])
+        from ap_map_overlay.font_ko import install_application_font
+        install_application_font(app)
+        from ap_map_overlay.star_compass_render import _pending_label, CAMERA_PENDING_TEXT
+        self.assertIn("이전 방향",CAMERA_PENDING_TEXT)
+        self.assertIn("미니맵 확인",CAMERA_PENDING_TEXT)
+        live=StarCompassState(True,CompassTarget(-45,1001,waypoint_index=1))
+        pending=replace(live,camera_heading_pending=True)
+        for w,h in ((960,540),(1280,720),(2560,1440)):
+            a=list(compass_sprites(live,w,h));b=list(compass_sprites(pending,w,h))
+            self.assertEqual(len(b),2)  # unchanged arc + one fixed label
+            self.assertEqual((a[0].cx,a[0].cy,a[0].rotation,a[0].opacity,a[0].image.cacheKey()),
+                             (b[0].cx,b[0].cy,b[0].rotation,b[0].opacity,b[0].image.cacheKey()))
+            font_px=max(13,min(30,round(min(w,h)*18/1080)))
+            self.assertEqual(b[1].image.cacheKey(),_pending_label(font_px).cacheKey())
+            self.assertEqual(b[1].opacity,a[0].opacity)
+            self.assertGreater(b[1].cx-b[1].image.width()/2,0)
+            self.assertLess(b[1].cx+b[1].image.width()/2,w)
+            self.assertEqual(b,list(compass_sprites(replace(pending,gps=replace(pending.gps,distance_m=997)),w,h)))
+            self.assertEqual(list(compass_sprites(replace(pending,gps=None),w,h)),[])
+            self.assertGreater(len(list(compass_sprites(replace(pending,camera_heading_pending=False),w,h))),2)
+            for angle in range(-180,180,15):
+                arc,label=list(compass_sprites(replace(pending,gps=replace(pending.gps,angle_deg=angle)),w,h))
+                ux,uy=math.sin(math.radians(angle)),-math.cos(math.radians(angle))
+                separation=(label.cx-arc.cx)*ux+(label.cy-arc.cy)*uy
+                extent=(abs(ux)*label.image.width()+abs(uy)*label.image.height())/2
+                self.assertGreater(separation-extent,arc.image.height()/2)
+                self.assertGreaterEqual(label.cx-label.image.width()/2,0)
+                self.assertLessEqual(label.cx+label.image.width()/2,w)
+                self.assertGreaterEqual(label.cy-label.image.height()/2,0)
+                self.assertLessEqual(label.cy+label.image.height()/2,h)
+
+
     def test_render_clock_at_165hz_crosses_north_fades_and_settles(self):
         smoother = _StarCompassSmoother()
         target = CompassTarget(358, 20)
@@ -661,7 +874,8 @@ class CompassIntegrationTests(unittest.TestCase):
         geometry = (snap.minimap_cx, snap.minimap_cy, snap.minimap_ui_scale)
         disk = self.engine._extract_minimap_full_246(frame, mm_geom=geometry)
         self.assertIsNone(sector_heading(disk))
-        self.assertAlmostEqual(ViewHeading().update(disk, snap.player_heading_deg, 1), 210, delta=3)
+        self.assertAlmostEqual(snap.player_heading_deg, 210, delta=3)
+        self.assertIsNone(ViewHeading().update(disk, snap.player_heading_deg, 1))
 
     def test_atlas_localization_to_radar_without_mocked_fix(self):
         if __package__:
@@ -684,7 +898,12 @@ class CompassIntegrationTests(unittest.TestCase):
                 good += 1
             else:
                 good = 0
-            self.assertEqual(snap.star_compass.kibo is not None, good >= 3)
+            # The synthesized frame has no camera sector. Detection/audio
+            # remain valid even though the directional pointer is suppressed.
+            self.assertIsNone(self.engine._compass.heading.last_sector_measurement)
+            self.assertEqual(self.engine._compass.radar.position is not None, good >= 3)
+            self.assertIsNone(snap.star_compass.kibo)
+            self.assertEqual(snap.star_compass.rare_heading_pending, good >= 3)
         self.assertGreaterEqual(good, 3)
         self.assertIsNone(snap.star_compass.gps)
         self.chime.assert_called_once_with()

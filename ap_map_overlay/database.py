@@ -293,6 +293,8 @@ def _kibo_species_info(name: str, record: dict) -> dict:
     filename = record.get("file", "")
     pixel = (filename if isinstance(filename, str) and re.fullmatch(r"[0-9]+\.png", filename)
              and (KIBO_PIXEL_DIR / filename).is_file() else None)
+    from .local_kibo_icons import local_icon_url
+    local_url=local_icon_url(name) if pixel is None else None
     fallback = "game/mapnode_500933.png" if name == "黄羽阿尔比" else "kibo.png"
     if name == "黄羽阿尔比" and not (RAW_APBM_DIR / "maps/poi/icons" / fallback).is_file():
         fallback = "kibo.png"
@@ -300,8 +302,8 @@ def _kibo_species_info(name: str, record: dict) -> dict:
     display_name = kibo_label(pet_id, name)
     if display_name == name:
         display_name = kibo_source_label(name)
-    return dict(name=name, pet_id=pet_id, name_ko=display_name, pixel_file=pixel,
-                icon_url=f"/static/assets/kibo_pixels/{pixel}" if pixel else f"/assets/icon/{fallback}",
+    return dict(name=name, pet_id=pet_id, name_ko=display_name, pixel_file=pixel or (local_url.rsplit("/",1)[-1] if local_url else None),
+                icon_url=f"/static/assets/kibo_pixels/{pixel}" if pixel else local_url or f"/assets/icon/{fallback}",
                 e1=record.get("e1", ""), e2=record.get("e2", ""),
                 e1_ko=category_label(record.get("e1", "")),
                 e2_ko=category_label(record.get("e2", "")), no=record.get("no", ""))
@@ -456,8 +458,14 @@ class MapDatabase:
             current, old = STATE_DIR / "user_progress.json", STATE_DIR / "progress.json"
             self.state_file = current if current.exists() or not old.exists() else old
 
+        from .toast_display import load_mode
+        self.toast_display_mode = load_mode(self.state_file.with_name("toast_display_mode.txt"))
+        from .alert_layout import load_layout
+        self.toast_layout = load_layout(self.state_file.with_name("toast_layout.json"))
         self.done_map: dict[str, dict[str, Any]] = {}
         self.verified_undone: dict[str, float] = {}
+        # Session-only optional display; not part of portable profile or game state.
+        self.nearby_hint_enabled = False
         self.auto_history: list[dict[str, Any]] = []
         self.active_groups: set[str] = {g["id"] for g in FILTER_GROUPS if g["default_on"]}
         self.selected_kibo_species: list[str] = []
@@ -480,7 +488,7 @@ class MapDatabase:
         self.auto_verify_astraxiom: bool = False
         self.debug_verbose_log = False
         self.debug_attach_crops = False
-        self.auto_check_update = True
+        self.auto_check_update = False
         self.install_id = ""
         self.last_seen_version = ""
         self.search_query: str = ""
@@ -506,6 +514,10 @@ class MapDatabase:
         self._daily_ids = {p.id for p in self.poi_by_id.values() if p.category == "daily_chest"}
         self._load_routes()
         self._load_or_init_progress()
+        # Default presentation only when an existing verifier is already enabled.
+        # This is session state, not a new capture/detector or persisted profile value.
+        self.nearby_hint_enabled = bool(self.auto_verify_kibo_puzzle or
+                                        self.auto_verify_chest_wumi or self.auto_verify_astraxiom)
         self.footprint_tracker = SweepFootprintTracker(self.areas)
         self._trips = {self.active_profile_id: self.footprint_tracker}
         diagnostics.sync_settings(self)
@@ -1263,6 +1275,18 @@ class MapDatabase:
         ):
             raise ValueError("采集物筛选包含未知名称")
         return sorted(set(names))
+
+    def set_toast_display_mode(self, mode: str) -> None:
+        from .toast_display import save_mode
+        with self._lock:
+            save_mode(self.state_file.with_name("toast_display_mode.txt"), mode)
+            self.toast_display_mode = mode
+
+    def set_toast_layout(self, layout) -> None:
+        from .alert_layout import save_layout
+        with self._lock:
+            save_layout(self.state_file.with_name("toast_layout.json"), layout)
+            self.toast_layout = layout
 
     def update_filters(
         self,

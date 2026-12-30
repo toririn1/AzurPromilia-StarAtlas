@@ -20,6 +20,8 @@ def free_checkpoint(state, wx, wz, radius):
     """Prefer the first remaining station within reach, without requiring a missed one."""
     for idx in range(state.active_idx, len(state.waypoints)):
         wp = state.waypoints[idx]
+        if getattr(wp, "warp_anchor_id", None) is not None:
+            break  # Arrival barrier is handled only by GpsNavigator while active.
         if math.hypot(wp.world_x - wx, wp.world_z - wz) <= radius:
             return idx
     return None
@@ -36,7 +38,7 @@ def reference_segments(points, px, py, scale, cx, cy, radius, clip):
         wp = points[i]
         bx, by = (wp.native_px - px) * scale, (wp.native_py - py) * scale
         cur_seg = getattr(wp, "segment_id", 0)
-        if (not use_segments or cur_seg == prev_seg) and not (
+        if getattr(wp, "warp_anchor_id", None) is None and (not use_segments or cur_seg == prev_seg) and not (
                 min(ax, bx) > radius or max(ax, bx) < -radius or
                 min(ay, by) > radius or max(ay, by) < -radius):
             seg = clip(ax, ay, bx, by, radius)

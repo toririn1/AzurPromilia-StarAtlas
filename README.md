@@ -1,3 +1,10 @@
+# StarAtlas 한국어판
+
+**[한국어 사용 안내](README_KO.md)** · **[릴리스 / 다운로드](https://github.com/toririn1/AzurPromilia-StarAtlas/releases)** · [에셋 및 배포 조건](ASSET_ATTRIBUTIONS.md)
+
+원작자 hikari에게 감사드립니다. 한국어판은 비공식 무료 프로젝트이며 게임사 또는 원작자의 공식 릴리스가 아닙니다. 현재 소스 검토판을 공개하며, 바이너리 배포는 권리 검토와 실환경 시험 이후 진행합니다. 아래는 원본 프로젝트 안내입니다.
+
+---
 <div align="center">
   <img src="ap_map_overlay/static/assets/lumi_icon.png" width="96" height="96" alt="星图图标" />
   <h1>蓝色星原领航台 · 星图 (StarAtlas) v1.2.0</h1>

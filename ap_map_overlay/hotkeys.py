@@ -61,6 +61,9 @@ class ForegroundHotkeys:
         self.held = set()
         self.native = {}
         self.hwnd = 0
+        # Latest actual registration attempt, retained across focus loss.
+        # Display code compares the recorded names with current settings.
+        self.registration_report = None
 
     def release(self, user32):
         for ident in self.native:
@@ -77,6 +80,7 @@ class ForegroundHotkeys:
         self.release(user32)
         self.names, self.hwnd = names, hwnd
         self.bindings = {}
+        failures = []
         for ident, (name, action) in enumerate(zip(names, DEFAULT_HOTKEYS), 0xA210):
             mods, vk = parse_hotkey(name)
             # Register only while the target owns focus so browser menus (Alt+E)
@@ -85,6 +89,10 @@ class ForegroundHotkeys:
                 self.native[ident] = (action, mods, vk)
             else:
                 self.bindings[mods, vk] = action
+                if hwnd:
+                    failures.append(name)
+        if hwnd:
+            self.registration_report = (tuple(names), tuple(failures))
 
     def poll(self, db, get_key_state, user32=None, hwnd=0):
         self.sync(db, user32, hwnd)
@@ -112,14 +120,23 @@ class ForegroundHotkeys:
 
 
 def skip_with_toast(gps, engine):
+    snapshot = gps.get_snapshot() if gps is not None else None
+    if getattr(snapshot, "paused", False) is True:
+        if engine:
+            engine.push_toast("경로 안내 일시정지", "안내를 재개한 뒤 건너뛸 수 있어요.", kind="info")
+        return None
+    if getattr(snapshot, 'at_manual_warp', False) is True:
+        if engine:
+            engine.push_toast("먼저 직접 워프해 주세요", "워프 도착 확인 전에는 건너뛸 수 없어요.", kind="info")
+        return None
     state = gps.skip_current_waypoint() if gps else None
     if engine:
         if state is None:
             engine.push_toast("진행 중인 경로 없음", "GPS 경로를 먼저 선택하세요.", kind="info")
         elif state.completed:
-            engine.push_toast("마지막 지점을 건너뛰어 경로 완료", snapshot_route_label(state), kind="gps_step")
+            engine.push_toast("마지막 지점을 건너뛰어 경로 완료", snapshot_route_label(state), kind="gps_step", explicit_action=True)
         else:
-            engine.push_toast(f"현재 지점 건너뜀 · #{state.active_idx + 1}로 이동", snapshot_route_label(state), kind="gps_step")
+            engine.push_toast(f"현재 지점 건너뜀 · #{state.active_idx + 1}로 이동", snapshot_route_label(state), kind="gps_step", explicit_action=True)
     return state
 
 
@@ -130,7 +147,7 @@ def run_hotkey(action, db, engine, gps):
         rec = db.undo_last_auto()
         if rec:
             engine.notify_undo(rec["poi_id"])
-            engine.push_toast("최근 완료 체크 취소", f"{record_label(db, rec)} · 미완료로 복원", kind="undo")
+            engine.push_toast("최근 완료 체크 취소", f"{record_label(db, rec)} · 미완료로 복원", kind="undo", poi_id=rec["poi_id"])
         else:
             engine.push_toast("취소할 기록 없음", "자동 또는 단축키 완료 체크를 취소할 수 있습니다.", kind="info")
         return rec
@@ -146,7 +163,7 @@ def run_hotkey(action, db, engine, gps):
     rec = db.mark_nearest(snap.active_area_id, snap.player_wx, snap.player_wz)
     if rec:
         engine.push_toast(f"완료 체크: {record_label(db, rec)} ({rec['distance_m']:.0f}m)",
-                          f"{db.hotkey_undo_mark}로 취소", kind="auto_done")
+                          f"{db.hotkey_undo_mark}로 취소", kind="auto_done", poi_id=rec["poi_id"], distance_m=rec["distance_m"], record_ts=rec["ts"])
     else:
         engine.push_toast("30m 이내에 완료 체크할 지점 없음", "켜진 레이어의 미완료 지점만 검색합니다.", kind="info")
     return rec

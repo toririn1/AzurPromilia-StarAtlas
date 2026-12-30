@@ -52,7 +52,7 @@ from .ui_text_ko import game_display_text
 from .localization_ko import area_label, category_label
 from .feature_modules import is_enabled
 from .hotkeys import ForegroundHotkeys, run_hotkey
-from .kibo_render import build_collect_zones, collect_zone_sprite, habitat_sprite, place_habitat
+from .kibo_render import build_collect_zones, collect_zone_sprite, habitat_sprite, place_habitat, habitat_cluster_cell
 from .modules.quiet_hud import should_hide_passive_hud
 from .modules import sweep_footprint
 from .modules import free_follow_compass as follow
@@ -1201,15 +1201,17 @@ class MoonlightTransparentOverlay(QWidget):
                     continue
                 nx = float(npx_arr[idx_raw])
                 ny = float(npy_arr[idx_raw])
+                habitat_cell = habitat_cluster_cell(poi,inv_scale,ui_scale,scale,has_search)
                 is_priority = (
                     poi["group_id"] == "boss"
-                    or (poi.get("display_species") and (poi["species_filtered"] or inv_scale >= 0.44))
+                    or (poi.get("display_species") and not habitat_cell and (poi["species_filtered"] or inv_scale >= 0.44))
                     or poi["status"] == "verified_undone"
                     or (hov_id is not None and poi["id"] == hov_id)
                 )
-                if enable_lod_cluster and not is_priority:
-                    gx = int(math.floor(nx / cluster_cell_native))
-                    gy = int(math.floor(ny / cluster_cell_native))
+                if (enable_lod_cluster or habitat_cell) and not is_priority:
+                    cell = habitat_cell or cluster_cell_native
+                    gx = int(math.floor(nx / cell))
+                    gy = int(math.floor(ny / cell))
                     clusters.setdefault((poi["group_id"], gx, gy), []).append((nx, ny, poi))
                 else:
                     rank = (
@@ -1268,7 +1270,7 @@ class MoonlightTransparentOverlay(QWidget):
                         self._lru_put(self._marker_sprites, key, (QPixmap.fromImage(image), ax, ay), 1600)
                     sprite, ax, ay = self._marker_sprites[key]
                     dx, dy = place_habitat(occupied_cells, nx * inv_scale, ny * inv_scale,
-                                           sprite.width(), sprite.height(), ax, ay, cell_w, cell_h, bounds)
+                                           sprite.width(), sprite.height(), ax, ay, cell_w, cell_h, bounds, max_offset=72.*ui_scale)
                     cached_singles.append((sprite, ax, ay, nx + dx * scale, ny + dy * scale,
                                            radius, poi, None, 0, 0))
                     continue
@@ -1335,12 +1337,12 @@ class MoonlightTransparentOverlay(QWidget):
                     oy = (poi["npy"] - live_top) * inv_scale
                     sx_l = (nx - live_left) * inv_scale
                     sy_l = (ny - live_top) * inv_scale
-                    p.setPen(QPen(QColor(16, 38, 39, 210), 2.4))
+                    p.setPen(QPen(QColor(16, 38, 39, 120), 2.4))
                     p.drawLine(QPointF(ox, oy), QPointF(sx_l, sy_l))
-                    p.setPen(QPen(QColor(173, 227, 207, 225), 1.15))
+                    p.setPen(QPen(QColor(173, 227, 207, 130), 1.15))
                     p.drawLine(QPointF(ox, oy), QPointF(sx_l, sy_l))
-                    p.setPen(QPen(QColor(16, 38, 39, 225), 1.0))
-                    p.setBrush(QColor(200, 243, 225, 240))
+                    p.setPen(QPen(QColor(16, 38, 39, 135), 1.0))
+                    p.setBrush(QColor(200, 243, 225, 150))
                     p.drawEllipse(QPointF(ox, oy), 2.3, 2.3)
         for sprite, ax_off, ay_off, nx, ny, hit_r, poi, lbl_pm, lbl_half_w, y_pad in cached_singles:
             if nx < min_nx or nx > max_nx or ny < min_ny or ny > max_ny:
@@ -1372,7 +1374,7 @@ class MoonlightTransparentOverlay(QWidget):
         gps = getattr(self.engine, "gps", None)
         if gps is not None:
             route = gps.get_snapshot()
-            if route.area_id == aid:
+            if route.area_id == aid and (not route.completed or self.gps_draw_mode):
                 if is_enabled("route_segments") and route.segmented:
                     self._paint_gps_segments(p, route, live_left, live_top, inv_scale, ui_scale)
                 elif self.gps_draw_mode:

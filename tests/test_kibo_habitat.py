@@ -174,7 +174,7 @@ class HabitatWebTests(unittest.TestCase):
         self.db.update_filters(selected_kibo_species=[], active_groups=[])
 
     def api(self, path, data=None):
-        req = Request(self.url + "/api/" + path, headers={"Content-Type": "application/json"},
+        req = Request(self.url + "/api/" + path, headers={"Content-Type": "application/json", "X-StarAtlas-Local": "1"},
                       data=json.dumps(data).encode() if data is not None else None)
         with urlopen(req, timeout=5) as response:
             return json.load(response)

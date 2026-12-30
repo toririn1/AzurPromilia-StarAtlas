@@ -5,12 +5,14 @@ from dataclasses import dataclass
 from functools import lru_cache
 import logging
 import math
+import os
 from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
 
 from .app_meta import STATIC_DIR
+from .proxy_continuity import ProxyContinuity
 
 if TYPE_CHECKING:
     from .gps_router import GpsWaypoint
@@ -50,6 +52,13 @@ class StarCompassState:
     sound_edge: bool = False
     radar_locked: bool = True
     kibo_acquired_frame: int | None = None
+    camera_heading_pending: bool = False
+    rare_heading_pending: bool = False
+    gps_target_key: tuple | None = None
+    experimental_heading: bool = False
+    gps_map_bearing: float | None = None
+    actor_proxy_heading: bool = False
+    proxy_hold_pending: bool = False
 
     @property
     def is_empty(self) -> bool:
@@ -209,21 +218,94 @@ def sector_heading(disk: np.ndarray) -> float | None:
 
 
 class ViewHeading:
+    # Bridge brief image misses only. The character chevron is NOT the camera
+    # heading (e.g. strafing/backpedalling with a stationary camera).
+    CAMERA_HOLD_S = .25
+    # Temporal confirmation only for abrupt measurement jumps. Normal camera
+    # sweeps remain immediate; one coherent fresh successor can confirm a snap
+    # turn even at the observed ~350 ms slow-frame cadence.
+    JUMP_CONFIRM_DEG = 50.
+    JUMP_MATCH_DEG = 30.
+    JUMP_MAX_GAP_S = .45
+
     def __init__(self):
         self.angle: float | None = None
         self.last_update: float | None = None
         self.last_sector = -math.inf
         self.sector_visible = False
+        self.last_sector_measurement: float | None = None
+        self.last_accepted_measurement: float | None = None
+        self.pending_measurement: float | None = None
+        self.pending_at: float | None = None
+
+    def clear_pending(self):
+        self.pending_measurement = self.pending_at = None
+
+    def _accept(self, measurement, now):
+        if measurement is None or not math.isfinite(measurement) or not math.isfinite(now):
+            self.clear_pending()
+            return False
+        measurement %= 360.
+        last = self.last_accepted_measurement
+        normal = last is None or abs(relative_bearing(measurement, last)) < self.JUMP_CONFIRM_DEG
+        consecutive = (self.pending_measurement is not None and self.pending_at is not None
+                       and 0 < now - self.pending_at <= self.JUMP_MAX_GAP_S
+                       and abs(relative_bearing(measurement, self.pending_measurement)) <= self.JUMP_MATCH_DEG)
+        if normal or consecutive:
+            self.last_accepted_measurement = measurement
+            self.clear_pending()
+            return True
+        self.pending_measurement, self.pending_at = measurement, now
+        return False
+
+    def angle_at(self, now: float) -> float | None:
+        if self.angle is None or not 0 <= now - self.last_sector <= self.CAMERA_HOLD_S:
+            return None
+        return self.angle
 
     def update(self, disk: np.ndarray | None, arrow_deg: float | None, now: float) -> float | None:
+        # Keep the existing call signature; deliberately never substitute the
+        # independently detected character arrow for a missing camera sector.
         measurement = sector_heading(disk) if disk is not None else None
-        self.sector_visible = measurement is not None
-        if measurement is not None:
-            self.last_sector = now
-        elif now - self.last_sector >= 0.12:
-            measurement = arrow_deg  # The vision engine already shape-validated the native chevron.
+        return self.update_measurement(measurement, now)
+
+    def update_measurement(self, measurement, now):
+        self.last_sector_measurement = measurement
+        # Raw diagnostic retains rejected estimates. Only an accepted current
+        # measurement may refresh camera/nearby direction freshness.
+        self.sector_visible = self._accept(measurement, now)
         dt = 0.0 if self.last_update is None else max(0.0, now - self.last_update)
+        self.last_update = now
         if not self.sector_visible:
+            return self.angle_at(now)
+        if self.angle_at(now) is None:
+            # After an expired observation, the new camera measurement starts
+            # a fresh track rather than animating from a stale direction.
+            self.angle = measurement % 360
+        else:
+            delta = relative_bearing(measurement, self.angle)
+            self.angle = (self.angle + delta * (-math.expm1(-dt / .045))) % 360
+        self.last_sector = now
+        return self.angle
+
+
+class OriginalGpsHeading:
+    """Upstream 08e5f5e GPS heading only, reusing the already measured sector."""
+    def __init__(self):
+        self.angle = self.last_update = None
+        self.last_sector = -math.inf
+        self.actor_proxy = False
+
+    def update(self, measurement, arrow_deg, now):
+        sector_visible = measurement is not None
+        if sector_visible:
+            self.last_sector = now
+            self.actor_proxy = False
+        elif now - self.last_sector >= .12:
+            measurement = arrow_deg
+            self.actor_proxy = measurement is not None and math.isfinite(measurement)
+        dt = 0.0 if self.last_update is None else max(0.0, now - self.last_update)
+        if not sector_visible:
             dt = min(dt, max(0., now - self.last_sector - .12))
         self.last_update = now
         if measurement is None or not math.isfinite(measurement):
@@ -232,9 +314,167 @@ class ViewHeading:
             self.angle = measurement % 360
         else:
             delta = relative_bearing(measurement, self.angle)
-            tau = .045 if self.sector_visible else .08
+            tau = .045 if sector_visible else .08
             self.angle = (self.angle + delta * (-math.expm1(-dt / tau))) % 360
         return self.angle
+
+
+class GuardedOriginalGpsHeading(OriginalGpsHeading):
+    """Opt-in actor proxy with raw and source-switch hysteresis. GPS only."""
+    guard_enabled = True
+
+    def __init__(self):
+        super().__init__()
+        self.lastraw = self.pending = self.actor_pending = self.prev_actor = None
+        self.guard_reason = "initial"
+        self.opposite_guard = os.environ.get("AP_ORIGINAL_OPPOSITE_GUARD") == "1"
+        self.actor_anchor = self.actor_anchor_at = None
+
+    def clear_pending(self):
+        self.pending = self.actor_pending = None
+
+    def update(self, raw, actor, now):
+        raw = raw if raw is not None and math.isfinite(raw) else None
+        actor = actor if actor is not None and math.isfinite(actor) else None
+        old_actor = self.prev_actor
+        self.prev_actor = actor
+        if self.opposite_guard:
+            if actor is None:
+                self.actor_anchor = self.actor_anchor_at = None
+            elif (self.actor_anchor is None or self.last_update is None or not 0. <= now-self.last_update <= .3
+                  or abs(relative_bearing(actor,self.actor_anchor)) > 25.):
+                self.actor_anchor,self.actor_anchor_at = actor,now
+        dt = 0. if self.last_update is None else max(0., now - self.last_update)
+        self.last_update = now
+        accepted = False
+        measurement = None
+        if raw is not None:
+            anchor = self.angle if self.actor_proxy or self.lastraw is None else self.lastraw
+            jump = 0. if anchor is None else abs(relative_bearing(raw, anchor))
+            if jump < 25.:
+                accepted = True
+            else:
+                p = self.pending
+                # Actor motion can shorten persistence but never validates a raw
+                # sector on its own (camera can rotate independently of actor).
+                corroboration = (old_actor is not None and actor is not None
+                                 and abs(relative_bearing(actor, old_actor)) >= 20.
+                                 and abs(relative_bearing(actor, raw)) <= 35.)
+                width = 12. if jump < 50. else 20.
+                if p is None or not 0. < now-p[2] <= .3 or abs(relative_bearing(raw,p[0])) > width:
+                    self.pending = (raw,now,now,1,corroboration)
+                else:
+                    coherent = p[4] or corroboration
+                    count = p[3]+1
+                    self.pending = (p[0],p[1],now,count,coherent)
+                    wait = .12 if jump < 50. or coherent else .25 if jump < 90. else .35
+                    # An almost antipodal raw reacquisition while the actor proxy
+                    # has been stable is ambiguous, not proof of a false sector.
+                    # Require sustained raw evidence; genuine look-behind still
+                    # wins after the extra delay. Never affect same-source turns.
+                    opposite = (self.opposite_guard and self.actor_proxy and actor is not None
+                                and jump >= 90. and abs(relative_bearing(raw,actor)) >= 150.
+                                and self.actor_anchor_at is not None and now-self.actor_anchor_at >= .20)
+                    if opposite:
+                        wait = max(wait,.65)
+                    accepted = count >= (5 if opposite else 3 if jump >= 90. and not coherent else 2) and now-p[1] >= wait
+            if accepted:
+                self.lastraw,self.last_sector = raw,now
+                self.clear_pending()
+                measurement = raw
+                self.actor_proxy = False
+                self.guard_reason = "raw"
+            else:
+                self.guard_reason = "raw_pending"
+        else:
+            self.pending = None
+            self.guard_reason = "raw_missing"
+        if not accepted and now-self.last_sector >= .12 and actor is not None:
+            jump = 0. if self.angle is None else abs(relative_bearing(actor,self.angle))
+            if self.actor_proxy or jump < 25.:
+                measurement = actor
+                self.actor_proxy = True
+                self.actor_pending = None
+                self.guard_reason = "proxy"
+            else:
+                p = self.actor_pending
+                if p is None or not 0. < now-p[2] <= .3 or abs(relative_bearing(actor,p[0])) > 18.:
+                    self.actor_pending = (actor,now,now,1)
+                else:
+                    self.actor_pending = (p[0],p[1],now,p[3]+1)
+                    if now-p[1] >= .10 and p[3]+1 >= 2:
+                        measurement = actor
+                        self.actor_proxy = True
+                        self.actor_pending = None
+                        self.guard_reason = "proxy"
+                if measurement is None:
+                    self.guard_reason = "proxy_pending"
+        if measurement is None:
+            return self.angle
+        if self.angle is None:
+            self.angle = measurement % 360.
+        else:
+            if self.actor_proxy:
+                dt = min(dt,max(0.,now-self.last_sector-.12))
+            tau = .08 if self.actor_proxy else .045
+            self.angle = (self.angle + relative_bearing(measurement,self.angle)*(-math.expm1(-dt/tau))) % 360.
+        return self.angle
+
+
+def new_original_gps_heading(guard_enabled=None):
+    if guard_enabled is None:
+        guard_enabled = os.environ.get("AP_ORIGINAL_GPS_GUARD") == "1"
+    return GuardedOriginalGpsHeading() if guard_enabled else OriginalGpsHeading()
+
+
+def original_gps_enabled():
+    return os.environ.get("AP_ORIGINAL_GPS_HEADING") == "1"
+
+class StableGpsHeading(ViewHeading):
+    """Owner-only time-persistent GPS heading; never affects radar/raw heading."""
+    def __init__(self):
+        super().__init__()
+        self.pending_start = None
+        self.pending_count = 0
+        self.mid_guard = os.environ.get("AP_STABLE_GPS_MID_GUARD") == "1"
+
+    def clear_pending(self):
+        super().clear_pending()
+        self.pending_start = None
+        self.pending_count = 0
+
+    def _accept(self, measurement, now):
+        if measurement is None or not math.isfinite(measurement) or not math.isfinite(now):
+            self.clear_pending()
+            return False
+        measurement %= 360.
+        last = self.last_accepted_measurement
+        jump = 0. if last is None else abs(relative_bearing(measurement, last))
+        if jump < (25. if self.mid_guard else 50.):
+            self.last_accepted_measurement = measurement
+            self.clear_pending()
+            return True
+        mid = self.mid_guard and jump < 50.
+        max_gap, cluster = (.25, 12.) if mid else (.45, 20.)
+        if (self.pending_measurement is None or self.pending_at is None
+                or not 0 < now - self.pending_at <= max_gap
+                or abs(relative_bearing(measurement, self.pending_measurement)) > cluster):
+            self.pending_measurement = measurement
+            self.pending_at = self.pending_start = now
+            self.pending_count = 1
+            return False
+        self.pending_at = now
+        self.pending_count += 1
+        minimum = .15 if mid else (.75 if jump >= 90. else .25)
+        if self.pending_count >= (2 if mid else 3) and now - self.pending_start >= minimum:
+            self.last_accepted_measurement = measurement
+            self.clear_pending()
+            return True
+        return False
+
+
+def stable_gps_enabled():
+    return os.environ.get("AP_STABLE_GPS_HEADING") == "1"
 
 
 @dataclass(frozen=True)
@@ -571,15 +811,25 @@ class StarCompass:
     """Advance vision once per captured frame. Snapshot reads only project targets."""
     def __init__(self, calibration: RadarCalibration = RadarCalibration()):
         self.radar = SpecialKiboRadar(calibration)
+        self._original_gps_enabled = original_gps_enabled()
+        self._original_gps_guard_enabled = self._original_gps_enabled and os.environ.get("AP_ORIGINAL_GPS_GUARD") == "1"
+        self._stable_gps_enabled = stable_gps_enabled() and not self._original_gps_enabled
+        self._proxy_hold_enabled = self._original_gps_guard_enabled and os.environ.get("AP_GPS_PROXY_HOLD")=="1"
         self.reset()
 
     def reset(self):
         self.context = None
         self.radar_settings = None
         self.heading = ViewHeading()
+        self.experimental_view = None
+        self.proxy_continuity=ProxyContinuity() if self._proxy_hold_enabled else None
+        self.original_gps = new_original_gps_heading(self._original_gps_guard_enabled) if self._original_gps_enabled else None
+        self.stable_gps = StableGpsHeading() if self._stable_gps_enabled else None
         self.radar.clear()
         self.frame = self.sound_frame = -1
         self.last_observation = -math.inf
+        self.heading_target_key = None
+        self.heading_player = None
 
     def configure(self, snap: VisionSnapshot, enabled: bool, radar_enabled: bool,
                   profile_revision: int, radar_revision: int) -> bool:
@@ -598,7 +848,8 @@ class StarCompass:
         self.radar_settings = settings
         return True
 
-    def observe(self, snap: VisionSnapshot, disk: np.ndarray | None, now: float, *, radar_enabled: bool) -> bool:
+    def observe(self, snap: VisionSnapshot, disk: np.ndarray | None, now: float, *, radar_enabled: bool,
+                target_key=None) -> bool:
         if self.context is None or snap.mode != "overworld" or not snap.player_known:
             self.reset()
             return False
@@ -606,8 +857,37 @@ class StarCompass:
             return False
         if now - self.last_observation > self.radar.config.max_gap_s:
             self.heading = ViewHeading()
+            if self.proxy_continuity is not None:self.proxy_continuity.reset()
+            if self.original_gps is not None:
+                self.original_gps = new_original_gps_heading(self._original_gps_guard_enabled)
+            if self.stable_gps is not None:
+                self.stable_gps = StableGpsHeading()
+        pos = (snap.player_wx, snap.player_wz)
+        jumped = self.heading_player is not None and math.dist(pos, self.heading_player) > 70
+        if target_key != self.heading_target_key or jumped:
+            self.heading.clear_pending()
+            if self.proxy_continuity is not None:self.proxy_continuity.reset()
+            if isinstance(self.original_gps, GuardedOriginalGpsHeading):
+                if jumped:
+                    self.original_gps = new_original_gps_heading(self._original_gps_guard_enabled)
+                else:
+                    self.original_gps.clear_pending()
+            if self.stable_gps is not None:
+                if jumped:
+                    self.stable_gps = StableGpsHeading()
+                else:
+                    self.stable_gps.clear_pending()
+        self.heading_target_key = target_key
+        self.heading_player = pos
         self.frame, self.last_observation = snap.frame_id, now
         self.heading.update(disk, snap.player_heading_deg, now)
+        if self.original_gps is not None:
+            self.original_gps.update(self.heading.last_sector_measurement, snap.player_heading_deg, now)
+            if self.proxy_continuity is not None:
+                self.proxy_continuity.observe(target_key,snap.frame_id,self.original_gps.angle,
+                    self.original_gps.actor_proxy,self.original_gps.guard_reason=="raw",now)
+        if self.stable_gps is not None:
+            self.stable_gps.update_measurement(self.heading.last_sector_measurement, now)
         if not radar_enabled and self.radar.has_atlas_fix(snap):
             self.radar.last_atlas_fix = now
         if radar_enabled and self.radar.observe(snap, disk, now):
@@ -616,21 +896,48 @@ class StarCompass:
         return False
 
     def snapshot(self, snap: VisionSnapshot, target: GpsWaypoint | None, projection_scale: float,
-                 *, now: float | None = None, waypoint_index: int | None = None) -> StarCompassState:
-        view = self.heading.angle
+                 *, now: float | None = None, waypoint_index: int | None = None,
+                 route_id: str | None = None) -> StarCompassState:
+        now = self.last_observation if now is None else now
+        view = self.heading.angle_at(now)
         if (self.context is None or snap.mode != "overworld" or not snap.player_known
-                or self.frame != snap.frame_id or view is None):
+                or self.frame != snap.frame_id):
             return StarCompassState()
-        gps = kibo = None
-        if target is not None and target.area_id == snap.active_area_id:
+        valid_target = target is not None and target.area_id == snap.active_area_id
+        gps_key = ((route_id, target.uid, target.area_id, target.native_px, target.native_py, waypoint_index)
+                   if valid_target else None)
+        experimental=(valid_target and not self.heading.sector_visible and self.experimental_view is not None and 0<=now-self.experimental_view[1]<=.25)
+        gps_view=self.experimental_view[0] if experimental else view
+        actor_proxy = False
+        proxy_hold_pending=False
+        if valid_target and self.original_gps is not None:
+            gps_view = self.original_gps.angle
+            actor_proxy = self.original_gps.actor_proxy and gps_view is not None
+            experimental = False
+            observed_key=(*gps_key[:5],waypoint_index-1 if type(waypoint_index) is int else None)
+            proxy_hold_pending=bool(self.proxy_continuity is not None and self.proxy_continuity.key==observed_key
+                                    and self.proxy_continuity.holding)
+            camera_pending = gps_view is None or proxy_hold_pending
+        elif valid_target and self.stable_gps is not None:
+            gps_view = self.stable_gps.angle_at(now)
+            experimental = False
+            camera_pending = gps_view is None or not self.stable_gps.sector_visible
+        else:
+            camera_pending = valid_target and not experimental and (view is None or not self.heading.sector_visible)
+        if gps_view is None and view is None:
+            # Only report known state, never manufacture a bearing. The rare
+            # lock is independent of camera heading and retains its audio edge.
+            rare = bool(self.radar_settings[1] and self.radar.position is not None and self.radar.opacity(now)>0 and self.radar.lock_alive(now))
+            return StarCompassState(camera_heading_pending=camera_pending, rare_heading_pending=rare, gps_target_key=gps_key)
+        gps = kibo = bearing = None
+        if gps_view is not None and target is not None and target.area_id == snap.active_area_id:
             bearing = map_bearing(target.native_px - snap.player_npx, target.native_py - snap.player_npy)
             distance = math.hypot(target.world_x - snap.player_wx, target.world_z - snap.player_wz)
-            gps = CompassTarget(relative_bearing(bearing, view), distance, target.label,
+            gps = CompassTarget(relative_bearing(bearing, gps_view), distance, target.label,
                                 waypoint_index=waypoint_index)
         scale = snap.mm_1080_px_per_native * projection_scale
-        now = self.last_observation if now is None else now
         opacity = self.radar.opacity(now)
-        if self.radar.position is not None and opacity > 0 and scale > 0 and math.isfinite(scale):
+        if view is not None and self.radar.position is not None and opacity > 0 and scale > 0 and math.isfinite(scale):
             dx, dy = (v - CENTER for v in self.radar.position)
             cfg = self.radar.config
             distance = math.hypot(dx, dy) * (184 / DISK_SIZE) / scale * cfg.distance_multiplier
@@ -638,4 +945,5 @@ class StarCompass:
                                  opacity=opacity)
         radar_locked = self.radar_settings[1] and self.radar.lock_alive(now)
         return StarCompassState(True, gps, kibo, kibo is not None and self.sound_frame == self.frame,
-                                radar_locked, self.radar.acquired_frame if kibo else None)
+                                radar_locked, self.radar.acquired_frame if kibo else None,
+                                camera_heading_pending=camera_pending, rare_heading_pending=bool(view is None and radar_locked and self.radar.position is not None and opacity > 0), gps_target_key=gps_key, experimental_heading=experimental, gps_map_bearing=bearing, actor_proxy_heading=actor_proxy,proxy_hold_pending=proxy_hold_pending)

@@ -1,0 +1,790 @@
+"""Bounded, mouse-only map quick controls; never change game input or capture."""
+import logging
+import os
+import time
+from PyQt6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QSize, Qt
+from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF, QIcon, QPixmap
+from .game_menu_mode import load_game_menu_mode, save_game_menu_mode
+from PyQt6.QtWidgets import (QApplication,QFrame,QHBoxLayout,QLabel,QListWidget,QListWidgetItem,
+                             QPushButton,QScrollArea,QVBoxLayout,QWidget)
+from .desktop_theme import desktop_qss
+from .alert_drag_editor import read_bound_viewport
+
+MAX_AGE=.65
+VISIBILITY_LOG_INTERVAL=2.0
+log=logging.getLogger(__name__)
+FLAGS=(Qt.WindowType.Tool|Qt.WindowType.FramelessWindowHint|
+       Qt.WindowType.WindowStaysOnTopHint|Qt.WindowType.WindowDoesNotAcceptFocus)
+
+# One menu surface, shared database and navigator; no new capture loop.
+FLOAT_MENU_PAGES={
+    "home":(("map","지도 열기 / 숨기기"),("filter","표시 항목"),("routes","경로 · 안내"),
+            ("display","게임 화면 · 알림"),("records","수집 기록"),("compact","간편 홈"),
+            ("recovery","게임 연결 · 복구"),("supportlog","진단 로그 저장"),("advanced","상세 제어판")),
+    "routes":(("planner","추천 경로 만들기"),("saved","내 경로"),("catalog","공유 경로"),
+              ("editor","경로 직접 편집"),("pause","안내 일시정지"),("skip","다음 지점"),
+              ("stop","안내 중지"),("timer","파밍 타이머"),("back","‹ 뒤로")),
+    "display":(("overlay","오버레이 표시"),("points","큰 지도 표시"),("minimap","미니맵 길 안내"),("lane","경로 이탈 안내"),
+               ("compass","화면 중앙 안내"),("radar","특수 키보 아이콘"),("notice","화면 알림"),
+               ("position","알림 위치 편집"),("menu_style","게임 메뉴 표시 방식"),("menu_hide","게임 메뉴 숨기기"),("back","‹ 뒤로")),
+    "records":(("hide_done","완료 지점 숨기기"),("auto_chest","상자·우미 자동 체크"),
+               ("auto_kibo","키보·퍼즐 자동 체크"),("auto_melody","선율 추정 체크"),
+               ("undo","최근 자동 체크 취소"),("daily","일일 상자 기록 초기화"),
+               ("history","전체 완료 기록"),("back","‹ 뒤로")),
+}
+FLOAT_OPTIONS={"overlay":"overlay_enabled","points":"overlay_bigmap_enabled","minimap":"overlay_minimap_gps_enabled",
+               "lane":"minimap_lane_enabled","compass":"star_compass_enabled","radar":"special_kibo_radar_enabled",
+               "hide_done":"hide_done","auto_chest":"auto_verify_chest_wumi",
+               "auto_kibo":"auto_verify_kibo_puzzle","auto_melody":"auto_verify_astraxiom"}
+FLOAT_LABELS={k:v for rows in FLOAT_MENU_PAGES.values() for k,v in rows}
+
+def confirmed_big_map(snap,now):
+    if snap is None or not getattr(snap,"window_found",False) or not getattr(snap,"window_hwnd",0):
+        return False
+    if getattr(snap,"mode",None)!="big_map" or getattr(snap,"big_map_view",None) is None or getattr(snap,"big_map_hold_frame",False):
+        return False
+    captured=getattr(snap,"capture_mono",0.)
+    return isinstance(captured,(int,float)) and captured>0 and 0<=now-captured<=MAX_AGE
+
+def foreground_hwnd():
+    try:
+        import win32gui
+        return win32gui.GetForegroundWindow()
+    except Exception:
+        return None
+
+def quick_rects(view, button_size, panel_size):
+    """Bounded upper edge, centered away from corner back/map controls."""
+    x,y,w,h=view.logical
+    bw,bh=button_size;pw,ph=panel_size
+    # Keep the launcher available even when the complete menu needs to scroll.
+    available=h-bh-16
+    if bw>w or pw>w or available<80:return None
+    box=QRect(x+(w-bw)//2,y+8,bw,bh)
+    panel=QRect(x+(w-pw)//2,box.bottom()+1,pw,min(ph,available))
+    return box,panel
+
+class _LocalCursorMarker(QWidget):
+    """Local painted pointer; its tip is always the original Qt event position."""
+    def __init__(self,parent):
+        super().__init__(parent)
+        self.setFixedSize(18,24)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAutoFillBackground(False);self.setStyleSheet("background:transparent;border:0;")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._flip_x=self._flip_y=False
+        self.hide()
+
+    def hotspot(self):
+        return QPoint(self.width()-2 if self._flip_x else 1,
+                      self.height()-2 if self._flip_y else 1)
+
+    def place_at(self,point):
+        # Mirror at the right/bottom edge instead of shifting the click point
+        # or drawing the entire arrow outside our own widget.
+        parent=self.parentWidget()
+        flips=(point.x()+self.width()-1>=parent.width(),
+               point.y()+self.height()-1>=parent.height())
+        if flips!=(self._flip_x,self._flip_y):
+            self._flip_x,self._flip_y=flips
+            self.update()
+        pos=point-self.hotspot()
+        if self.pos()!=pos:self.move(pos)
+        self.raise_()
+        if self.isHidden():self.show()
+
+    def paintEvent(self,event):
+        p=QPainter(self);p.setRenderHint(QPainter.RenderHint.Antialiasing,True)
+        if self._flip_x:p.translate(self.width()-1,0);p.scale(-1,1)
+        if self._flip_y:p.translate(0,self.height()-1);p.scale(1,-1)
+        p.setPen(QPen(QColor("#101820"),1.8));p.setBrush(QColor("#F9FDFF"))
+        p.drawPolygon(QPolygonF([QPointF(x,y) for x,y in
+                                 ((1,1),(1,18),(5.7,14.2),(9,22),(12,20.5),(8.8,13),(16,13))]))
+        p.end()
+
+
+class _LocalCursorScope(QObject):
+    """Event-only cursor for owned quick widgets; never an OS cursor override."""
+    def __init__(self,widget):
+        super().__init__(widget)
+        self.widget=widget
+        self.marker=_LocalCursorMarker(widget)
+        self._last_global=None
+        self._saved_cursors={}
+        self._watch_tree(widget)
+
+    def _watch_tree(self,root):
+        for child in (root,*root.findChildren(QWidget)):
+            if child is self.marker or child.window() is not self.widget:
+                continue
+            child.setMouseTracking(True)
+            child.installEventFilter(self)
+            if self._last_global is not None:
+                self._blank_explicit(child)
+
+    def _blank_explicit(self,child):
+        # Inheriting children already see the root's local BlankCursor.
+        # Preserve explicit child cursors (e.g. a list viewport) on leave.
+        if child not in self._saved_cursors and (
+                child is self.widget or child.testAttribute(Qt.WidgetAttribute.WA_SetCursor)):
+            self._saved_cursors[child]=child.cursor()
+            child.setCursor(Qt.CursorShape.BlankCursor)
+
+    def _clear(self):
+        self._last_global=None
+        self.marker.hide()
+        saved,self._saved_cursors=self._saved_cursors,{}
+        for child,cursor in saved.items():
+            try:child.setCursor(cursor)
+            except RuntimeError:pass  # A transient owned child may have been deleted.
+
+    def _place(self,global_point):
+        point=self.widget.mapFromGlobal(global_point)
+        if not self.widget.isVisible() or not self.widget.rect().contains(point):
+            self._clear()
+            return
+        if self._last_global is None:
+            # Blank only this widget tree, only while the painted cursor is
+            # visible. Native cursor remains the fallback before an enter.
+            for child in (self.widget,*self.widget.findChildren(QWidget)):
+                if child is not self.marker and child.window() is self.widget:
+                    self._blank_explicit(child)
+        self._last_global=QPoint(global_point)
+        self.marker.place_at(point)
+
+    def eventFilter(self,watched,event):
+        t=event.type()
+        if watched is self.widget and t in (QEvent.Type.Hide,QEvent.Type.Close,
+                QEvent.Type.Leave,QEvent.Type.WindowDeactivate):
+            self._clear()
+        elif t==QEvent.Type.ChildPolished:
+            child=event.child()
+            if isinstance(child,QWidget) and child is not self.marker:
+                self._watch_tree(child)
+        elif t==QEvent.Type.CursorChange and self._last_global is not None:
+            # Qt-owned child controls may set a cursor on hover. Keep the
+            # latest explicit choice for restoration, without a second arrow.
+            if (watched.testAttribute(Qt.WidgetAttribute.WA_SetCursor)
+                    and watched.cursor().shape()!=Qt.CursorShape.BlankCursor):
+                self._saved_cursors[watched]=watched.cursor()
+                watched.setCursor(Qt.CursorShape.BlankCursor)
+        elif watched is self.widget and t in (QEvent.Type.Move,QEvent.Type.Resize):
+            # A menu reflow under a stationary pointer must keep the hotspot
+            # aligned or restore the native cursor if the pointer is outside.
+            if self._last_global is not None:self._place(self._last_global)
+        elif t in (QEvent.Type.Enter,QEvent.Type.MouseMove,QEvent.Type.MouseButtonPress,
+                   QEvent.Type.MouseButtonRelease,QEvent.Type.Wheel):
+            position=getattr(event,"globalPosition",None)
+            if callable(position):self._place(position().toPoint())
+        return False
+
+
+def _configure_quick_cursor(widget):
+    # Local Qt native arrow is the fallback. Software pointer is now the
+    # default; retain the existing environment switch as a native-only opt-out.
+    widget.setCursor(Qt.CursorShape.ArrowCursor)
+    if os.environ.get("AP_QUICK_PANEL_SOFT_CURSOR","1")=="1":
+        widget._local_cursor_scope=_LocalCursorScope(widget)
+
+
+class _QuickButton(QPushButton):
+    def __init__(self,owner):
+        super().__init__("StarAtlas ▾" if owner.global_menu else "필터 · 설정",None)
+        self.controller=owner
+        self.setWindowFlags(FLAGS)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setAccessibleName("StarAtlas 게임 메뉴" if owner.global_menu else "지도 필터 및 빠른 설정")
+        self.setToolTip("지도·경로·표시·기록 바로 열기" if owner.global_menu else "지도 위 설정 바로 열기")
+        self.clicked.connect(owner.toggle)
+        self.setFixedSize(108 if owner.global_menu else 100,30)
+        if owner.global_menu:self.apply_mode(owner.launcher_mode)
+        self.setStyleSheet(desktop_qss("QPushButton{font-family:@UI_FONT@;font-size:13px;background:@UI_BUTTON@;color:#EAF2F4;border:1px solid @UI_ACCENT@;border-radius:6px;padding:3px;} QPushButton:hover{background:@UI_HOVER@;}"))
+        _configure_quick_cursor(self)
+
+    def apply_mode(self,mode):
+        if mode=="icon":
+            pix=QPixmap(24,24);pix.fill(Qt.GlobalColor.transparent)
+            p=QPainter(pix);p.setRenderHint(QPainter.RenderHint.Antialiasing);pen=QPen(QColor("#EAF2F4"),2);pen.setCapStyle(Qt.PenCapStyle.RoundCap);p.setPen(pen)
+            for y in (6,12,18):p.drawLine(5,y,19,y)
+            p.end();self.setIcon(QIcon(pix));self.setIconSize(QSize(24,24));self.setText("");self.setFixedSize(44,40)
+        else:
+            self.setIcon(QIcon());self.setText("StarAtlas ▾");self.setFixedSize(108,30)
+
+class _FilterList(QListWidget):
+    """A row is a checkbox target; native scrolling remains on the list."""
+    def mousePressEvent(self,event):
+        point=event.position().toPoint()
+        item=self.itemAt(point)
+        self._pressed_row=None
+        if event.button()==Qt.MouseButton.LeftButton and item is not None:
+            self.setCurrentItem(item)
+            self._pressed_row=(self.indexFromItem(item),point)
+            event.accept();return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self,event):
+        pressed=getattr(self,"_pressed_row",None)
+        self._pressed_row=None
+        if event.button()==Qt.MouseButton.LeftButton and pressed is not None:
+            point=event.position().toPoint()
+            item=self.itemAt(point)
+            if (item is not None and self.indexFromItem(item)==pressed[0]
+                    and (point-pressed[1]).manhattanLength()<QApplication.startDragDistance()):
+                item.setCheckState(Qt.CheckState.Unchecked if item.checkState()==Qt.CheckState.Checked else Qt.CheckState.Checked)
+            event.accept();return
+        super().mouseReleaseEvent(event)
+
+
+class _Panel(QWidget):
+    def __init__(self,owner):
+        super().__init__(None,FLAGS)
+        self.controller=owner
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setStyleSheet(desktop_qss("""
+            QWidget { font-family:@UI_FONT@; font-size:13px; background:#17252D; color:#EAF2F4; }
+            QLabel#quickTitle { font-size:14px; font-weight:600; }
+            QPushButton { background:@UI_BUTTON@; color:#EAF2F4; border:1px solid @UI_BORDER@; border-radius:5px; padding:6px; text-align:left; }
+            QPushButton:hover { background:@UI_HOVER@; border-color:@UI_FOCUS@; }
+            QPushButton:pressed { background:@UI_PRESSED@; }
+            QPushButton:checked { background:@UI_SELECTED@; border-color:@UI_ACCENT@; }
+            QPushButton:disabled { background:@UI_DISABLED@; color:@UI_DISABLED_INK@; border-color:@UI_DISABLED_BORDER@; }
+            QScrollArea { border:0; }
+            QScrollBar:vertical { width:10px; background:#17252D; }
+            QScrollBar::handle:vertical { background:@UI_SCROLL@; min-height:20px; border-radius:4px; }
+            QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical { height:0; }
+        """))
+        col=QVBoxLayout(self);col.setContentsMargins(6,6,6,6);col.setSpacing(4)
+        header=QHBoxLayout();col.addLayout(header)
+        self.title=QLabel("StarAtlas" if owner.global_menu else "지도 설정")
+        self.title.setObjectName("quickTitle")
+        header.addWidget(self.title,1)
+        self.close_button=QPushButton("×");self.close_button.setFixedSize(26,24)
+        self.close_button.setAccessibleName("지도 설정 닫기")
+        self.close_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.close_button.clicked.connect(owner.close_panel);header.addWidget(self.close_button)
+        self.scroll=QScrollArea()
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.verticalScrollBar().setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.scroll.setMinimumHeight(0)
+        self.body=QWidget()
+        self.scroll.setWidget(self.body)
+        col.addWidget(self.scroll,1)
+        body_layout=QVBoxLayout(self.body)
+        body_layout.setContentsMargins(0,0,0,0)
+        body_layout.setSpacing(4)
+        body_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.actions={}
+        rows=tuple(FLOAT_LABELS.items()) if owner.global_menu else (("stop","■ 경로 중지"),("filter","◈ 지도 필터"),("points","◈ 지도 지점"),("notice","◉ 알림"),("position","↔ 알림 위치"),("settings","⚙ 전체 설정"))
+        for key,label in rows:
+            btn=QPushButton(label);btn.setAccessibleName(label if owner.global_menu else label[2:]);btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            btn.clicked.connect(lambda checked=False,k=key:owner.action(k))
+            if key=="supportlog":btn.setToolTip("이미지 없이 로그 ZIP을 저장합니다. 자동 전송되지 않아요.")
+            if key=="menu_hide":btn.setToolTip("게임 메뉴만 숨깁니다. 표시 설정이나 트레이에서 다시 켤 수 있어요.")
+            body_layout.addWidget(btn);self.actions[key]=btn
+        self.filter_recovery_note=QLabel("지역은 설정에서 선택")
+        self.filter_recovery_note.setWordWrap(True)
+        self.filter_recovery_note.setAccessibleName("전체 지도 표시 설정에서 지역을 선택할 수 있습니다.")
+        body_layout.insertWidget(body_layout.indexOf(self.actions["filter"])+1,self.filter_recovery_note)
+        self.filter_recovery_note.hide()
+        self.filter_box=QWidget();col.addWidget(self.filter_box,1)
+        fc=QVBoxLayout(self.filter_box);fc.setContentsMargins(0,0,0,0);fc.setSpacing(4)
+        tabs=QHBoxLayout();fc.addLayout(tabs);self.filter_tabs={}
+        for key,label in (("groups","지점 종류"),("kibo","키보"),("collect","채집물")):
+            btn=QPushButton(label);btn.setCheckable(True);btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            btn.clicked.connect(lambda checked=False,k=key:owner.filter_tab(k))
+            tabs.addWidget(btn,1);self.filter_tabs[key]=btn
+        self.filter_title=QLabel("");self.filter_title.setAccessibleName("선택 수와 적용 방식")
+        fc.addWidget(self.filter_title)
+        self.filter_list=_FilterList();self.filter_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.filter_list.setAccessibleName("지도에 표시할 항목")
+        self.filter_list.setMinimumHeight(26);self.filter_list.setMaximumHeight(240)
+        self.filter_list.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
+        self.filter_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.filter_list.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.filter_list.setStyleSheet(desktop_qss("""
+            QListWidget { background:#192630; color:#EDF3F6; }
+            QListWidget::item { min-height:24px; padding:3px; }
+            QListWidget::item:selected { background:@UI_SELECTED@; color:white; }
+            QListWidget::indicator { width:15px; height:15px; border:1px solid #7F929B; border-radius:3px; background:#111D26; }
+            QListWidget::indicator:checked { background:@UI_ACCENT@; border-color:@UI_ACCENT@; image:url("@UI_CHECK@"); }
+        """))
+        self._filter_list_style=self.filter_list.styleSheet()
+        self.filter_list.itemChanged.connect(owner.filter_item_changed);fc.addWidget(self.filter_list,1)
+        bulk=QHBoxLayout();fc.addLayout(bulk);self.filter_bulk_buttons={}
+        for key,label,fn in (("all","모두 선택",lambda:owner.filter_bulk(True)),("none","모두 해제",lambda:owner.filter_bulk(False))):
+            btn=QPushButton(label);btn.setFocusPolicy(Qt.FocusPolicy.NoFocus);btn.clicked.connect(fn);bulk.addWidget(btn,1)
+            btn.setToolTip("현재 목록만 "+("모두 선택" if key=="all" else "모두 해제")+"합니다. 다른 지역·종류는 유지합니다.")
+            btn.setAccessibleName("현재 목록 "+label)
+            self.filter_bulk_buttons[key]=btn
+        # Keep all four actions outside the scrolling list, even in a short
+        # viewport. The existing two bulk actions and two exit actions share
+        # one row, without adding another control.
+        bulk.addSpacing(4)
+        self.filter_back=QPushButton("뒤로");self.filter_apply=QPushButton("적용")
+        for btn,fn in ((self.filter_back,owner.close_filter),(self.filter_apply,owner.apply_filter)):
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus);btn.clicked.connect(fn);bulk.addWidget(btn,1)
+        self.filter_apply.setObjectName("filterApply")
+        self.filter_box.hide();self.setFixedWidth(236 if owner.global_menu else 180)
+        _configure_quick_cursor(self)
+
+    def sizeHint(self):
+        # QScrollArea's cached hint does not follow menu pages. Calculate from
+        # the visible body contents; the controller caps this to the viewport.
+        if not self.filter_box.isHidden():
+            body=self.filter_box.layout().sizeHint()
+            return QSize(self.width(),12+self.close_button.height()+4+body.height())
+        body=self.body.layout().sizeHint()
+        return QSize(self.width(),12+24+4+max(32,body.height()))
+
+    def show_filter_page(self,view,scale):
+        # Snapshot the app's text preference on explicit open, no periodic
+        # font/style or geometry updates and no new persisted setting.
+        px=round(13*scale/100)
+        self.filter_box.setStyleSheet(desktop_qss(f"""
+            QWidget {{font-family:@UI_FONT@; font-size:{px}px;}}
+            QPushButton {{padding:3px 5px;text-align:center;}}
+            QPushButton#filterApply:enabled {{background:@UI_ACCENT@;color:@UI_ACCENT_INK@;font-weight:600;}}
+            QPushButton#filterApply:enabled:hover {{background:@UI_ACCENT_HOVER@;}}
+        """))
+        self.title.setStyleSheet(f"font-size:{round(14*scale/100)}px;")
+        self.close_button.setFixedSize(max(26,px+12),max(24,px+10))
+        self.close_button.setStyleSheet(f"font-size:{px}px;padding:0;text-align:center;")
+        self.filter_list.setMinimumHeight(max(26,px+10))
+        self.filter_list.setMaximumHeight(round(180*scale/100))
+        self.filter_list.setStyleSheet(self._filter_list_style
+            .replace("min-height:24px",f"min-height:{max(24,px+8)}px"))
+        # A single fixed-width popup bounded by the existing viewport gate.
+        self.setFixedWidth(min(view.logical[2],280+round(80*(scale-100)/50)))
+        self.scroll.hide();self.filter_box.show()
+
+    def hide_filter_page(self):
+        self.filter_box.hide();self.scroll.show()
+        self.title.setStyleSheet("");self.close_button.setStyleSheet("")
+        self.close_button.setFixedSize(26,24)
+        self.setFixedWidth(236 if self.controller.global_menu else 180)
+
+    def show_filter_recovery(self,view,scale):
+        # Reuse the original filter action, not a second filter or dialog.
+        # Only explicit follow-up click opens the existing full settings page.
+        px=round(13*scale/100)
+        self.title.setText("필터 공간 부족")
+        self.title.setStyleSheet(f"font-size:{px}px;")
+        self.setFixedWidth(min(view.logical[2],max(236,2*px+260)))
+        for key,button in self.actions.items():button.setVisible(key=="filter")
+        button=self.actions["filter"]
+        button.setText("전체 지도 표시 설정")
+        button.setAccessibleName("전체 지도 표시 설정 열기")
+        button.setToolTip("현재 지역에 한정되지 않는 기존 표시 설정을 엽니다. 설정에서 지역을 선택할 수 있습니다.")
+        button.setStyleSheet(f"font-size:{px}px;padding:4px;text-align:center;")
+        self.filter_recovery_note.setStyleSheet(f"font-size:{px}px;")
+        self.filter_recovery_note.show()
+        self.reset_scroll()
+
+    def hide_filter_recovery(self):
+        self.filter_recovery_note.hide()
+        button=self.actions["filter"]
+        button.setStyleSheet("")
+        button.setText(FLOAT_LABELS["filter"] if self.controller.global_menu else "◈ 지도 필터")
+        button.setAccessibleName("표시 항목" if self.controller.global_menu else "지도 필터")
+        button.setToolTip("")
+        self.title.setStyleSheet("")
+        self.setFixedWidth(236 if self.controller.global_menu else 180)
+        if not self.controller.global_menu:
+            self.title.setText("지도 설정")
+            for action in self.actions.values():action.show()
+
+    def reset_scroll(self):
+        self.scroll.verticalScrollBar().setValue(0)
+
+class MapQuickTools(QObject):
+    def __init__(self,hub,read_view=read_bound_viewport,read_foreground=foreground_hwnd,clock=time.perf_counter,*,global_menu=False):
+        super().__init__(hub)
+        self.hub=hub;self.read_view=read_view;self.read_foreground=read_foreground;self.clock=clock
+        self.global_menu=bool(global_menu);self.menu_page="home";self._capture_ready=None
+        self.launcher_mode=load_game_menu_mode() if self.global_menu else "label"
+        self.view=None;self.snapshot=None;self.button=None;self.panel=None
+        self.last_notice="brief"
+        self.filter_draft=None;self.filter_context=None;self.filter_kind="groups";self.filter_intent={};self.panel_context=None
+        self._filter_recovery=False
+        self._last_visibility_reason=None;self._last_visibility_log=None
+        QApplication.instance().aboutToQuit.connect(self.dispose)
+    def set_launcher_mode(self,mode):
+        if not self.global_menu or mode not in ("label","icon","hidden"):return False
+        if mode!=self.launcher_mode and not save_game_menu_mode(mode):return False
+        self.launcher_mode=mode
+        self.close_panel()
+        if self.button is not None and mode!="hidden":self.button.apply_mode(mode)
+        if mode=="hidden":self.hide()
+        elif self.snapshot is not None:self.refresh(self.snapshot)
+        callback=getattr(self.hub,"refresh_game_menu_mode",None)
+        if callable(callback):callback()
+        return True
+    def _eligibility(self,snap):
+        if self.global_menu and self.launcher_mode=="hidden":return None,"launcher-hidden"
+        if not self.global_menu and not getattr(self.hub.db,"overlay_enabled",False):return None,"overlay-disabled"
+        if getattr(self.hub,"_alert_drag_editor",None) is not None:return None,"drag-editor"
+        if snap is None or not getattr(snap,"window_found",False) or not getattr(snap,"window_hwnd",0):
+            return None,"no-bound-window"
+        if self.global_menu:
+            # Navigation/settings are not pixel-derived. A stale vision frame
+            # does not invalidate a currently bound, visible foreground window.
+            # Keep capture identity and real OS viewport checks below.
+            capture=getattr(getattr(self.hub,"engine",None),"capture",None)
+            if capture is not None and (getattr(capture,"last_hwnd",0)!=snap.window_hwnd
+                    or not capture.binding_current()):
+                return None,"binding-changed"
+        else:
+            if getattr(snap,"mode",None)!="big_map":return None,"not-big-map"
+            if getattr(snap,"big_map_view",None) is None:return None,"no-map-view"
+            if getattr(snap,"big_map_hold_frame",False):return None,"map-hold"
+            if not confirmed_big_map(snap,self.clock()):return None,"stale-frame"
+        fg=self.read_foreground()
+        if fg is None:return None,"foreground-unavailable"
+        allowed={snap.window_hwnd}
+        if self.global_menu:
+            provider=getattr(self.hub,"floating_overlay_hwnd",None)
+            if callable(provider):allowed.add(provider())
+        if fg not in allowed:return None,"foreground-mismatch"
+        view=self.read_view(snap.window_hwnd)
+        # Keep strict original client geometry/foreground gate.
+        if view is None:return None,"viewport-unavailable"
+        if tuple(view.physical)!=tuple(snap.viewport_screen_rect):return None,"viewport-mismatch"
+        return view,"eligible"
+    def _eligible(self,snap):
+        return self._eligibility(snap)[0]
+    def _log_visibility(self,reason):
+        # Use existing refresh cadence. Only log a changed outcome, at most once
+        # every two seconds; Qt visibility is not a claim of screen compositing.
+        now=self.clock()
+        if reason==self._last_visibility_reason:return
+        if self._last_visibility_log is not None and now-self._last_visibility_log<VISIBILITY_LOG_INTERVAL:return
+        self._last_visibility_reason=reason;self._last_visibility_log=now
+        log.info("map_quick_tools visibility=%s",reason)
+    def _ensure(self):
+        if self.button is None:
+            self.button=_QuickButton(self);self.panel=_Panel(self)
+        if self.global_menu and self._capture_ready is None:
+            from .floating_map import apply_capture_policy
+            allow=bool(getattr(getattr(self.hub,"capture_preference",None),"allow_capture",False))
+            for widget in (self.button,self.panel):widget.winId()
+            self._capture_ready=all(apply_capture_policy(w,allow) for w in (self.button,self.panel))
+    def refresh(self,snap):
+        self.snapshot=snap
+        view,reason=self._eligibility(snap)
+        if view is None:
+            self.hide();self._log_visibility(reason);return
+        if self.view is not None and self.view!=view:
+            self.hide();self._log_visibility("viewport-changed");return
+        if (self.filter_draft is not None and self._filter_context(snap)!=self.filter_context) or (self.panel_context is not None and self._filter_context(snap)!=self.panel_context):
+            self.hide();return
+        self.view=view
+        self._ensure()
+        if self.global_menu and not self._capture_ready:
+            self.hide();self._log_visibility("capture-policy-failed");return
+        self._update_labels()
+        rects=quick_rects(view,(self.button.width(),self.button.height()),(self.panel.width(),self.panel.sizeHint().height()))
+        if rects is None:self.hide();self._log_visibility("insufficient-geometry");return
+        if self.button.geometry()!=rects[0]:self.button.setGeometry(rects[0])
+        if self.panel.geometry()!=rects[1]:self.panel.setGeometry(rects[1])
+        if not self.button.isVisible():self.button.show()
+        if self.global_menu:
+            from .floating_map import keep_above_game
+            provider=getattr(self.hub,"floating_overlay_hwnd",lambda:0)
+            engine=getattr(self.hub,"engine",None)
+            keep_above_game(self.button,engine,provider())
+            if self.panel.isVisible():keep_above_game(self.panel,engine,provider())
+        self._log_visibility("qt-visible" if self.button.isVisible() else "qt-not-visible")
+    def _update_labels(self):
+        if self.panel is None:return
+        gps=self.hub.gps.get_snapshot()
+        if self.filter_draft is not None or self._filter_recovery:return
+        if self.global_menu:
+            keys={k for k,_ in FLOAT_MENU_PAGES[self.menu_page]}
+            active=bool(getattr(gps,"active",False))
+            for key,button in self.panel.actions.items():
+                button.setVisible(key in keys)
+                button.setEnabled(key not in ("pause","skip","stop") or active)
+            self.panel.title.setText({"home":"StarAtlas","routes":"경로 · 안내","display":"게임 화면 · 알림","records":"수집 기록"}[self.menu_page])
+            self.panel.actions["pause"].setText("안내 계속" if getattr(gps,"paused",False) else "안내 일시정지")
+            dialog=getattr(self.hub,"_native_map_dialog",None)
+            self.panel.actions["map"].setText("지도 숨기기" if dialog is not None and dialog.isVisible() else "지도 열기")
+            for key,field in FLOAT_OPTIONS.items():
+                self.panel.actions[key].setText(FLOAT_LABELS[key]+" · "+("켜짐" if getattr(self.hub.db,field,False) else "꺼짐"))
+            mode=getattr(self.hub.db,"toast_display_mode","brief")
+            if mode in ("brief","detail"):self.last_notice=mode
+            self.panel.actions["notice"].setText("화면 알림 · "+("꺼짐" if mode=="off" else "켜짐"))
+            self.panel.actions["menu_style"].setText("아이콘 메뉴로 변경" if self.launcher_mode=="label" else "이름 있는 메뉴로 변경")
+            for key in keys:
+                button=self.panel.actions[key]
+                if button.accessibleName()!=button.text():
+                    button.setAccessibleName(button.text())
+            return
+        self.panel.actions["stop"].setVisible(bool(getattr(gps,"active",False) and callable(getattr(self.hub,"stop_current_guidance",None))))
+        self.panel.actions["points"].setText("◈ 지도 지점 "+("켜짐" if self.hub.db.overlay_bigmap_enabled else "꺼짐"))
+        mode=getattr(self.hub.db,"toast_display_mode","brief")
+        if mode in ("brief","detail"):self.last_notice=mode
+        self.panel.actions["notice"].setText("◉ 알림 "+("꺼짐" if mode=="off" else "켜짐"))
+    def toggle(self):
+        if self._eligible(self.snapshot)!=self.view or self.view is None:
+            self.hide();return
+        if self.panel.isVisible():self.close_panel();return
+        self.panel_context=self._filter_context(self.snapshot)
+        if self.global_menu:self.menu_page="home"
+        self._update_labels()
+        self.panel.reset_scroll()
+        self.refresh(self.snapshot)
+        if self.view is None:return
+        self.panel.show()
+        if self.global_menu:self.refresh(self.snapshot)
+    def close_panel(self):
+        # Explicit close/toggle only; moving back to game never discards a draft.
+        self.close_filter(refresh=False);self._clear_filter_recovery();self.panel_context=None
+        if self.global_menu:self.menu_page="home"
+        if self.panel is not None:self.panel.hide()
+    def action(self,key):
+        # Revalidate at click time; never act on an expired map/changed viewport.
+        if (self.view is None or self._eligible(self.snapshot)!=self.view
+                or (self.panel_context is not None and self._filter_context(self.snapshot)!=self.panel_context)):
+            self.hide();return
+        if self._filter_recovery:
+            if key=="filter":
+                self.hide();self.hub.restore();self.hub.select_page("layers")
+            return
+        if key=="filter":
+            self.open_filter();return
+        if self.global_menu:
+            if key in ("routes","display","records","back"):
+                self.menu_page="home" if key=="back" else key
+                self.panel.reset_scroll()
+                self.refresh(self.snapshot);return
+            if key in FLOAT_OPTIONS:
+                field=FLOAT_OPTIONS[key]
+                self.hub.set_option(field,not getattr(self.hub.db,field))
+                self._update_labels();return
+            if key=="map":
+                self.close_panel();self.hub.toggle_floating_map();return
+            if key=="pause":
+                self.hub.toggle_route_pause();return
+            if key=="skip":
+                if getattr(self.hub.gps.get_snapshot(),"active",False):
+                    self.hub.route_action(self.hub.gps.skip_current_waypoint)
+                return
+            direct={"planner":"open_ai_route_direct","saved":"open_saved_route_catalog",
+                    "catalog":"open_public_route_catalog","editor":"open_native_route_editor",
+                    "timer":"open_farm_timer","undo":"undo_auto","daily":"confirm_reset_daily"}
+            if key in direct:
+                self.close_panel();getattr(self.hub,direct[key])();return
+            if key=="supportlog":
+                self.close_panel();self.hub.export_support_logs();return
+            if key=="menu_style":
+                self.set_launcher_mode("icon" if self.launcher_mode=="label" else "label");return
+            if key=="menu_hide":
+                self.set_launcher_mode("hidden");return
+            if key in ("compact","recovery","advanced","history"):
+                self.hide()
+                self.hub.restore()
+                if key=="compact":
+                    self.hub.set_compact_home(True)
+                elif key=="recovery":
+                    self.hub.open_tracking_recovery()
+                else:
+                    self.hub.select_page("records" if key=="history" else "display")
+                return
+        if key=="stop":
+            stop=getattr(self.hub,"stop_current_guidance",None)
+            if callable(stop) and getattr(self.hub.gps.get_snapshot(),"active",False):stop()
+        elif key=="points":
+            self.hub.set_option("overlay_bigmap_enabled",not self.hub.db.overlay_bigmap_enabled)
+        elif key=="notice":
+            current=getattr(self.hub.db,"toast_display_mode","brief")
+            if current in ("brief","detail"):self.last_notice=current
+            mode=self.last_notice if current=="off" else "off"
+            self.hub.set_toast_display_mode(mode)
+            self._update_labels()
+        elif key=="position":
+            self.hide();self.hub._open_alert_drag()
+        elif key=="settings":
+            self.hide();self.hub.restore();self.hub.select_page("layers")
+    def _filter_context(self,snap):
+        return (getattr(self.hub.db,"profile_revision",None),None if self.global_menu else getattr(getattr(snap,"big_map_view",None),"area_id",None))
+    def open_filter(self):
+        if self._filter_recovery or self.view is None or self._eligible(self.snapshot)!=self.view:return
+        from .database import FILTER_GROUPS
+        from .localization_ko import category_label
+        from .native_filter_picker import filter_rows
+        state=self.hub.db.get_filter_state()
+        self.filter_context=self._filter_context(self.snapshot)
+        self.panel_context=self.filter_context
+        self.filter_intent.clear()
+        area=self.filter_context[1]
+        self.filter_draft={kind:set(state[key]) for kind,key in
+                           (("groups","active_groups"),("kibo","selected_kibo_species"),("collect","selected_collect_items"))}
+        self.filter_rows={"groups":[(g["id"],category_label(g["label"])) for g in FILTER_GROUPS if g["id"] not in ("capturable_kibo","collect")]}
+        for kind in ("kibo","collect"):
+            self.filter_rows[kind]=[(r.raw,f"{r.label} · {r.count(area)}곳") for r in filter_rows(self.hub.db,kind) if r.count(area)>0]
+        for btn in self.panel.actions.values():btn.hide()
+        from .ui_text_scale import current_scale
+        self.panel.show_filter_page(self.view,current_scale())
+        self.panel.reset_scroll()
+        self.panel.title.setText("표시 항목 · 전체" if self.global_menu else "표시 항목 · 이 지역")
+        self.filter_tab("groups")
+        self.panel.layout().activate()
+        available=self.view.logical[3]-self.button.height()-16
+        minimum=self.panel.minimumSizeHint()
+        if minimum.height()>available or minimum.width()>self.panel.width():
+            self.close_filter(refresh=False)
+            self._filter_recovery=True
+            self.panel.show_filter_recovery(self.view,current_scale())
+            self.refresh(self.snapshot)
+            return
+        self.refresh(self.snapshot)
+        if self.filter_draft is not None and self.view is not None:self.panel.show()
+    def filter_tab(self,kind):
+        if self.filter_draft is None or kind not in self.filter_rows:return
+        self.filter_kind=kind
+        self._filter_error=""
+        # On explicit tab navigation, show the latest committed state with
+        # this panel's own pending intent layered over it. No extra polling.
+        field={"groups":"active_groups","kibo":"selected_kibo_species","collect":"selected_collect_items"}[kind]
+        picked=set(self.hub.db.get_filter_state()[field])
+        for raw,checked in self.filter_intent.get(kind,{}).items():
+            if checked:picked.add(raw)
+            else:picked.discard(raw)
+        self.filter_draft[kind]=picked
+        for key,btn in self.panel.filter_tabs.items():btn.setChecked(key==kind)
+        listing=self.panel.filter_list;listing._pressed_row=None
+        listing.blockSignals(True);listing.clear()
+        choices=self.filter_draft[kind]
+        for raw,label in self.filter_rows[kind]:
+            item=QListWidgetItem(label);item.setData(Qt.ItemDataRole.UserRole,raw);item.setToolTip(label)
+            item.setFlags(item.flags()|Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if raw in choices else Qt.CheckState.Unchecked)
+            listing.addItem(item)
+        listing.blockSignals(False);self._filter_count()
+    def _filter_count(self):
+        if self.filter_draft is None:return
+        raw={r[0] for r in self.filter_rows[self.filter_kind]}
+        n=len(raw & self.filter_draft[self.filter_kind])
+        pending=any(self.filter_intent.values())
+        mode=("즉시 반영" if self.filter_kind=="groups" else
+              "적용 필요" if self.filter_intent.get(self.filter_kind) else "적용 후 반영")
+        text=f"{n}/{len(raw)} 선택 · {mode}"
+        if pending and not self.filter_intent.get(self.filter_kind):text+=" · 적용 대기"
+        self.panel.filter_title.setText(self._filter_error or text)
+        self.panel.filter_title.setToolTip(text)
+        self.panel.filter_apply.setEnabled(pending)
+        self.panel.filter_apply.setToolTip("키보·채집물 선택을 함께 적용합니다." if pending else "적용할 키보·채집물 변경이 없습니다.")
+        self.panel.filter_back.setText("취소" if pending else "뒤로")
+        self.panel.filter_back.setToolTip("적용 전 키보·채집물 선택만 취소합니다. 지점 종류 변경은 유지됩니다.")
+        # Even when the draft already matches, bulk clicks explicitly
+        # choose every current row; do not disable an unchanged intent.
+        for button in self.panel.filter_bulk_buttons.values():button.setEnabled(bool(raw))
+        for kind,button in self.panel.filter_tabs.items():
+            label={"groups":"지점 종류","kibo":"키보","collect":"채집물"}[kind]
+            button.setText(label+(" •" if self.filter_intent.get(kind) else ""))
+            button.setAccessibleName(label+(" · 적용 대기" if self.filter_intent.get(kind) else ""))
+    def _filter_valid(self):
+        return (self.filter_draft is not None and self.view is not None
+                and self._eligible(self.snapshot)==self.view
+                and self._filter_context(self.snapshot)==self.filter_context)
+    def filter_item_changed(self,item):
+        if not self._filter_valid():
+            self.hide();return
+        self._filter_error=""
+        raw=item.data(Qt.ItemDataRole.UserRole);selected=self.filter_draft[self.filter_kind]
+        checked=item.checkState()==Qt.CheckState.Checked
+        if self.filter_kind=="groups":
+            success=self.hub.route_action(self.hub.db.set_group_enabled,raw,checked)
+            if not self._filter_valid():return
+            if not success:
+                self.filter_tab("groups");self._filter_error="반영 실패 · 다시 선택";self._filter_count();return
+            # Read back the actual committed category state, not stale draft.
+            selected=self.filter_draft["groups"]=set(self.hub.db.get_filter_state()["active_groups"])
+        before=raw in selected
+        if checked:selected.add(raw)
+        else:selected.discard(raw)
+        if self.filter_kind!="groups" and before!=checked:
+            self.filter_intent.setdefault(self.filter_kind,{})[raw]=checked
+        self._filter_count()
+    def filter_bulk(self,checked):
+        if not self._filter_valid():
+            self.hide();return
+        self._filter_error=""
+        raw={r[0] for r in self.filter_rows[self.filter_kind]}
+        proposed=set(self.filter_draft[self.filter_kind])
+        if checked:proposed.update(raw)
+        else:proposed.difference_update(raw)
+        if self.filter_kind=="groups":
+            actual=set(self.hub.db.get_filter_state()["active_groups"])
+            special=actual & {"capturable_kibo","collect"}
+            success=self.hub.route_action(self.hub.db.update_filters,active_groups=sorted((proposed-{"capturable_kibo","collect"})|special))
+            if not self._filter_valid():return
+            if not success:
+                self.filter_tab("groups");self._filter_error="반영 실패 · 다시 선택";self._filter_count();return
+        if self.filter_kind!="groups":
+            # Bulk is explicit intent for every shown item, including unchanged draft rows.
+            self.filter_intent.setdefault(self.filter_kind,{}).update({value:checked for value in raw})
+        self.filter_draft[self.filter_kind]=proposed
+        self.filter_tab(self.filter_kind)
+    def apply_filter(self):
+        if (self.filter_draft is None or self.view is None
+                or self._eligible(self.snapshot)!=self.view
+                or self._filter_context(self.snapshot)!=self.filter_context):
+            self.hide();return
+        # Merge explicit item/bulk intent, not a stale full visible-area snapshot.
+        # Changes elsewhere in the same area survive unless this panel explicitly edited them.
+        actual=self.hub.db.get_filter_state()
+        groups=set(actual["active_groups"]);updates={}
+        for key,kind,field in (("capturable_kibo","kibo","selected_kibo_species"),
+                               ("collect","collect","selected_collect_items")):
+            intent=self.filter_intent.get(kind,{})
+            if not intent:continue
+            visible={r[0] for r in self.filter_rows[kind]}
+            changes={raw:checked for raw,checked in intent.items() if raw in visible}
+            if not changes:continue
+            current=set(actual[field]);picked=set(current)
+            for raw,checked in changes.items():
+                if checked:picked.add(raw)
+                else:picked.discard(raw)
+            if any(changes.values()):groups.add(key)
+            elif not picked:groups.discard(key)
+            if picked!=current:updates[field]=sorted(picked)
+        # Single existing local filter transaction; no capture or route mutation.
+        if updates or groups!=set(actual["active_groups"]):
+            success=self.hub.route_action(self.hub.db.update_filters,active_groups=sorted(groups),**updates)
+            if not self._filter_valid():return
+            if not success:
+                self._filter_error="적용 실패 · 다시 시도";self._filter_count();return
+        self.close_filter()
+    def close_filter(self,refresh=True):
+        if self.filter_draft is None:return
+        self.filter_draft=None;self.filter_context=None;self.filter_intent.clear()
+        self.panel.hide_filter_page()
+        self.panel.reset_scroll()
+        if self.global_menu:self._update_labels()
+        else:
+            self.panel.title.setText("지도 설정")
+            for btn in self.panel.actions.values():btn.show()
+        if refresh and self.view is not None:self.refresh(self.snapshot)
+
+    def _clear_filter_recovery(self):
+        if self._filter_recovery:
+            self._filter_recovery=False
+            self.panel.hide_filter_recovery()
+
+    def hide(self):
+        self.close_filter(refresh=False);self._clear_filter_recovery();self.panel_context=None
+        self.view=None
+        if self.button is not None:self.button.hide()
+        if self.panel is not None:self.panel.hide()
+    def dispose(self):
+        self.hide()
+        for widget in (self.button,self.panel):
+            if widget is not None:widget.deleteLater()
+        self.button=self.panel=None

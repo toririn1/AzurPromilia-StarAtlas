@@ -7,10 +7,15 @@ from PyQt6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterP
 
 from .font_ko import ko_font
 from .database import COLLECT_ICON_DIR, KIBO_PIXEL_DIR, RAW_APBM_DIR
+from .local_kibo_icons import PREFIX as LOCAL_KIBO_PREFIX, resolve_url
 
 
 @lru_cache(maxsize=256)
 def _icon(url: str) -> QImage:
+    if url.startswith(LOCAL_KIBO_PREFIX):
+        path=resolve_url(url)
+        image=QImage(str(path)) if path is not None else QImage()
+        return image if not image.isNull() else QImage(str(RAW_APBM_DIR/"maps/poi/icons/kibo.png"))
     if url.startswith("/static/assets/kibo_pixels/"):
         path = KIBO_PIXEL_DIR / url.rsplit("/", 1)[1]
     elif url.startswith("/static/assets/collect_icons/"):
@@ -46,7 +51,7 @@ def habitat_sprite(url: str, name: str, radius: int, font_px: int, status: str, 
     painter.drawEllipse(QPointF(0, 0), radius, radius)
     painter.restore()
 
-    smooth = not url.startswith("/static/assets/kibo_pixels/")
+    smooth = not url.startswith(("/static/assets/kibo_pixels/",LOCAL_KIBO_PREFIX))
     sprite = _icon(url).scaled(
         2 * radius, 2 * radius, Qt.AspectRatioMode.KeepAspectRatio,
         Qt.TransformationMode.SmoothTransformation if smooth else Qt.TransformationMode.FastTransformation,
@@ -65,7 +70,13 @@ def habitat_sprite(url: str, name: str, radius: int, font_px: int, status: str, 
     return image, cx, cy
 
 
-def place_habitat(occupied_cells, x, y, width, height, ax, ay, cell_w, cell_h, bounds):
+def habitat_cluster_cell(poi, inv_scale, ui_scale, scale, has_search):
+    # A selected species is not a reason to disable low-zoom LOD. A cluster
+    # is a count/aggregate only; individual coordinates reappear at high zoom.
+    return 64.0*ui_scale*scale if poi.get("species") and inv_scale<.85 and not has_search else 0.0
+
+
+def place_habitat(occupied_cells, x, y, width, height, ax, ay, cell_w, cell_h, bounds, max_offset=72.):
     """Reserve a world-anchored footprint on a pan-plan rebuild. Return the screen offset."""
     left_edge, top_edge, right_edge, bottom_edge = bounds
     on_map = left_edge <= x <= right_edge and top_edge <= y <= bottom_edge
@@ -75,6 +86,7 @@ def place_habitat(occupied_cells, x, y, width, height, ax, ay, cell_w, cell_h, b
         if on_map:
             left = max(left_edge, min(right_edge - width, left))
             top = max(top_edge, min(bottom_edge - height, top))
+        if math.hypot(left+ax-x,top+ay-y)>max_offset:return None
         cols = range(math.floor(left / cell_w), math.floor((left + width) / cell_w) + 1)
         rows = range(math.floor(top / cell_h), math.floor((top + height) / cell_h) + 1)
         if any((c, r) in occupied_cells for c in cols for r in rows):
@@ -85,7 +97,8 @@ def place_habitat(occupied_cells, x, y, width, height, ax, ay, cell_w, cell_h, b
     offset = claim(0, 0)
     if offset is not None:
         return offset
-    for ring in range(1, 9):
+    max_ring=min(8,math.ceil(max_offset/max(1,min(width//2+2,height//2+2))))
+    for ring in range(1, max_ring+1):
         dx, dy = ring * (width // 2 + 2), ring * (height // 2 + 2)
         for ox, oy in ((dx, 0), (-dx, 0), (0, dy), (0, -dy), (dx, dy), (-dx, dy), (dx, -dy), (-dx, -dy)):
             offset = claim(ox, oy)

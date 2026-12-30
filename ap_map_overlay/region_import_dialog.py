@@ -3,10 +3,12 @@ from PyQt6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QComboBox,QS
                              QWidget,QFormLayout,QCheckBox,QPushButton,QTextEdit,QMessageBox)
 from .regional_import_service import CATEGORY_LABELS, available_regions, preview, apply_confirmed
 from .localization_ko import area_label
+from .ai_dialog_theme import apply_ai_theme
 
 class RegionImportDialog(QDialog):
     def __init__(self, db, parent=None):
         super().__init__(parent)
+        apply_ai_theme(self)
         self.db=db; self.current_preview=None; self.rows={}
         self.setWindowTitle("지역 탐험 기록 가져오기")
         self.setMinimumWidth(570)
@@ -28,6 +30,7 @@ class RegionImportDialog(QDialog):
         self.result=QTextEdit();self.result.setReadOnly(True);self.result.setMinimumHeight(130)
         layout.addWidget(self.result)
         buttons=QHBoxLayout();self.preview_button=QPushButton("미리보기");self.apply_button=QPushButton("완료 지점 적용")
+        self.apply_button.setObjectName("aiPrimary")
         self.close_button=QPushButton("닫기")
         for b in (self.preview_button,self.apply_button,self.close_button):buttons.addWidget(b)
         layout.addLayout(buttons)

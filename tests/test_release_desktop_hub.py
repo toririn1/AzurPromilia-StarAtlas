@@ -77,7 +77,7 @@ class ReleaseHubTests(unittest.TestCase):
     def api(self, path, payload=None):
         req = Request(f"http://127.0.0.1:{self.port}{path}",
                       data=json.dumps(payload).encode() if payload is not None else None,
-                      headers={"Content-Type": "application/json"})
+                      headers={"Content-Type": "application/json", "X-StarAtlas-Local": "1"})
         with urlopen(req, timeout=5) as response:
             return json.load(response)
 

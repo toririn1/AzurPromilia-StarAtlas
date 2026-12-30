@@ -40,7 +40,7 @@ class ModuleTestCase(unittest.TestCase):
             s.big_map_view.left, s.big_map_view.top, s.big_map_view.scale)
 
     def client(self):
-        return self.enterContext(TestClient(create_web_app(self.db, self.engine, gps=self.gps)))
+        return self.enterContext(TestClient(create_web_app(self.db, self.engine, gps=self.gps), base_url="http://127.0.0.1", headers={"X-StarAtlas-Local": "1"}))
 
     def hub(self):
         hub = ControlHubWindow(self.db, self.engine, self.gps, tray_enabled=False, show_startup_notes=False)

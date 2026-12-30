@@ -1,0 +1,243 @@
+"""Isolated native map tests: no live game, capture, network or profile writes."""
+import os
+os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
+from pathlib import Path
+import tempfile
+import unittest
+from time import perf_counter
+from types import SimpleNamespace as S
+from unittest.mock import Mock, patch
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QApplication
+from ap_map_overlay import app_meta, workshop_client
+from ap_map_overlay.database import MapDatabase
+from ap_map_overlay.gps_router import GpsNavigator,GpsSnapshot,GpsWaypoint,native_point_in_bounds
+from ap_map_overlay.native_map_dialog import NativeMapDialog
+from ap_map_overlay.workspace_windows import configure_workspace
+from ap_map_overlay.floating_map import FloatingPreferences,load_preferences,save_preferences,guidance_summary
+
+class FloatingMapTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app=QApplication.instance() or QApplication([])
+        cls.app.setQuitOnLastWindowClosed(False)
+    def setUp(self):
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory(prefix="floating-map-")))
+        self.enterContext(patch.object(app_meta,"state_dir",lambda:self.root))
+        self.db=MapDatabase(state_file=self.root/"progress.json")
+        self.gps=GpsNavigator(self.db,self.root/"gps.json")
+        self.poi=next(p for p in self.db.poi_by_id.values() if p.area_id==100000 and native_point_in_bounds(self.db.areas[p.area_id],p.native_px,p.native_py))
+        self.pos=(self.poi.area_id,self.poi.native_px,self.poi.native_py)
+        self.snap=S(window_found=True,mode="overworld",player_known=True,minimap_confidence=.9,
+                    capture_mono=perf_counter(),active_area_id=self.pos[0],
+                    player_npx=self.pos[1],player_npy=self.pos[2])
+        self.engine=S(get_snapshot=lambda:self.snap)
+        self.dialog=configure_workspace(NativeMapDialog(None,self.db,self.gps,self.engine))
+        self.addCleanup(self.dialog.close)
+        self.addCleanup(self.app.processEvents)
+    def state(self):
+        p=self.poi
+        w=GpsWaypoint("waypoint",p.area_id,p.world_x,p.world_z,p.native_px,p.native_py)
+        return GpsSnapshot(gps_version=1,active_area_id=p.area_id,waypoints=(w,))
+    def test_display_assets_color_and_aligned(self):
+        from ap_map_overlay.native_map_dialog import load_display_atlas
+        from ap_map_overlay.app_meta import resource_root
+        from PyQt6.QtGui import QImage
+        import cv2
+        import numpy as np
+        for aid in (100000,101000,200000,701001):
+            with self.subTest(aid=aid):
+                img=load_display_atlas(aid)
+                self.assertIsNotNone(img)
+                self.assertEqual(img.width(),img.height())
+                self.assertLessEqual(img.width(),2048)
+                small=img.scaled(256,256).convertToFormat(QImage.Format.Format_RGB888)
+                ptr=small.constBits();ptr.setsize(small.sizeInBytes())
+                pixels=np.frombuffer(ptr,np.uint8).reshape(256,small.bytesPerLine())[:,:768].reshape(256,256,3)
+                spread=np.ptp(pixels.astype(np.int16),axis=2).mean()
+                if aid==701001:
+                    self.assertEqual(spread,0)
+                else:
+                    self.assertGreater(spread,5)
+                    ref=cv2.imdecode(np.fromfile(resource_root()/"native_atlas"/str(aid)/"reference.jpg",np.uint8),cv2.IMREAD_GRAYSCALE)
+                    ref=cv2.resize(ref,(256,256))
+                    gray=cv2.cvtColor(pixels,cv2.COLOR_RGB2GRAY)
+                    self.assertGreater(np.corrcoef(ref.ravel(),gray.ravel())[0,1],.97)
+
+    def test_settings_roundtrip_and_invalid(self):
+        p=self.root/"floating.json"
+        self.assertEqual(load_preferences(p),FloatingPreferences())
+        pref=FloatingPreferences(False,70,(10,20,800,500))
+        self.assertTrue(save_preferences(pref,p));self.assertEqual(load_preferences(p),pref)
+        p.write_text('{"compact":1,"opacity":0,"geometry":[0,0,-1,200]}')
+        self.assertEqual(load_preferences(p),FloatingPreferences())
+    def test_same_window_compact_follow_lock_and_hide(self):
+        d=self.dialog
+        before=(self.gps.get_snapshot(),self.db.state_version)
+        d.show_floating();self.app.processEvents()
+        self.assertTrue(d.isVisible());self.assertTrue(d._floating)
+        self.assertTrue(d.windowFlags()&Qt.WindowType.WindowStaysOnTopHint)
+        self.assertEqual(d.windowType(),Qt.WindowType.Tool)
+        self.assertTrue(d.windowFlags()&Qt.WindowType.FramelessWindowHint)
+        self.assertTrue(d.windowFlags()&Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.assertTrue(d._float_compact);self.assertFalse(d.mode_controls.isVisible())
+        d._set_float_hover(False);self.assertFalse(d.float_menu.isVisible())
+        before_canvas=d.canvas.geometry()
+        d._set_float_hover(True);self.app.processEvents()
+        self.assertTrue(d.float_header.isVisible())
+        self.assertIs(d.float_menu.parentWidget(),d.canvas)
+        self.assertEqual(d.canvas.geometry(),before_canvas)
+        d._set_float_hover(False);self.assertFalse(d.float_menu.isVisible())
+        self.snap.capture_mono=perf_counter()
+        d.refresh_existing(self.snap,self.state())
+        self.assertIsNotNone(d.canvas.player);self.assertTrue(d.canvas.destination_line)
+        self.assertIn("직선",d.float_status.text())
+        d._manual_pan();self.assertFalse(d.float_follow.isChecked())
+        d.float_follow.setChecked(True)
+        d._set_float_compact(False);self.app.processEvents()
+        self.assertTrue(d.mode_controls.isVisible())
+        self.assertFalse(d.windowFlags()&Qt.WindowType.WindowDoesNotAcceptFocus)
+        d.float_opacity.setCurrentIndex(d.float_opacity.findData(70))
+        d._lock_floating();self.app.processEvents()
+        self.assertTrue(d.windowFlags()&Qt.WindowType.WindowTransparentForInput)
+        self.assertTrue(d.windowFlags()&Qt.WindowType.WindowDoesNotAcceptFocus)
+        d.hide_floating();self.app.processEvents()
+        self.assertFalse(d.isVisible())
+        with patch.object(d,"_reload_points",side_effect=AssertionError("hidden update")):
+            d.refresh_existing(self.snap,self.state())
+        self.assertEqual(load_preferences().opacity,70)
+        d.show_floating();self.app.processEvents()
+        self.assertFalse(d._float_locked)
+        self.assertFalse(d.windowFlags()&Qt.WindowType.WindowTransparentForInput)
+        d.leave_floating();self.app.processEvents()
+        self.assertFalse(d._floating)
+        self.assertFalse(d.windowFlags()&Qt.WindowType.WindowStaysOnTopHint)
+        self.assertFalse(d.float_header.isVisible())
+        self.assertEqual((self.gps.get_snapshot(),self.db.state_version),before)
+    def test_hover_click_zoom_bulk_and_type_selection_without_hub(self):
+        from PyQt6.QtCore import QPoint,QPointF
+        from PyQt6.QtGui import QWheelEvent
+        from PyQt6.QtTest import QTest
+        from ap_map_overlay.native_filter_picker import filter_rows
+        d=self.dialog
+        self.db.update_filters(selected_kibo_species=[],selected_collect_items=[])
+        before=self.gps.get_snapshot()
+        d.show_floating();self.app.processEvents()
+        self.snap.capture_mono=perf_counter();d.refresh_existing(self.snap,self.state())
+        with patch("ap_map_overlay.native_map_dialog.QCursor.pos",return_value=d.mapToGlobal(d.rect().center())):
+            d._set_float_hover(True);self.app.processEvents()
+            self.assertTrue(d.float_bulk["kibo"][0].isVisible())
+            self.assertTrue(d.float_bulk["collect"][0].isVisible())
+            self.assertTrue(d.float_zoom_in.isVisible());self.assertTrue(d.float_zoom_out.isVisible())
+            self.assertFalse(d.float_btn.isVisible())
+            original=d.canvas.geometry();initial=d.canvas.span
+            QTest.mouseClick(d.float_zoom_in,Qt.MouseButton.LeftButton)
+            self.assertLess(d.canvas.span,initial)
+            zoomed=d.canvas.span
+            self.snap.capture_mono=perf_counter();d.refresh_existing(self.snap,self.state())
+            self.assertEqual(d.canvas.span,zoomed)
+            QTest.mouseClick(d.float_zoom_out,Qt.MouseButton.LeftButton)
+            self.assertAlmostEqual(d.canvas.span,initial)
+            local=QPointF(d.canvas.width()/2,d.canvas.height()*.85)
+            ev=QWheelEvent(local,QPointF(d.canvas.mapToGlobal(local.toPoint())),QPoint(),QPoint(0,120),
+                           Qt.MouseButton.NoButton,Qt.KeyboardModifier.NoModifier,Qt.ScrollPhase.NoScrollPhase,False)
+            self.app.sendEvent(d.canvas,ev)
+            self.assertLess(d.canvas.span,initial)
+            for kind,field,group in (("kibo","selected_kibo_species","capturable_kibo"),
+                                      ("collect","selected_collect_items","collect")):
+                check,detail=d.float_bulk[kind]
+                QTest.mouseClick(check,Qt.MouseButton.LeftButton,pos=QPoint(8,check.height()//2))
+                expected={r.raw for r in filter_rows(self.db,kind)}
+                state=self.db.get_filter_state()
+                self.assertTrue(expected);self.assertEqual(set(state[field]),expected)
+                self.assertIn(group,state["active_groups"])
+                self.assertEqual(check.checkState(),Qt.CheckState.Checked)
+                QTest.mouseClick(detail,Qt.MouseButton.LeftButton);self.app.processEvents()
+                self.assertTrue(d.float_filter_btn.isChecked())
+                self.assertTrue(d.float_type_list.isVisible())
+                self.assertGreater(d.float_type_list.count(),0)
+                item=d.float_type_list.item(0);raw=item.data(Qt.ItemDataRole.UserRole)
+                item.setCheckState(Qt.CheckState.Unchecked)
+                self.assertNotIn(raw,self.db.get_filter_state()[field])
+                self.assertEqual(check.checkState(),Qt.CheckState.PartiallyChecked)
+                QTest.mouseClick(check,Qt.MouseButton.LeftButton,pos=QPoint(8,check.height()//2))
+                self.assertEqual(set(self.db.get_filter_state()[field]),expected)
+                QTest.mouseClick(check,Qt.MouseButton.LeftButton,pos=QPoint(8,check.height()//2))
+                self.assertEqual(self.db.get_filter_state()[field],[])
+                self.assertNotIn(group,self.db.get_filter_state()["active_groups"])
+                d.float_filter_btn.setChecked(False)
+            self.assertEqual(d.canvas.geometry(),original)
+            self.assertTrue(d._float_compact)
+            self.assertEqual(self.gps.get_snapshot(),before)
+            self.assertTrue(d.canvas.rect().contains(d.float_menu.geometry()))
+            d._set_float_hover(False)
+            self.assertFalse(d.float_menu.isVisible())
+
+    def test_selected_point_stays_in_compact_map(self):
+        d=self.dialog;d.show_floating();self.app.processEvents()
+        self.snap.capture_mono=perf_counter();d.refresh_existing(self.snap,self.state())
+        self.assertTrue(d.canvas.markers)
+        pid=next(iter(d.canvas.markers))
+        d._select(pid)
+        self.assertTrue(d._float_compact)
+        self.assertTrue(d.float_point_box.isVisible())
+        self.assertTrue(d.float_point_mark.isEnabled())
+        self.assertEqual(d.float_point_mark.text(),d.mark_btn.text())
+
+    def test_uncertain_position_hides_bearing(self):
+        d=self.dialog;d.show_floating()
+        self.snap.capture_mono=perf_counter()-3
+        d.refresh_existing(self.snap,self.state())
+        self.assertIsNone(d.canvas.player)
+        self.assertFalse(d.canvas.destination_line)
+        self.assertIn("위치 확인",d.float_status.text())
+        self.assertIn("일시정지",guidance_summary(S(waypoints=[1],completed=False,active_idx=0,paused=True),None,{}))
+    def test_global_and_fallback_share_one_debounce(self):
+        import threading
+        from ap_map_overlay.gpu_overlay_controller import D3D11FrameLockedOverlay
+        callback=Mock()
+        fake=S(_interactive_lock=threading.Lock(),_hotkey_last_mono={},floating_map_request=callback)
+        with patch("ap_map_overlay.gpu_overlay_controller.time.perf_counter",side_effect=[10.,10.05,11.]):
+            for _ in range(3):D3D11FrameLockedOverlay.request_floating_map(fake)
+        self.assertEqual(callback.call_count,2)
+
+    def test_independent_f9_poll_and_native_paths(self):
+        from ap_map_overlay.floating_map import FloatingHotkeyPoll
+        read=Mock(side_effect=[0,0x8001,0x8000,0,1,0,0x8001,0])
+        eligible=Mock(side_effect=[True,True,False])
+        request=Mock()
+        poll=FloatingHotkeyPoll(read,eligible,request)
+        for _ in range(8):poll.poll()
+        self.assertEqual(request.call_count,2)
+        self.assertEqual(request.call_args.kwargs["source"],"ui_poll:F9")
+        poll.read_key=Mock(return_value=0x8000)
+        poll.eligible=Mock(return_value=True)
+        poll.native();poll.poll()
+        self.assertEqual(request.call_count,3)
+        self.assertEqual(request.call_args.kwargs["source"],"wm_hotkey:F9")
+
+    def test_repair_z_order_only_when_needed_and_game_focused(self):
+        import win32gui as g
+        import win32con as c
+        from ap_map_overlay.floating_map import keep_above_game
+        own,game,overlay=100,200,300
+        widget=S(winId=lambda:own)
+        engine=S(capture=S(last_hwnd=game,binding_current=lambda:True))
+        with patch.object(QApplication,"platformName",return_value="windows"),patch.object(g,"IsWindow",return_value=True),patch.object(g,"GetForegroundWindow",return_value=game) as fg,patch.object(g,"GetWindow",return_value=overlay) as order,patch.object(g,"GetWindowLong",return_value=c.WS_EX_TOPMOST),patch.object(g,"SetWindowPos") as raise_win:
+            self.assertTrue(keep_above_game(widget,engine,overlay))
+            self.assertEqual(raise_win.call_count,1)
+            self.assertTrue(raise_win.call_args.args[-1]&c.SWP_NOACTIVATE)
+            order.return_value=0
+            self.assertFalse(keep_above_game(widget,engine,overlay))
+            fg.return_value=999
+            order.return_value=overlay
+            self.assertFalse(keep_above_game(widget,engine,overlay))
+            self.assertEqual(raise_win.call_count,1)
+
+    def test_privacy_failure_refuses_show(self):
+        d=self.dialog
+        with patch("ap_map_overlay.native_map_dialog.apply_capture_policy",return_value=False),patch("ap_map_overlay.native_map_dialog.QMessageBox.warning") as warn:
+            d.show_floating()
+            self.assertFalse(d.isVisible());warn.assert_called_once()
+
+if __name__=="__main__":unittest.main()

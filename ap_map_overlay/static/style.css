@@ -530,6 +530,9 @@ body {
 }
 
 .gps-btn-row .gps-mini-btn { padding-inline: 2px; white-space: nowrap; }
+.gps-guide-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; }
+.gps-guide-legend span { flex: 1 1 165px; min-width: 0; font-size: 11px; line-height: 1.4; color: var(--ink-secondary); }
+.gps-guide-legend button { flex: 0 0 auto; white-space: nowrap; }
 #activeProfile { display:inline-block; max-width:7em; white-space:nowrap; overflow:hidden;
   text-overflow:ellipsis; vertical-align:bottom; color:var(--accent-mint); }
 

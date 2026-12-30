@@ -139,6 +139,10 @@
           <button type="button" class="gps-mini-btn" id="btnGpsUndo" disabled>한 단계 되돌리기</button>
           <button type="button" class="gps-mini-btn danger-mini" id="btnGpsClear" disabled>현재 경로 삭제</button>
         </div>
+        <div class="gps-guide-legend">
+          <span>실선: 원래 경로 · 점선: 현재 위치에서 다음 지점까지 직선 안내 (실제 이동 가능성 미확인)</span>
+          <button type="button" class="gps-mini-btn" id="btnFocusPlayerRoute" title="현재 위치를 지도 중앙에 표시합니다. 위치 미확인 시 전체 지도를 표시합니다.">캐릭터 위치 찾기</button>
+        </div>
         <div class="segment-grid" id="gpsRouteSegments" role="group" aria-label="경로 구간의 시작점부터 안내" hidden></div>
         <select id="gpsPresetSelect" class="gps-preset-select" aria-label="기본 탐색 경로를 내 경로로 불러오기">
           <option value="">기본 탐색 경로 불러오기…</option>
@@ -443,6 +447,7 @@
     </div>
   </main>
 
+  <script src="/static/modules/local_api.js?v=__ASSET_VER__"></script>
   <script src="/static/modules/detect_radius.js?v=__ASSET_VER__"></script>
   <script src="/static/modules/workshop_author.js?v=__ASSET_VER__"></script>
   <script src="/static/app.js?v=__ASSET_VER__"></script>

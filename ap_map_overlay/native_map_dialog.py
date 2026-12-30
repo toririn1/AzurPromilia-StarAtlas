@@ -1,0 +1,1254 @@
+"""On-demand native atlas viewer; static map, no capture/HTTP/WebView/timers."""
+from math import isfinite,hypot
+from time import perf_counter
+from collections import defaultdict
+from functools import lru_cache
+from heapq import nsmallest
+from datetime import datetime,timezone
+import hashlib
+from PyQt6.QtCore import Qt,QPointF,QRectF,QSize,QRect,QTimer,QEvent
+from PyQt6.QtGui import QColor,QImage,QImageReader,QPainter,QPainterPath,QPen,QPolygonF,QTransform,QIcon,QPixmap,QCursor
+from PyQt6.QtWidgets import (QDialog,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QComboBox,QSplitter,
+    QPushButton,QMessageBox,QLineEdit,QListWidget,QListWidgetItem,QGridLayout,QSizeGrip,QApplication,QScrollArea,QCheckBox)
+from .app_meta import resource_root
+from .ai_dialog_theme import apply_ai_theme
+from .display_atlas import load_display_atlas
+from .public_route_catalog_dialog import REGIONS
+from .tracking_status import classify_tracking
+from .gps_router import native_point_in_bounds
+from .database import KIBO_PIXEL_DIR,COLLECT_ICON_DIR,RAW_APBM_DIR,FILTER_GROUPS,AREA_ID_TO_KEY
+from .local_kibo_icons import PREFIX as LOCAL_KIBO_PREFIX, resolve_url
+from .localization_ko import category_label
+from .floating_map import (FloatingPreferences, OPACITIES, load_preferences, save_preferences,
+                           guidance_summary, apply_capture_policy, restore_game_focus, keep_above_game)
+
+def _known_position(snap,enabled,areas,now=None):
+    """Conservative accepted-display gate; capture time is NOT a proof of pose age."""
+    if classify_tracking(snap,enabled=enabled)!="fix":return None
+    now=perf_counter() if now is None else now
+    t=getattr(snap,"capture_mono",0.)
+    if type(t) not in (int,float) or not isfinite(t) or not 0<=now-t<=1.:return None
+    aid=snap.active_area_id
+    x,y=snap.player_npx,snap.player_npy
+    if aid not in areas or not native_point_in_bounds(areas[aid],x,y):return None
+    return aid,x,y
+
+# Static candidate categories, not assertions about current spawn/open state.
+_NEAR_GROUPS=(("키보",("capturable_kibo","kibo_spawn","boss")),
+              ("채집",("collect",)),("상자",("chest","daily_chest")),
+              ("알",("egg","refresh_egg")))
+_NEAR_LIMIT=15
+_ICON_LIMIT=60
+
+def _near_group(p):
+    return next((label for label,cats in _NEAR_GROUPS if p.category in cats or
+                 (label=="채집" and p.group_id=="collect")), "기타")
+
+def _near_label(db,p):
+    if p.species:
+        return " / ".join(db.kibo_display_label(raw) for raw in p.species)
+    return p.name_ko or p.name
+
+def _near_icon(db,p):
+    # In an unfiltered nearby list a compound habitat has multiple candidates.
+    # Preserve the exact selected species URL from filtered map rows elsewhere.
+    if p.species:
+        urls=tuple(db._kibo_species.get(raw,{}).get("icon_url","/assets/icon/kibo.png") for raw in p.species)
+        return urls[0] if len(urls)==1 else urls
+    if p.group_id=="collect":
+        return db._collect_items.get(p.name,{}).get("icon_url","")
+    return "/assets/icon/"+p.icon_rel if p.icon_rel else ""
+
+@lru_cache(maxsize=1024)
+def _small_icon(url):
+    if isinstance(url,tuple):
+        # Local-only composite of verified candidates, never a fake species.
+        imgs=[]
+        for one in url:
+            if len(imgs)>=2:break
+            if one=="/assets/icon/kibo.png":continue
+            im=_small_icon(one)
+            if im is not None:imgs.append(im)
+        if not imgs:return _small_icon("/assets/icon/kibo.png")
+        image=QImage(24,24,QImage.Format.Format_ARGB32_Premultiplied);image.fill(Qt.GlobalColor.transparent)
+        p=QPainter(image)
+        for index,im in enumerate(imgs):
+            pic=im.scaled(QSize(16,16),Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.FastTransformation)
+            p.drawImage(QPointF(0 if index==0 else 8,1 if index==0 else 8),pic)
+        if len(url)>len(imgs):
+            p.setPen(Qt.PenStyle.NoPen);p.setBrush(QColor(21,43,48,235));p.drawRoundedRect(QRectF(12,0,12,10),2,2)
+            p.setPen(QColor("#EAF2F4"));f=p.font();f.setPixelSize(7);f.setBold(True);p.setFont(f)
+            p.drawText(QRectF(12,0,12,10),Qt.AlignmentFlag.AlignCenter,f"+{len(url)-len(imgs)}")
+        p.end();return image
+    if url.startswith(LOCAL_KIBO_PREFIX):
+        path=resolve_url(url)
+        if path is None:return _small_icon("/assets/icon/kibo.png")
+        root=path.parent;name=path.name
+    elif url.startswith("/static/assets/kibo_pixels/"):
+        root=KIBO_PIXEL_DIR;name=url.rsplit("/",1)[-1]
+    elif url.startswith("/static/assets/collect_icons/"):
+        root=COLLECT_ICON_DIR;name=url.rsplit("/",1)[-1]
+    elif url.startswith("/assets/icon/"):
+        root=RAW_APBM_DIR/"maps/poi/icons";name=url.removeprefix("/assets/icon/")
+    else:return None
+    # Only local static files under the known resource paths.
+    path=(root/name).resolve()
+    if not path.is_relative_to(root.resolve()) or path.suffix.lower()!=".png":return None
+    reader=QImageReader(str(path));size=reader.size()
+    if not size.isValid():return _small_icon("/assets/icon/kibo.png") if url.startswith(LOCAL_KIBO_PREFIX) else None
+    size.scale(QSize(24,24),Qt.AspectRatioMode.KeepAspectRatio);reader.setScaledSize(size)
+    img=reader.read()
+    if img.isNull() and url.startswith(LOCAL_KIBO_PREFIX):return _small_icon("/assets/icon/kibo.png")
+    return None if img.isNull() else img
+
+def _near_candidates(db,aid,x,y,radius,group="",query=""):
+    wx,wz=db.areas[aid].projection.pixel_to_world(x,y)
+    groups=defaultdict(list);q=query.casefold().strip()
+    rr=radius*radius
+    for p in db.pois_by_area.get(aid,()):
+        dx,dz=p.world_x-wx,p.world_z-wz;d2=dx*dx+dz*dz
+        if d2>rr:continue
+        g=_near_group(p)
+        if group and g!=group:continue
+        if q and q not in (_near_label(db,p)+" "+p.name+" "+g+" "+category_label(p.category_label)).casefold():continue
+        groups[g].append((d2,p.id,p))
+    return [(g,len(groups[g]),nsmallest(_ICON_LIMIT if group else _NEAR_LIMIT,groups[g],key=lambda v:(v[0],v[1])))
+            for g in [label for label,_ in _NEAR_GROUPS]+["기타"] if groups.get(g)]
+
+
+def _single_destination_payload(db,pid,aid):
+    """Coordinate-only one-point route; do not change exploration completion."""
+    from . import route_catalog as rc
+    from .easy_route_core import selected_points
+    area=db.areas.get(aid)
+    if area is None:raise ValueError("지도 지역을 확인해 주세요.")
+    p=selected_points([pid],aid,db.poi_by_id,area,native_point_in_bounds)[0]
+    name=_near_label(db,p).strip()[:120]
+    if not name:raise ValueError("지점 이름을 확인해 주세요.")
+    coords=[p.native_px,p.native_py]
+    digest=hashlib.sha256(rc._encode([aid,pid,coords,name])).hexdigest()
+    route={"schema":rc.SCHEMA,"source":"local-route-draft","route_id":digest,"version":"1",
+           "name":name,"region":aid,"coord_frame":rc.NATIVE,
+           "strokes":[{"id":"1","label":name,"closed":False,"points":[coords]}],
+           "provenance":{"url":"local://staratlas/easy-route","revision":"local-single-v1:"+digest,
+             "retrieved_at":datetime.now(timezone.utc).isoformat(),"author":"","rights":"Local navigation-only route.",
+             "geometry_status":"verified_exact","source_warnings":[],"source_kind":"local single destination",
+             "selected_poi_ids":[pid],"source_record_sha256":digest,"method":"단일 지점 안내",
+             "navigation_note":"Static map position only; no guarantee of spawn, open-state, walkability or completion."}}
+    rc.validate(route)
+    return route
+
+
+class AtlasCanvas(QWidget):
+    def __init__(self,parent,selected):
+        super().__init__(parent);self.setMinimumSize(280,200)
+        self.selected=selected;self.aid=None;self.extent=8192;self.image=None
+        self.center=QPointF(4096,4096);self.span=8192.
+        self.markers={};self.marker_groups={};self.selected_id=None
+        self.route_paths=[];self.warp_lines=[];self.route_token=None
+        self.target=None;self.player=None;self._drag=None;self._press=None
+        self.destination_line=False;self.manual_pan=None;self.zoom_centered=None
+        self.draft_points=[];self.draft_path=QPainterPath()
+        self.icon_mode=False;self.icon_urls={}
+
+    def region(self,aid,extent):
+        if aid==self.aid:return
+        self.aid=aid;self.extent=extent;self.span=float(extent);self.center=QPointF(extent/2,extent/2)
+        self.image=load_display_atlas(aid)
+        self.route_token=None;self.route_paths=[];self.warp_lines=[];self.target=None
+        self.markers={};self.marker_groups={};self.icon_urls={};self.selected_id=None;self.player=None;self.update()
+
+    def clear_cache(self):
+        self.aid=None;self.image=None;self.markers={};self.marker_groups={};self.icon_urls={}
+        self.route_paths=[];self.warp_lines=[];self.target=None;self.player=None;self.route_token=None
+        self.draft_points=[];self.draft_path=QPainterPath()
+
+    def _rect(self):
+        height=max(1,min(self.width()-12,self.height()-12))
+        width=max(1,min(self.width()-12,height*self.extent/self.span))
+        return QRectF((self.width()-width)/2,(self.height()-height)/2,width,height)
+    def _horizontal_span(self):
+        r=self._rect()
+        return self.span*r.width()/r.height()
+    def _origin(self):
+        return self.center.x()-self._horizontal_span()/2,self.center.y()-self.span/2
+    def _clamp(self):
+        hx=self._horizontal_span()/2;hy=self.span/2;e=self.extent
+        self.center=QPointF(max(hx,min(e-hx,self.center.x())),max(hy,min(e-hy,self.center.y())))
+    def resizeEvent(self,event):
+        self._clamp();super().resizeEvent(event)
+    def _native(self,q):
+        r=self._rect();x0,y0=self._origin();scale=self.span/r.height()
+        return QPointF(x0+(q.x()-r.left())*scale,y0+(q.y()-r.top())*scale)
+    def _screen(self,q):
+        r=self._rect();x0,y0=self._origin();scale=r.height()/self.span
+        return QPointF(r.left()+(q.x()-x0)*scale,r.top()+(q.y()-y0)*scale)
+    def fit(self):
+        self.span=float(self.extent);self.center=QPointF(self.extent/2,self.extent/2);self.update()
+    def recenter(self,x,y):
+        self.span=min(self.span,self.extent/3);self.center=QPointF(x,y);self._clamp();self.update()
+    def set_markers(self,rows):
+        # Visible DB entries hold rounded presentation positions only. Caller
+        # supplies exact local static coordinates for hits, never round on edit.
+        self.markers={pid:(QPointF(x,y),status) for pid,x,y,status in rows}
+        grouped=defaultdict(list)
+        for p,status in self.markers.values():grouped[status].append(p)
+        self.marker_groups={s:QPolygonF(q) for s,q in grouped.items()}
+        if self.selected_id not in self.markers:self.selected_id=None
+        self.update()
+    def set_icons(self,urls,enabled):
+        self.icon_urls=urls if enabled else {};self.icon_mode=enabled;self.update()
+
+    def set_route(self,state):
+        token=(state.gps_version,state.active_idx,state.active_area_id,self.aid)
+        if token==self.route_token:return
+        self.route_token=token;self.target=None;paths={};warps=[]
+        if state.active_area_id==self.aid and not state.completed:
+            route=state.waypoints
+            for i,(a,b) in enumerate(zip(route,route[1:])):
+                p=QPointF(a.native_px,a.native_py);q=QPointF(b.native_px,b.native_py)
+                if b.warp_anchor_id is not None:warps.append((p,q));continue
+                if a.segment_id!=b.segment_id or not state.connected(i):continue
+                # Ordinary cross-stroke gaps are not teleport promises.
+                done=i+1<state.active_idx
+                path=paths.setdefault(done,QPainterPath());path.moveTo(p);path.lineTo(q)
+            if state.target is not None:self.target=QPointF(state.target.native_px,state.target.native_py)
+        self.route_paths=list(paths.items());self.warp_lines=warps;self.update()
+    def set_draft(self,points):
+        self.draft_points=[QPointF(p.native_px,p.native_py) for p in points]
+        self.draft_path=QPainterPath()
+        if self.draft_points:
+            self.draft_path.moveTo(self.draft_points[0])
+            for q in self.draft_points[1:]:self.draft_path.lineTo(q)
+        self.update()
+    def follow_player(self,x,y):
+        old=QPointF(self.center)
+        self.center=QPointF(x,y);self._clamp()
+        if self.center!=old:self.update()
+    def set_player(self,pos):
+        q=None if pos is None else QPointF(pos[0],pos[1])
+        if q==self.player:return
+        self.player=q;self.update()
+    @staticmethod
+    def _pen(color,width,style=Qt.PenStyle.SolidLine):
+        p=QPen(QColor(color),width,style,Qt.PenCapStyle.RoundCap);p.setCosmetic(True);return p
+    def paintEvent(self,event):
+        p=QPainter(self);p.fillRect(self.rect(),QColor("#101C26"));r=self._rect()
+        if self.image is None:
+            p.setPen(QColor("#D8E6ED"));p.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter,"지도 자료를 불러오지 못했습니다.");return
+        x0,y0=self._origin();s=self.image.width()/self.extent
+        p.drawImage(r,self.image,QRectF(x0*s,y0*s,self._horizontal_span()*s,self.span*s))
+        p.setClipRect(r)
+        tr=QTransform();tr.translate(r.left(),r.top());tr.scale(r.height()/self.span,r.height()/self.span);tr.translate(-x0,-y0)
+        p.setWorldTransform(tr)
+        for status,poly in self.marker_groups.items():
+            p.setPen(self._pen({"done":"#8195A1","verified_undone":"#F5D283"}.get(status,"#8AF0D3"),4))
+            p.drawPoints(poly)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for done,path in self.route_paths:
+            p.setPen(self._pen("#101C26",4));p.drawPath(path)
+            p.setPen(self._pen("#84969B" if done else "#F8C764",2));p.drawPath(path)
+        p.setPen(self._pen("#C8A5FF",3,Qt.PenStyle.DashLine))
+        for a,b in self.warp_lines:p.drawLine(a,b)
+        if self.draft_points:
+            p.setPen(self._pen("#12202C",5));p.drawPath(self.draft_path)
+            p.setPen(self._pen("#FFD373",2.8));p.drawPath(self.draft_path)
+        if self.destination_line and self.player is not None and self.target is not None:
+            # Bearing only, not a terrain-aware route.
+            p.setPen(self._pen("#A8E4D5",1.5,Qt.PenStyle.DashLine))
+            p.drawLine(self.player,self.target)
+        p.resetTransform()
+        def pin(q,color,radius):
+            if q is None:return
+            q=self._screen(q)
+            if not r.contains(q):return
+            p.setPen(self._pen("#12202C",2));p.setBrush(QColor(color));p.drawEllipse(q,radius,radius)
+        if self.icon_mode:
+            occupied=set();count=0;attempts=0
+            # Draw sparse viewport-local icons over original dots; remaining dots
+            # remain visible. No new asset load when the icon view is disabled.
+            for pid,(q,status) in self.markers.items():
+                screen=self._screen(q)
+                if not r.contains(screen):continue
+                cell=(int(screen.x()/26),int(screen.y()/26))
+                if cell in occupied:continue
+                url=self.icon_urls.get(pid)
+                if not url:continue
+                attempts+=1
+                if attempts>2*_ICON_LIMIT:break
+                img=_small_icon(url)
+                if img is None:continue
+                occupied.add(cell);count+=1
+                p.setOpacity(.50 if status=="done" else 1.)
+                p.drawImage(QPointF(screen.x()-img.width()/2,screen.y()-img.height()/2),img)
+                p.setOpacity(1.)
+                if count>=_ICON_LIMIT:break
+        pin(self.target,"#FFD373",6)
+        if self.selected_id in self.markers:pin(self.markers[self.selected_id][0],"#FFFFFF",7)
+        pin(self.player,"#4CDBFF",6)
+        placed=[]
+        for i,q in enumerate(self.draft_points,1):
+            pos=self._screen(q)
+            if not r.contains(pos):continue
+            pin(q,"#FFD373",5)
+            badge=QRectF(pos.x()+6,pos.y()-9,26,18)
+            if not r.contains(badge) or any(badge.intersects(old) for old in placed):continue
+            p.setPen(self._pen("#12202C",1));p.setBrush(QColor("#FFD373"));p.drawRoundedRect(badge,3,3)
+            p.setPen(QColor("#12202C"));p.drawText(badge,Qt.AlignmentFlag.AlignCenter,str(i));placed.append(badge)
+    def mousePressEvent(self,e):
+        if e.button()==Qt.MouseButton.LeftButton and self._rect().contains(e.position()):
+            self._press=e.position();self._drag=(e.position(),QPointF(self.center))
+    def mouseMoveEvent(self,e):
+        if self._drag is None:return
+        q,c=self._drag;delta=e.position()-q
+        if hypot(delta.x(),delta.y())>=3:
+            if self.manual_pan is not None:self.manual_pan()
+            scale=self.span/self._rect().height()
+            self.center=c-QPointF(delta.x()*scale,delta.y()*scale);self._clamp();self.update()
+    def mouseReleaseEvent(self,e):
+        if self._drag is None:return
+        q=self._press;self._drag=None;self._press=None
+        if hypot((e.position()-q).x(),(e.position()-q).y())>=4:return
+        loc=e.position();best=None
+        for pid,(pos,_) in self.markers.items():
+            screen=self._screen(pos);dist=hypot(screen.x()-loc.x(),screen.y()-loc.y())
+            if dist<=10 and (best is None or (dist,pid)<best):best=(dist,pid)
+        self.selected_id=best[1] if best else None;self.selected(self.selected_id);self.update()
+    def wheelEvent(self,e):
+        delta=e.angleDelta().y() or e.pixelDelta().y()
+        if not delta:return
+        self.zoom(.8 if delta>0 else 1.25,e.position());e.accept()
+    def zoom(self,factor,anchor=None):
+        centered=self.zoom_centered is not None and self.zoom_centered()
+        where=self._rect().center() if anchor is None or centered else anchor
+        before=self._native(where)
+        self.span=max(self.extent/64,min(self.extent,self.span*factor))
+        self.center+=before-self._native(where);self._clamp();self.update()
+
+class FloatingDragHandle(QLabel):
+    def mousePressEvent(self,e):
+        if e.button()==Qt.MouseButton.LeftButton:
+            handle=self.window().windowHandle()
+            if handle is not None and handle.startSystemMove():
+                e.accept();return
+        super().mousePressEvent(e)
+
+class NativeMapDialog(QDialog):
+    """Hub supplies refresh_existing(snapshot,gps_state) only while visible.
+    On open and explicit user action read existing snapshots at most once; no timer.
+    """
+    def __init__(self,parent,db,gps,engine=None,*,nearby_enabled=True,destination_enabled=True):
+        super().__init__(parent);self.db=db;self.gps=gps;self.engine=engine
+        self._nearby_enabled=bool(nearby_enabled);self._destination_enabled=bool(destination_enabled)
+        self._destination_editing=False
+        self._floating=False;self._float_locked=False;self._float_compact=False
+        self._float_prefs=None;self._float_normal_geometry=None;self._float_normal_flags=None
+        self._float_allow_capture=False;self._float_follow_first=True;self._float_last_status=None
+        self._float_overlay_hwnd=lambda:0
+        self._float_hover=False;self._float_filter_token=None;self._float_filter_rows={}
+        self._float_text_input=False;self._float_initial_zoom=True
+        self._float_near=False;self._float_filter=False;self._float_normal_min=None
+        self._initial_region_pending=True
+        self._cache_token=None;self._rows=[];self._selected=None;self._last_pos=None
+        self._profile_revision=None;self._state_version=None;self._last_status=None
+        self._near_rows=[];self._near_token=None;self._near_pos=None;self._last_gps=None
+        self._near_initial_fit=False
+        self.setWindowTitle("전체 지도");apply_ai_theme(self)
+        self.setMinimumSize(560,400)
+        avail=self.screen().availableGeometry();self.resize(min(870,avail.width()-20),min(570,avail.height()-30))
+        layout=QVBoxLayout(self);layout.setContentsMargins(10,9,10,9);layout.setSpacing(6)
+        self.float_menu=QWidget(self);self.float_menu.setObjectName("floatingMapMenu")
+        self.float_menu_layout=QVBoxLayout(self.float_menu)
+        self.float_menu_layout.setContentsMargins(0,0,0,0);self.float_menu_layout.setSpacing(4)
+        self.float_header=QWidget();header=QHBoxLayout(self.float_header)
+        header.setContentsMargins(0,0,0,0);header.setSpacing(4)
+        self.float_drag=FloatingDragHandle("지도 · F9");self.float_drag.setCursor(Qt.CursorShape.SizeAllCursor)
+        self.float_drag.setToolTip("이곳을 끌어 지도 위치 이동")
+        self.float_drag.setObjectName("aiCount");header.addWidget(self.float_drag,1)
+        self.float_close_btn=QPushButton("×");self.float_close_btn.setFixedWidth(32)
+        self.float_close_btn.setAccessibleName("게임 위 지도 숨기기")
+        self.float_close_btn.clicked.connect(self.hide_floating);header.addWidget(self.float_close_btn)
+        self.float_header.hide();self.float_menu_layout.addWidget(self.float_header)
+        floating=QGridLayout();floating.setSpacing(4)
+        self.float_btn=QPushButton("게임 위 지도");self.float_btn.setToolTip("같은 지도 창을 게임 위에 띄웁니다. F9로 열고 닫을 수 있어요.")
+        self.float_follow=QPushButton("위치 추적");self.float_follow.setCheckable(True);self.float_follow.setChecked(True)
+        self.float_follow.setToolTip("현재 위치가 인식될 때 지도를 따라 이동합니다.")
+        self.float_follow.setStyleSheet("QPushButton:checked { background:#2D7569; border-color:#8AC7BA; color:#FFFFFF; }")
+        self.float_compact_btn=QPushButton("확장");self.float_compact_btn.setToolTip("지도와 길 안내만 남기거나 전체 조작을 표시합니다.")
+        self.float_lock_btn=QPushButton("클릭 통과");self.float_lock_btn.setToolTip("게임 조작을 위해 지도 클릭을 통과시킵니다. F9로 숨긴 뒤 다시 열면 잠금이 풀립니다.")
+        self.float_opacity=QComboBox();self.float_opacity.setAccessibleName("플로팅 지도 투명도")
+        for n in OPACITIES:self.float_opacity.addItem(f"{n}%",n)
+        self.float_opacity.setToolTip("게임 위 지도 창의 불투명도")
+        self.float_zoom_in=QPushButton("+");self.float_zoom_out=QPushButton("−")
+        self.float_zoom_in.setAccessibleName("게임 위 지도 확대")
+        self.float_zoom_out.setAccessibleName("게임 위 지도 축소")
+        self.float_zoom_in.setToolTip("지도 확대 (휠 위)")
+        self.float_zoom_out.setToolTip("지도 축소 (휠 아래)")
+        self.float_filter_btn=QPushButton("표시 항목");self.float_filter_btn.setCheckable(True)
+        self.float_filter_btn.setToolTip("이 지도에서 표시할 지점 선택")
+        self.float_controls=(self.float_follow,self.float_zoom_out,self.float_zoom_in,self.float_opacity,
+                             self.float_filter_btn,self.float_compact_btn,self.float_lock_btn)
+        floating.addWidget(self.float_btn,0,0,1,4)
+        for i,w in enumerate(self.float_controls):
+            floating.addWidget(w,1+i//4,i%4);w.hide()
+        for col in range(4):floating.setColumnStretch(col,1)
+        self.float_zoom_in.setMaximumWidth(48);self.float_zoom_out.setMaximumWidth(48)
+        self.float_menu_layout.addLayout(floating)
+        self.float_btn.clicked.connect(self._toggle_floating_button)
+        self.float_follow.toggled.connect(self._follow_changed)
+        self.float_compact_btn.clicked.connect(lambda:self._set_float_compact(not self._float_compact))
+        self.float_lock_btn.clicked.connect(self._lock_floating)
+        self.float_opacity.currentIndexChanged.connect(self._float_opacity_changed)
+        self.float_status=QLabel("");self.float_status.setWordWrap(True);self.float_status.setObjectName("aiCount")
+        self.float_status.hide();self.float_menu_layout.addWidget(self.float_status)
+        self.float_filters=QScrollArea();self.float_filters.setWidgetResizable(True)
+        self.float_filters.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.float_filters.setStyleSheet("QScrollArea{background:#192630;border:0;}")
+        self.float_filters.viewport().setStyleSheet("background:#192630;")
+        self.float_filter_content=QWidget();self.float_filter_content.setObjectName("floatingFilterContent")
+        self.float_filter_content.setStyleSheet("QWidget#floatingFilterContent{background:#192630;}")
+        ff=QVBoxLayout(self.float_filter_content)
+        ff.setContentsMargins(2,2,2,2);ff.setSpacing(4)
+        scope=QLabel("즉시 반영 · 모든 지역 공통 · 완료 기록 유지");scope.setWordWrap(True);ff.addWidget(scope)
+        self.float_bulk={};self.float_groups={}
+        self.float_bulk_controls=QWidget();bulk=QGridLayout(self.float_bulk_controls)
+        bulk.setContentsMargins(0,0,0,0);bulk.setSpacing(3)
+        self.float_menu_layout.insertWidget(2,self.float_bulk_controls)
+        self.float_bulk_controls.hide()
+        for i,(kind,title) in enumerate((("kibo","키보"),("collect","채집물"))):
+            check=QCheckBox(f"전체 {title}");check.setTristate(True)
+            check.setToolTip("모든 지역의 "+title+" 종류 전체 선택 / 전체 해제")
+            detail=QPushButton("종류 선택");detail.setCheckable(True)
+            bulk.addWidget(check,i,0);bulk.addWidget(detail,i,1)
+            check.clicked.connect(lambda _=False,k=kind:self._float_bulk_toggle(k))
+            detail.toggled.connect(lambda checked,k=kind:self._float_show_types(k,checked))
+            self.float_bulk[kind]=(check,detail)
+        self.float_type_panel=QWidget();tl=QVBoxLayout(self.float_type_panel)
+        tl.setContentsMargins(0,0,0,0)
+        self.float_type_search=QLineEdit();self.float_type_search.setPlaceholderText("종류 검색")
+        self.float_type_search.installEventFilter(self)
+        self.float_type_search.textChanged.connect(self._float_fill_types);tl.addWidget(self.float_type_search)
+        self.float_type_list=QListWidget();self.float_type_list.setMinimumHeight(70)
+        self.float_type_list.itemChanged.connect(self._float_type_changed)
+        tl.addWidget(self.float_type_list,1);self.float_type_panel.hide();ff.addWidget(self.float_type_panel,1)
+        self._float_type_kind=None
+        self.float_general_panel=QWidget();general=QVBoxLayout(self.float_general_panel)
+        general.setContentsMargins(0,0,0,0);general.setSpacing(3)
+        grid=QGridLayout();grid.setSpacing(3)
+        for g in FILTER_GROUPS:
+            key=g["id"]
+            if key in ("capturable_kibo","collect"):continue
+            check=QCheckBox(category_label(g["label"]))
+            check.clicked.connect(lambda checked,k=key:self._map_toggle_group(k,checked))
+            i=len(self.float_groups);self.float_groups[key]=check;grid.addWidget(check,i//2,i%2)
+        general.addLayout(grid)
+        self.float_hide_done=QCheckBox("완료 지점 숨기기")
+        self.float_hide_done.clicked.connect(lambda checked:self._float_update_filters(hide_done=checked))
+        general.addWidget(self.float_hide_done)
+        self.float_icon_mode=QCheckBox("종류별 아이콘 표시")
+        self.float_icon_mode.toggled.connect(lambda checked:self.icon_btn.setChecked(checked))
+        general.addWidget(self.float_icon_mode)
+        self.float_clear_search=QPushButton("지도 검색 제한 해제")
+        self.float_clear_search.clicked.connect(lambda:self._float_update_filters(search_query=""))
+        general.addWidget(self.float_clear_search);self.float_clear_search.hide()
+        ff.addWidget(self.float_general_panel,1)
+        self.float_filters.setWidget(self.float_filter_content)
+        self.float_filters.hide();self.float_menu_layout.addWidget(self.float_filters)
+        self.float_filter_btn.toggled.connect(self._float_filter_open)
+        self.float_point_box=QWidget();point=QVBoxLayout(self.float_point_box)
+        point.setContentsMargins(0,0,0,0);point.setSpacing(3)
+        self.float_point_label=QLabel("");self.float_point_label.setWordWrap(True);point.addWidget(self.float_point_label)
+        row=QHBoxLayout();self.float_point_go=QPushButton("여기로 안내");self.float_point_mark=QPushButton("완료 체크")
+        row.addWidget(self.float_point_go);row.addWidget(self.float_point_mark);point.addLayout(row)
+        self.float_point_go.clicked.connect(self._start_destination);self.float_point_mark.clicked.connect(self._mark)
+        self.float_point_box.hide();self.float_menu_layout.addWidget(self.float_point_box)
+        layout.addWidget(self.float_menu)
+        self.top_controls=QWidget();top=QHBoxLayout(self.top_controls);top.setContentsMargins(0,0,0,0)
+        self.region=QComboBox();self.category=QComboBox()
+        for aid in db.areas:self.region.addItem(REGIONS.get(aid,str(aid)),aid)
+        self.category.addItem("표시 중인 모든 종류","")
+        self.region.setAccessibleName("지도 지역");self.category.setAccessibleName("현재 표시 중인 지점 종류")
+        self.category.setToolTip("현재 켜진 지도 지점 중 이 창에서 보여줄 종류를 고릅니다.")
+        self.fit_btn=QPushButton("전체 보기");self.recenter_btn=QPushButton("내 위치 찾기")
+        self.zoom_in=QPushButton("+");self.zoom_out=QPushButton("-")
+        self.zoom_in.setToolTip("확대");self.zoom_out.setToolTip("축소")
+        self.zoom_in.setAccessibleName("지도 확대");self.zoom_out.setAccessibleName("지도 축소")
+        for b in (self.zoom_in,self.zoom_out):b.setMaximumWidth(36)
+        for w in (self.region,self.category,self.zoom_in,self.zoom_out,self.fit_btn,self.recenter_btn):top.addWidget(w)
+        layout.addWidget(self.top_controls)
+        self.mode_controls=QWidget();modes=QHBoxLayout(self.mode_controls);modes.setContentsMargins(0,0,0,0);self.near_btn=QPushButton("내 주변 보기");self.near_btn.setCheckable(True)
+        self.icon_btn=QPushButton("점으로 보기");self.icon_btn.setCheckable(True)
+        self.icon_btn.setToolTip("누르면 점/아이콘 전환 (혼잡한 위치는 점 유지)")
+        for btn in (self.near_btn,self.icon_btn):
+            btn.setStyleSheet("QPushButton:checked { background:#2D7569; border-color:#8AC7BA; color:#FFFFFF; }")
+        modes.addWidget(self.near_btn);modes.addWidget(self.icon_btn)
+        self.map_filter_btn=QPushButton("지도 표시 설정");self.map_filter_btn.setCheckable(True)
+        self.map_filter_btn.setToolTip("이곳에서 바꾼 설정은 전체 지도와 게임 위 지도에 함께 적용됩니다.")
+        self.map_filter_btn.setVisible(self._nearby_enabled);self.map_filter_btn.setMinimumHeight(28)
+        modes.addWidget(self.map_filter_btn);modes.addStretch(1)
+        from .ui_text_scale import make_text_selector
+        modes.addWidget(QLabel("글자 크기"));self.text_scale_select=make_text_selector(self);modes.addWidget(self.text_scale_select);layout.addWidget(self.mode_controls)
+        self.near_btn.setVisible(self._nearby_enabled);self.near_btn.setEnabled(self._nearby_enabled)
+        self.map_filter_panel=QWidget();fl=QVBoxLayout(self.map_filter_panel);fl.setContentsMargins(0,0,0,0);fl.setSpacing(4)
+        scope=QLabel("전체 지도·게임 위 지도 공통 설정 · 완료 기록은 유지");scope.setWordWrap(True);fl.addWidget(scope)
+        grid=QGridLayout();grid.setSpacing(4);self.map_group_buttons={}
+        for g in FILTER_GROUPS:
+            key=g["id"]
+            if key in ("capturable_kibo","collect"):continue
+            btn=QPushButton(category_label(g["label"]));btn.setCheckable(True);btn.setMinimumHeight(28)
+            btn.setStyleSheet("QPushButton:checked { background:#2D7569; border-color:#8AC7BA; color:#FFFFFF; }")
+            btn.setIcon(QIcon(str(RAW_APBM_DIR/"maps/poi/icons"/g["icon"])))
+            btn.clicked.connect(lambda checked,k=key:self._map_toggle_group(k,checked))
+            i=len(self.map_group_buttons);self.map_group_buttons[key]=btn;grid.addWidget(btn,i//3,i%3)
+        fl.addLayout(grid)
+        types=QHBoxLayout()
+        for kind,title in (("kibo","키보 종류 선택"),("collect","채집물 종류 선택")):
+            btn=QPushButton(title);btn.setMinimumHeight(28)
+            btn.clicked.connect(lambda _=False,k=kind:self._map_pick_kind(k));types.addWidget(btn)
+        fl.addLayout(types)
+        self.map_filter_panel.hide();layout.addWidget(self.map_filter_panel)
+        self.map_filter_btn.toggled.connect(self._map_show_filters)
+        self._map_filter_token=None
+        self.near_controls=QWidget();near=QHBoxLayout(self.near_controls);near.setContentsMargins(0,0,0,0)
+        self.near_group=QComboBox();self.near_group.addItem("모든 종류","")
+        for label,_ in _NEAR_GROUPS:self.near_group.addItem(label,label)
+        self.near_group.addItem("기타","기타")
+        self.near_radius=QComboBox()
+        for radius in (150,300,600):self.near_radius.addItem(f"반경 {radius}m",radius)
+        self.near_search=QLineEdit();self.near_search.setPlaceholderText("이름 검색 (Enter)")
+        self.near_group.setAccessibleName("주변 지점 종류");self.near_radius.setAccessibleName("주변 탐색 반경")
+        self.near_search.setAccessibleName("주변 지점 이름 검색")
+        self.near_refresh=QPushButton("새로 보기")
+        for w in (self.near_group,self.near_radius,self.near_search,self.near_refresh):near.addWidget(w)
+        layout.addWidget(self.near_controls);self.near_controls.hide()
+        self.body_layout=body=QSplitter(Qt.Orientation.Horizontal);body.setChildrenCollapsible(False);self.canvas=AtlasCanvas(self,self._select);self.canvas.manual_pan=self._manual_pan;self.canvas.zoom_centered=lambda:self._floating and self.float_follow.isChecked();body.addWidget(self.canvas);body.setStretchFactor(0,1)
+        self.near_list=QListWidget();self.near_list.setMinimumWidth(160)
+        self.near_list.setAccessibleName("주변 지점 목록");self.near_list.setToolTip("지점을 클릭하거나 방향키로 선택한 뒤 Enter를 누르면 지도에서 위치를 확인합니다.")
+        self.near_list.setIconSize(QSize(24,24));self.near_list.setWordWrap(True);body.addWidget(self.near_list);body.setStretchFactor(1,0);body.setSizes([600,230])
+        self.near_list.hide();layout.addWidget(body,1)
+        self.note=QLabel("지도: 현재 표시 설정 기준 · 드래그/휠 확대 · 노란 실선: 경로 · 보라 점선: 수동 순간이동 · 하늘색 점: 최근 인식 위치")
+        self.note.setWordWrap(True);layout.addWidget(self.note)
+        self.status=QLabel("");self.status.setTextFormat(Qt.TextFormat.PlainText);self.status.setWordWrap(True);layout.addWidget(self.status)
+        self.bottom_controls=QWidget();bottom=QHBoxLayout(self.bottom_controls);bottom.setContentsMargins(0,0,0,0);self.detail=QLabel("지도 지점을 눌러 자세히 보기")
+        self.detail.setTextFormat(Qt.TextFormat.PlainText);self.detail.setWordWrap(True)
+        self.mark_btn=QPushButton("완료 체크");self.mark_btn.setEnabled(False)
+        self.destination_btn=QPushButton("여기로 안내");self.destination_btn.setObjectName("aiPrimary")
+        self.destination_btn.setEnabled(False);self.destination_btn.setVisible(self._destination_enabled)
+        self.destination_btn.setToolTip("선택한 지도 좌표 한 곳만 안내합니다. 실제 등장이나 획득 여부는 알 수 없습니다.")
+        bottom.addWidget(self.detail,1);bottom.addWidget(self.destination_btn);bottom.addWidget(self.mark_btn);layout.addWidget(self.bottom_controls)
+        self.float_grip=QSizeGrip(self);self.float_grip.hide();layout.addWidget(self.float_grip,0,Qt.AlignmentFlag.AlignRight)
+        self.region.currentIndexChanged.connect(self._change_region)
+        self.category.currentIndexChanged.connect(self._filter_changed)
+        self.fit_btn.clicked.connect(self.canvas.fit);self.recenter_btn.clicked.connect(self._recenter)
+        self.zoom_in.clicked.connect(lambda:self.canvas.zoom(.8));self.zoom_out.clicked.connect(lambda:self.canvas.zoom(1.25))
+        self.float_zoom_in.clicked.connect(lambda:self.canvas.zoom(.8))
+        self.float_zoom_out.clicked.connect(lambda:self.canvas.zoom(1.25))
+        self.mark_btn.clicked.connect(self._mark)
+        self.destination_btn.clicked.connect(self._start_destination)
+        self.near_btn.toggled.connect(self._toggle_near)
+        self.icon_btn.toggled.connect(self._toggle_icons)
+        self.near_group.currentIndexChanged.connect(self._near_changed)
+        self.near_radius.currentIndexChanged.connect(self._near_changed)
+        self.near_search.returnPressed.connect(self._near_changed)
+        self.near_refresh.clicked.connect(self._near_changed)
+        self.near_list.itemClicked.connect(self._near_selected)
+        self.near_list.itemActivated.connect(self._near_selected)
+    def _toggle_floating_button(self):
+        if self._floating:self.leave_floating()
+        else:self.show_floating()
+
+    def set_float_capture_policy(self, allow_capture):
+        self._float_allow_capture=bool(allow_capture)
+
+    def set_float_overlay_provider(self,provider):
+        self._float_overlay_hwnd=provider
+
+    def _floating_minimum(self, w, h):
+        self.setMinimumSize(w,h)
+        recovery=getattr(self,"_window_recovery",None)
+        if recovery is not None:recovery.nominal_minimum=QSize(w,h)
+
+    def _save_floating(self):
+        if not self._floating:return
+        g=self.geometry()
+        self._float_prefs=FloatingPreferences(self._float_compact,
+             int(self.float_opacity.currentData() or 85),(g.x(),g.y(),g.width(),g.height()))
+        save_preferences(self._float_prefs)
+
+    def _show_floating_window(self):
+        # Tool windows do not add an app taskbar button; frameless avoids native chrome.
+        flags=Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
+        if (self._float_compact and not self._float_text_input) or self._float_locked:
+            flags|=Qt.WindowType.WindowDoesNotAcceptFocus
+        if self._float_locked:
+            flags|=Qt.WindowType.WindowTransparentForInput
+        g=self.geometry()
+        if self.windowFlags()!=flags:self.setWindowFlags(flags)
+        self.setGeometry(g)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating,True)
+        # Force creation of our own HWND, before making it visible.
+        self.winId()
+        if not apply_capture_policy(self,self._float_allow_capture):
+            self.hide()
+            QMessageBox.warning(None,"게임 위 지도","화면 공유 설정을 적용하지 못해 지도를 표시하지 않았어요.")
+            return False
+        if self.isMinimized():self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        keep_above_game(self,self.engine,self._float_overlay_hwnd())
+        return True
+
+    def show_floating(self):
+        was_floating=self._floating
+        if not was_floating:
+            self._float_normal_flags=self.windowFlags()
+            self._float_normal_geometry=self.geometry()
+            self._float_normal_min=self.minimumSize()
+            self._float_prefs=load_preferences()
+            self._float_near=self.near_btn.isChecked()
+            self._float_filter=self.map_filter_btn.isChecked()
+            self._floating=True
+        self._float_locked=False;self._float_text_input=False
+        self.float_btn.hide();self.float_bulk_controls.show()
+        self.float_header.show();self.float_grip.show()
+        for w in self.float_controls:w.show()
+        self.float_status.show()
+        self.float_lock_btn.setEnabled(True)
+        self.float_lock_btn.setText("클릭 통과")
+        self.float_opacity.setCurrentIndex(self.float_opacity.findData(self._float_prefs.opacity))
+        self.setWindowOpacity(self._float_prefs.opacity/100)
+        if not was_floating:
+            self._set_float_compact(self._float_prefs.compact, resize=False)
+        self._float_hover=False
+        self._apply_float_menu_mode()
+        if not was_floating:self._float_follow_first=True;self._float_initial_zoom=True
+        if not self._show_floating_window():return
+        if not was_floating:
+            if self._float_prefs.geometry:
+                self.setGeometry(QRect(*self._float_prefs.geometry))
+            else:
+                avail=self.screen().availableGeometry()
+                width,height=(440,380) if self._float_compact else (870,570)
+                self.resize(min(width,avail.width()),min(height,avail.height()))
+                self.move(avail.right()-self.width()-18,avail.top()+48)
+        self.update_float_hover()
+
+    def hide_floating(self):
+        self._float_text_input=False
+        active=self.isActiveWindow()
+        self._save_floating()
+        restore_game_focus(self,self.engine,active)
+        self.hide()
+
+    def leave_floating(self):
+        if not self._floating:return
+        self._save_floating();self._float_locked=False
+        self._set_float_compact(False,resize=False)
+        self._floating=False
+        self._apply_float_menu_mode()
+        self.setWindowFlags(self._float_normal_flags)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating,False)
+        self.setWindowOpacity(1.)
+        self._floating_minimum(self._float_normal_min.width(),self._float_normal_min.height())
+        self.setGeometry(self._float_normal_geometry)
+        self.float_btn.setText("게임 위 지도");self.float_btn.show()
+        self.float_filter_btn.setChecked(False)
+        self.float_bulk_controls.hide();self.float_point_box.hide()
+        self.float_header.hide();self.float_grip.hide()
+        for w in self.float_controls:w.hide()
+        self.float_menu.show()
+        self.float_status.hide();self.canvas.destination_line=False
+        if self._float_near:self.near_btn.setChecked(True)
+        if self._float_filter:self.map_filter_btn.setChecked(True)
+        self.winId();apply_capture_policy(self,True)
+        self.show();self.raise_();self.activateWindow()
+
+    def _set_float_compact(self,compact,*,resize=True):
+        self._float_compact=bool(compact);self._float_text_input=False
+        self.float_filter_btn.setChecked(False)
+        if compact:
+            self.near_btn.setChecked(False);self.map_filter_btn.setChecked(False)
+        for w in (self.top_controls,self.mode_controls,self.note,self.status,self.bottom_controls):
+            w.setVisible(not compact)
+        self.float_compact_btn.setText("확장" if compact else "축소")
+        self._floating_minimum(380,300) if compact else self._floating_minimum(560,400)
+        self._apply_float_menu_mode()
+        if resize:
+            if self._floating and self.isVisible():
+                if compact:restore_game_focus(self,self.engine,self.isActiveWindow())
+                self._show_floating_window()
+            avail=self.screen().availableGeometry()
+            w,h=(440,380) if compact else (870,570)
+            self.resize(min(w,avail.width()),min(h,avail.height()))
+            from .window_recovery import fit_frame
+            fitted=fit_frame(self.frameGeometry(),avail)
+            self.move(fitted.topLeft())
+            self.update_float_hover()
+
+    def _apply_float_menu_mode(self):
+        """Keep the map geometry unchanged on hover. Controls are a child overlay,
+        not a separate window or a row that shrinks/reflows the map.
+        """
+        layout=self.layout()
+        compact=self._floating and self._float_compact
+        if compact:
+            if self.float_menu.parentWidget() is not self.canvas:
+                layout.removeWidget(self.float_menu);self.float_menu.setParent(self.canvas)
+                layout.removeWidget(self.float_grip);self.float_grip.setParent(self.canvas)
+            self.float_menu.setStyleSheet("""QWidget#floatingMapMenu { background:#101A23; border:1px solid #405862; border-radius:6px; }
+                QWidget#floatingMapMenu QPushButton { padding:3px 7px; }
+                QWidget#floatingMapMenu QComboBox { padding:3px 5px; }
+                QWidget#floatingMapMenu QPushButton:checked { background:#2D7569; border-color:#8AC7BA;color:#FFFFFF; }""")
+            self.float_menu_layout.setContentsMargins(6,5,6,5)
+            layout.setContentsMargins(0,0,0,0);layout.setSpacing(0)
+            self._set_float_hover(False)
+        else:
+            if self.float_menu.parentWidget() is self.canvas:
+                self.float_menu.hide();self.float_menu.setParent(self)
+                layout.insertWidget(0,self.float_menu)
+                self.float_grip.hide();self.float_grip.setParent(self)
+                layout.addWidget(self.float_grip,0,Qt.AlignmentFlag.AlignRight)
+            self.float_menu.setStyleSheet("")
+            self.float_menu_layout.setContentsMargins(0,0,0,0)
+            layout.setContentsMargins(10,9,10,9);layout.setSpacing(6)
+            self.float_menu.show()
+            self.float_grip.setVisible(self._floating)
+
+    def _set_float_hover(self,hover):
+        if not (self._floating and self._float_compact):return
+        visible=bool(hover and not self._float_locked)
+        self._float_hover=visible
+        if visible:
+            self._sync_float_filters()
+            self._sync_float_point()
+            self.float_menu.show()
+            self._place_float_menu()
+        else:
+            self.float_filter_btn.setChecked(False)
+            self._end_float_text_input()
+        self.float_menu.setVisible(visible)
+        self.float_grip.setVisible(visible)
+        if visible:
+            self.float_menu.raise_();self.float_grip.raise_()
+
+    def _place_float_menu(self):
+        w=max(1,self.canvas.width()-12)
+        available=max(1,self.canvas.height()-12)
+        if self.float_filter_btn.isChecked():
+            fixed=0
+            for i in range(self.float_menu_layout.count()):
+                item=self.float_menu_layout.itemAt(i);widget=item.widget()
+                if widget is self.float_filters or (widget is not None and widget.isHidden()):continue
+                fixed+=item.sizeHint().height()+self.float_menu_layout.spacing()
+            fixed+=10
+            self.float_filters.setFixedHeight(max(65,available-fixed))
+        h=min(available,self.float_menu_layout.sizeHint().height())
+        rect=QRect(6,6,w,max(1,h))
+        if self.float_menu.geometry()!=rect:self.float_menu.setGeometry(rect)
+        self.float_grip.adjustSize()
+        self.float_grip.move(max(0,self.canvas.width()-self.float_grip.width()-4),
+                             max(0,self.canvas.height()-self.float_grip.height()-4))
+
+    def update_float_hover(self):
+        if not (self._floating and self._float_compact and self.isVisible()):return
+        popup=QApplication.activePopupWidget()
+        own_popup=popup is not None and (self.isAncestorOf(popup) or self.float_opacity.view().isVisible())
+        inside=self.rect().contains(self.mapFromGlobal(QCursor.pos())) or own_popup
+        visible=bool(inside and not self._float_locked)
+        if visible!=self._float_hover:self._set_float_hover(visible)
+        elif visible:self._place_float_menu()
+
+    def enterEvent(self,event):
+        super().enterEvent(event)
+        if self._floating and self._float_compact:self._set_float_hover(True)
+
+    def leaveEvent(self,event):
+        super().leaveEvent(event)
+        if self._floating and self._float_compact:QTimer.singleShot(0,self.update_float_hover)
+
+    def eventFilter(self,watched,event):
+        if (watched is self.float_type_search and event.type()==QEvent.Type.MouseButtonPress
+                and self._floating and self._float_compact and not self._float_locked
+                and not self._float_text_input):
+            # Only an explicit click in the text field may take keyboard focus.
+            self._float_text_input=True
+            self._show_floating_window();self.activateWindow();self.float_type_search.setFocus()
+        return super().eventFilter(watched,event)
+
+    def _end_float_text_input(self):
+        if not self._float_text_input:return
+        self._float_text_input=False
+        if self._floating and self._float_compact and self.isVisible():
+            restore_game_focus(self,self.engine,self.isActiveWindow())
+            self._show_floating_window()
+
+    def _float_filter_open(self,on):
+        self.float_filters.setVisible(on)
+        if self._floating:
+            self.float_filter_btn.setText("‹ 지도" if on else "표시 항목")
+            for w in self.float_controls:
+                if w is not self.float_filter_btn:w.setVisible(not on)
+            self.float_status.setVisible(not on)
+        if on:self._sync_float_filters(force=True)
+        else:
+            for _,detail in self.float_bulk.values():detail.setChecked(False)
+            self._end_float_text_input()
+        self._sync_float_point()
+        if self._floating and self._float_compact:self._place_float_menu()
+
+    def _float_rows(self,kind):
+        if kind not in self._float_filter_rows:
+            from .native_filter_picker import filter_rows
+            self._float_filter_rows[kind]=filter_rows(self.db,kind)
+        return self._float_filter_rows[kind]
+
+    def _float_update_filters(self,**changes):
+        try:
+            with self.db.profile_access():self.db.update_filters(**changes)
+        except (OSError,ValueError):
+            self.float_status.setText("표시 설정을 저장하지 못했습니다.")
+        self._cache_token=None;self._reload_points()
+        self._sync_map_filters(force=True);self._sync_float_filters(force=True)
+
+    def _float_bulk_toggle(self,kind):
+        from .native_filter_picker import FILTERS
+        key=FILTERS[kind][0]
+        values={r.raw for r in self._float_rows(kind)}
+        with self.db.profile_access():
+            state=self.db.get_filter_state();current=set(state[key])
+            group="capturable_kibo" if kind=="kibo" else "collect"
+            # Global scope is explicit. An inactive group is not displayed even
+            # if its previously saved species selection is still complete.
+            new=[] if values and values.issubset(current) and group in state["active_groups"] else sorted(values)
+            self._float_update_filters(**{key:new})
+
+    def _float_show_types(self,kind,on):
+        if on:
+            if not self.float_filter_btn.isChecked():self.float_filter_btn.setChecked(True)
+            for k,(_,btn) in self.float_bulk.items():
+                if k!=kind and btn.isChecked():btn.setChecked(False)
+            self._float_type_kind=kind
+            self.float_general_panel.hide()
+            self.float_type_panel.show();self.float_type_search.clear();self._float_fill_types()
+        elif self._float_type_kind==kind:
+            self._float_type_kind=None;self.float_type_panel.hide()
+            self.float_general_panel.show()
+        if self._floating and self._float_compact:self._place_float_menu()
+
+    def _float_fill_types(self,*_):
+        kind=self._float_type_kind
+        if kind is None:return
+        from .native_filter_picker import FILTERS
+        key=FILTERS[kind][0]
+        selected=set(self.db.get_filter_state()[key])
+        words=self.float_type_search.text().casefold().split()
+        self.float_type_list.blockSignals(True)
+        self.float_type_list.clear()
+        for row in self._float_rows(kind):
+            if not all(w in row.words for w in words):continue
+            item=QListWidgetItem(row.label)
+            item.setData(Qt.ItemDataRole.UserRole,row.raw)
+            item.setFlags(item.flags()|Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if row.raw in selected else Qt.CheckState.Unchecked)
+            self.float_type_list.addItem(item)
+        self.float_type_list.blockSignals(False)
+
+    def _float_type_changed(self,item):
+        kind=self._float_type_kind
+        if kind is None:return
+        from .native_filter_picker import FILTERS
+        key=FILTERS[kind][0]
+        raw=item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(raw,str):return
+        with self.db.profile_access():
+            values=set(self.db.get_filter_state()[key])
+            if item.checkState()==Qt.CheckState.Checked:values.add(raw)
+            else:values.discard(raw)
+            self._float_update_filters(**{key:sorted(values)})
+
+    def _sync_float_filters(self,force=False):
+        if not self._floating:return
+        if not self.float_menu.isVisible() and not self._float_hover and not force:return
+        token=(self.db.profile_revision,self.db.state_version)
+        if token==self._float_filter_token and not force:return
+        self._float_filter_token=token
+        state=self.db.get_filter_state()
+        from .native_filter_picker import FILTERS
+        for kind,(check,_) in self.float_bulk.items():
+            values={r.raw for r in self._float_rows(kind)}
+            selected=values.intersection(state[FILTERS[kind][0]])
+            check.blockSignals(True)
+            group="capturable_kibo" if kind=="kibo" else "collect"
+            active=group in state["active_groups"]
+            check.setCheckState(Qt.CheckState.Checked if active and values and selected==values else Qt.CheckState.PartiallyChecked if active and selected else Qt.CheckState.Unchecked)
+            check.setText(("전체 키보" if kind=="kibo" else "전체 채집물")+f" ({len(selected)}/{len(values)})")
+            check.blockSignals(False)
+        for key,check in self.float_groups.items():check.setChecked(key in state["active_groups"])
+        self.float_hide_done.setChecked(state["hide_done"])
+        self.float_clear_search.setVisible(bool(state.get("search_query")))
+        self.float_icon_mode.blockSignals(True);self.float_icon_mode.setChecked(self.icon_btn.isChecked());self.float_icon_mode.blockSignals(False)
+        if self._float_type_kind is not None:
+            key=FILTERS[self._float_type_kind][0];selected=set(state[key])
+            self.float_type_list.blockSignals(True)
+            for i in range(self.float_type_list.count()):
+                item=self.float_type_list.item(i);item.setCheckState(Qt.CheckState.Checked if item.data(Qt.ItemDataRole.UserRole) in selected else Qt.CheckState.Unchecked)
+            self.float_type_list.blockSignals(False)
+
+    def _lock_floating(self):
+        if not self._floating or self._float_locked:return
+        active=self.isActiveWindow()
+        self._float_locked=True;self._float_text_input=False
+        if self._float_compact:self._set_float_hover(False)
+        self.float_lock_btn.setText("잠김 · F9")
+        self.float_lock_btn.setEnabled(False)
+        restore_game_focus(self,self.engine,active)
+        self._show_floating_window()
+
+    def _float_opacity_changed(self,*_):
+        if self._floating:self.setWindowOpacity((self.float_opacity.currentData() or 85)/100)
+
+    def _follow_changed(self,on):
+        self._float_follow_first=bool(on)
+
+    def _manual_pan(self):
+        if self._floating and self.float_follow.isChecked():self.float_follow.setChecked(False)
+
+    def showEvent(self,e):
+        super().showEvent(e)
+        snap=self.engine.get_snapshot() if self.engine else None
+        pos=_known_position(snap,self.db.overlay_enabled,self.db.areas)
+        initial=pos[0] if pos else self.gps.get_snapshot().active_area_id
+        i=self.region.findData(initial)
+        if self._initial_region_pending and i>=0:self.region.setCurrentIndex(i)
+        self._initial_region_pending=False
+        self.refresh_existing(snap,self.gps.get_snapshot())
+    def closeEvent(self,e):
+        if self._floating:
+            self._save_floating()
+            restore_game_focus(self,self.engine,self.isActiveWindow())
+        self._initial_region_pending=True
+        self.canvas.clear_cache();self._cache_token=None;self._rows=[];self._last_pos=None
+        self._selected=None;self._near_rows=[];self._near_token=None;self._near_pos=None;self._last_gps=None
+        self._near_initial_fit=self.near_btn.isChecked()
+        self.near_list.clear();super().closeEvent(e)
+    def _change_region(self,*_):
+        self._cache_token=None;self._selected=None;self._near_token=None;self._reload_points()
+        if self.near_btn.isChecked():self._update_near(force=True)
+        self.canvas.set_route(self.gps.get_snapshot());self._set_detail()
+    def _map_show_filters(self,on):
+        self.map_filter_panel.setVisible(on and not self.near_btn.isChecked())
+        self.map_filter_btn.setText("표시 설정 접기" if on else "지도 표시 설정")
+        if on:self._sync_map_filters(force=True)
+
+    def _sync_map_filters(self,force=False):
+        if not self.map_filter_panel.isVisible():return
+        token=(self.db.profile_revision,self.db.state_version)
+        if token==self._map_filter_token and not force:return
+        self._map_filter_token=token
+        current=set(self.db.get_filter_state()["active_groups"])
+        for key,btn in self.map_group_buttons.items():btn.setChecked(key in current)
+
+    def _map_toggle_group(self,key,checked):
+        if self.near_btn.isChecked():return
+        try:
+            with self.db.profile_access():
+                groups=set(self.db.get_filter_state()["active_groups"])
+                if checked:groups.add(key)
+                else:groups.discard(key)
+                self.db.update_filters(active_groups=sorted(groups))
+        except (OSError,ValueError):
+            QMessageBox.warning(self,"지도 표시 설정","저장하지 못했어요. 기존 표시를 다시 확인합니다.")
+        self._cache_token=None;self._reload_points();self._sync_map_filters(force=True);self._sync_float_filters(force=True)
+
+    def _map_pick_kind(self,kind):
+        from .native_filter_picker import edit_native_map_filter
+        if edit_native_map_filter(self,self.db,kind,initial_area=self.region.currentData()):
+            self._cache_token=None;self._reload_points();self._sync_map_filters(force=True)
+
+    def _filter_changed(self,*_):
+        self._apply_points();self._set_detail()
+    def _reload_points(self):
+        aid=self.region.currentData()
+        if aid not in self.db.areas:return
+        area=self.db.areas[aid];self.canvas.region(aid,area.projection.width)
+        with self.db.profile_access():
+            revision=self.db.profile_revision
+            token=(aid,self.db.state_version,revision)
+            if token==self._cache_token:return
+            ver,visible,_,_=self.db.query_visible_pois_indexed(aid)
+            token=(aid,ver,revision)
+            if self._profile_revision is not None and revision!=self._profile_revision:
+                self._selected=None;self.canvas.selected_id=None
+            self._cache_token=token;self._profile_revision=revision;self._state_version=ver
+            self._rows=[(row,self.db.poi_by_id.get(row["id"])) for row in visible if row["id"] in self.db.poi_by_id]
+        old=self.category.currentData();self.category.blockSignals(True);self.category.clear()
+        self.category.addItem("표시 중인 모든 종류","")
+        cats={row["group_id"]:row.get("category_label_ko") or row["group_id"] for row,_ in self._rows}
+        for key,label in sorted(cats.items(),key=lambda x:(x[1],x[0])):self.category.addItem(label,key)
+        i=self.category.findData(old);self.category.setCurrentIndex(max(0,i));self.category.blockSignals(False)
+        self._apply_points();self._set_detail()
+    def _apply_points(self):
+        if self.near_btn.isChecked():
+            rows=self._near_rows;key=""
+        else:
+            rows=self._rows;key=self.category.currentData()
+        selected=[(row,p) for row,p in rows if p is not None and (not key or row["group_id"]==key)]
+        self.canvas.set_markers((p.id,p.native_px,p.native_py,row["status"]) for row,p in selected)
+        self.canvas.set_icons({p.id:row.get("icon_url") or _near_icon(self.db,p) for row,p in selected}
+                              if self.icon_btn.isChecked() else {},self.icon_btn.isChecked())
+        if self._selected not in self.canvas.markers:self._selected=None
+        self.canvas.selected_id=self._selected
+
+    def refresh_existing(self,snap,gps_state=None):
+        if not self.isVisible() or self.isMinimized():return
+        if self._floating:
+            keep_above_game(self,self.engine,self._float_overlay_hwnd())
+            self.update_float_hover()
+        self._reload_points();self._sync_map_filters();self._sync_float_filters();state=gps_state if gps_state is not None else self.gps.get_snapshot()
+        self.canvas.set_route(state);self._last_gps=state
+        pos=_known_position(snap,self.db.overlay_enabled,self.db.areas)
+        self._last_pos=pos;self.recenter_btn.setEnabled(pos is not None)
+        if self._floating and self.float_follow.isChecked() and pos is not None:
+            if self.region.currentData()!=pos[0]:
+                self.region.setCurrentIndex(self.region.findData(pos[0]))
+                self._float_follow_first=True;self._float_initial_zoom=True
+            if self._float_follow_first:
+                if self._float_initial_zoom and self._float_compact:
+                    span=600*self.db.areas[pos[0]].projection.scale
+                    self.canvas.span=max(self.canvas.extent/64,min(self.canvas.span,span))
+                self.canvas.follow_player(*pos[1:]);self._float_follow_first=False;self._float_initial_zoom=False
+            else:self.canvas.follow_player(*pos[1:])
+        self.canvas.set_player(pos[1:] if pos and pos[0]==self.canvas.aid else None)
+        line=bool(self._floating and state.guidance_active and not getattr(state,"at_manual_warp",False)
+                  and pos and pos[0]==state.active_area_id==self.canvas.aid)
+        if line!=self.canvas.destination_line:self.canvas.destination_line=line;self.canvas.update()
+        if self._floating:
+            msg=guidance_summary(state,pos,self.db.areas)
+            if msg!=self._float_last_status:self.float_status.setText(msg);self._float_last_status=msg
+        if self.near_btn.isChecked():
+            if self._near_initial_fit and pos is not None:
+                if self.region.currentData()!=pos[0]:self.region.setCurrentIndex(self.region.findData(pos[0]))
+                self._fit_near_position();self._near_initial_fit=False
+            self._update_near()
+        status="최근 인식 위치 표시 가능" if pos else "현재 위치 확인 불가 · 지도는 오프라인 자료"
+        if state.has_manual_warps:status+=" · 순간이동 경로는 읽기 전용 (추천에서 재구성)"
+        if getattr(state,"at_manual_warp",False) and getattr(state,"guidance_active",False):
+            status+=f" · {state.manual_warp_name}(으)로 순간이동"
+        if getattr(state,"paused",False):status+=" · 안내 일시정지"
+        if status!=self._last_status:self.status.setText(status);self._last_status=status
+        if self._destination_enabled and self.gps is not None and self._destination_editing!=self.gps.editing_mode:
+            self._destination_editing=self.gps.editing_mode
+            self.destination_btn.setEnabled(self._destination_point() is not None)
+    def _recenter(self):
+        snap=self.engine.get_snapshot() if self.engine else None
+        pos=_known_position(snap,self.db.overlay_enabled,self.db.areas) if self.engine else self._last_pos
+        if pos is None:
+            self.recenter_btn.setEnabled(False);self.canvas.set_player(None);return
+        if self.region.currentData()!=pos[0]:self.region.setCurrentIndex(self.region.findData(pos[0]))
+        self.canvas.set_player(pos[1:]);self.canvas.recenter(*pos[1:])
+        self._last_pos=pos
+        if self.near_btn.isChecked():self._update_near(force=True)
+    def _toggle_near(self,enabled):
+        if not self._nearby_enabled:
+            self.near_btn.blockSignals(True);self.near_btn.setChecked(False);self.near_btn.blockSignals(False);return
+        self.near_controls.setVisible(enabled);self.near_list.setVisible(enabled)
+        self.category.setEnabled(not enabled)
+        self.map_filter_btn.setEnabled(not enabled)
+        self.map_filter_panel.setVisible(not enabled and self.map_filter_btn.isChecked())
+        self.near_btn.setText("주변 보기 닫기" if enabled else "내 주변 보기")
+        self.note.setText("주변 후보: 정적 지도·수평 직선거리(m) · 실제 등장/미개봉 여부는 알 수 없음 · 경로와 별개"
+                          if enabled else "지도: 현재 표시 설정 기준 · 드래그/휠 확대 · 노란 실선: 경로 · 보라 점선: 수동 순간이동 · 하늘색 점: 최근 인식 위치")
+        self._selected=None;self._near_token=None
+        self._near_initial_fit=bool(enabled)
+        if enabled:
+            if self._last_pos and self._last_pos[0]!=self.region.currentData():
+                self.region.setCurrentIndex(self.region.findData(self._last_pos[0]))
+            if self._last_pos:self._fit_near_position();self._near_initial_fit=False
+            self._update_near(force=True)
+        else:
+            self._near_rows=[];self.near_list.clear();self._apply_points();self._set_detail()
+
+    def show_nearby(self, snap, gps_state):
+        """Open the existing nearby view using the current accepted snapshot."""
+        self.refresh_existing(snap, gps_state)
+        if not self.near_btn.isChecked():
+            self.near_btn.setChecked(True)
+        elif self._last_pos and self._last_pos[0] != self.region.currentData():
+            self.region.setCurrentIndex(self.region.findData(self._last_pos[0]))
+
+    def _fit_near_position(self):
+        pos=self._last_pos;aid=self.region.currentData()
+        if not pos or pos[0]!=aid:return
+        span=self.near_radius.currentData()*2.6*self.db.areas[aid].projection.scale
+        self.canvas.span=max(self.canvas.extent/12,min(self.canvas.extent,span))
+        self.canvas.center=QPointF(*pos[1:]);self.canvas._clamp();self.canvas.update()
+
+    def _toggle_icons(self,enabled):
+        self.icon_btn.setText("아이콘으로 보기" if enabled else "점으로 보기")
+        self._apply_points()
+        if self.near_btn.isChecked():self._update_near(force=True)
+
+    def _near_changed(self,*_):
+        if self.near_btn.isChecked():
+            if self.engine:
+                self._last_pos=_known_position(self.engine.get_snapshot(),self.db.overlay_enabled,self.db.areas)
+            self._fit_near_position()
+            self._update_near(force=True)
+
+    def _update_near(self,force=False):
+        if not self.isVisible() or not self.near_btn.isChecked():return
+        pos=self._last_pos;aid=self.region.currentData();state=self._last_gps
+        valid=pos is not None and pos[0]==aid
+        token=(aid,self.db.state_version,self.db.profile_revision,self.near_group.currentData(),
+               self.near_radius.currentData(),self.near_search.text(),self.icon_btn.isChecked(),
+               getattr(state,"gps_version",None),valid)
+        # Existing accepted snapshots only. No scans or list rebuild for repeated
+        # same state and sub-25m movement. Loss/region change invalidates immediately.
+        if not force and token==self._near_token:
+            if not valid:return
+            if self._near_pos and hypot(pos[1]-self._near_pos[1],pos[2]-self._near_pos[2])/self.db.areas[aid].projection.scale<25:return
+        self._near_token=token;self._near_pos=pos if valid else None
+        selected=self._selected;scroll=self.near_list.verticalScrollBar().value()
+        self.near_list.clear();self._near_rows=[]
+        if not valid:
+            item=QListWidgetItem("현재 지역의 인식 위치가 필요합니다. 내 위치 찾기로 이동하세요.")
+            item.setFlags(Qt.ItemFlag.NoItemFlags);self.near_list.addItem(item)
+        else:
+            routes={w.poi_id for w in state.waypoints if w.poi_id} if state and state.active_area_id==aid and not state.completed else set()
+            route_coords={(w.native_px,w.native_py) for w in state.waypoints} if state and state.active_area_id==aid and not state.completed else set()
+            groups=_near_candidates(self.db,aid,*pos[1:],self.near_radius.currentData(),
+                                    self.near_group.currentData(),self.near_search.text())
+            with self.db.profile_access():
+                self._profile_revision=self.db.profile_revision;self._state_version=self.db.state_version
+                done_ids={pid for _,_,items in groups for _,pid,_ in items if self.db.is_done(pid)}
+            for group,total,items in groups:
+                head=QListWidgetItem(f"{group} · {len(items)}/{total}곳")
+                head.setFlags(Qt.ItemFlag.NoItemFlags);head.setForeground(QColor("#9DD0C4"));self.near_list.addItem(head)
+                for d2,pid,p in items:
+                    name=_near_label(self.db,p);status="done" if pid in done_ids else "undone"
+                    url=_near_icon(self.db,p)
+                    row=dict(id=pid,name=p.name,name_ko=name,category=p.category,group_id=p.group_id,
+                             category_label_ko=category_label(p.category_label),status=status,icon_url=url,
+                             nearby_distance=round(d2**.5),nearby_route=pid in routes or (p.native_px,p.native_py) in route_coords)
+                    self._near_rows.append((row,p))
+                    item=QListWidgetItem(f"{name} · {row['nearby_distance']}m"+(" · 경로" if row["nearby_route"] else "")+(" · 체크" if pid in done_ids else ""))
+                    item.setData(Qt.ItemDataRole.UserRole,pid);item.setToolTip(name)
+                    if self.icon_btn.isChecked():
+                        img=_small_icon(url)
+                        if img is not None:item.setIcon(QIcon(QPixmap.fromImage(img)))
+                    self.near_list.addItem(item)
+                    if pid==selected:self.near_list.setCurrentItem(item)
+            if not self._near_rows:
+                item=QListWidgetItem("이 범위에 해당 후보가 없습니다. 범위를 넓히거나 이름을 확인하세요.")
+                item.setFlags(Qt.ItemFlag.NoItemFlags);self.near_list.addItem(item)
+        self.near_list.verticalScrollBar().setValue(scroll)
+        self._apply_points();self._set_detail()
+
+    def _near_selected(self,item):
+        if item is None:return
+        pid=item.data(Qt.ItemDataRole.UserRole)
+        if pid not in self.canvas.markers:return
+        self.canvas.selected_id=pid;self._select(pid)
+        q=self.canvas.markers[pid][0];self.canvas.recenter(q.x(),q.y())
+
+    def _current_rows(self):
+        return self._near_rows if self.near_btn.isChecked() else self._rows
+
+    def _select(self,pid):
+        self._selected=pid;self._set_detail()
+        if self._floating and self._float_compact and pid is not None:
+            self._set_float_hover(True)
+        self._sync_float_point()
+    def _set_detail(self):
+        row=next((r for r,p in self._current_rows() if p and p.id==self._selected and p.id in self.canvas.markers),None)
+        self.mark_btn.setEnabled(row is not None)
+        self.destination_btn.setEnabled(self._destination_point() is not None)
+        if not row:
+            self.detail.setText("지도 지점을 눌러 자세히 보기");self.mark_btn.setText("완료 체크");self._sync_float_point();return
+        done=row["status"]=="done"
+        self.detail.setText(f"{row.get('name_ko') or row['name']} · {row.get('category_label_ko') or row['category']} · {'완료' if done else '미완료'}")
+        if "nearby_distance" in row:
+            self.detail.setText(self.detail.text().replace("미완료","로컬 미체크").replace(" · 완료"," · 로컬 체크")+f" · 약 {row['nearby_distance']}m · "+("현재 경로 지점" if row["nearby_route"] else "경로 외 후보"))
+        self.mark_btn.setText("완료 체크 취소" if done else "완료 체크")
+        self._sync_float_point()
+
+    def _sync_float_point(self):
+        if not hasattr(self,"float_point_box"):return
+        visible=bool(self._floating and self._float_compact and self._selected is not None
+                     and not self.float_filter_btn.isChecked())
+        self.float_point_box.setVisible(visible)
+        if visible:
+            self.float_point_label.setText(self.detail.text())
+            self.float_point_go.setEnabled(self.destination_btn.isEnabled())
+            self.float_point_mark.setEnabled(self.mark_btn.isEnabled())
+            self.float_point_mark.setText(self.mark_btn.text())
+
+    def _destination_point(self):
+        if not self._destination_enabled or self.gps is None or self.gps.editing_mode:return None
+        pid=self._selected;aid=self.region.currentData()
+        if pid not in self.canvas.markers:return None
+        if self.db.profile_revision!=self._profile_revision or self.db.state_version!=self._state_version:return None
+        p=next((p for _,p in self._current_rows() if p and p.id==pid),None)
+        area=self.db.areas.get(aid)
+        if (p is None or p.area_id!=aid or self.db.poi_by_id.get(pid) is not p or area is None
+                or not getattr(area,"boundary_z7",None)
+                or not native_point_in_bounds(area,p.native_px,p.native_py)):return None
+        return p
+
+    def _fresh_near_destination(self,p):
+        if not self.near_btn.isChecked():return True
+        pos=_known_position(self.engine.get_snapshot(),self.db.overlay_enabled,self.db.areas) if self.engine else None
+        if pos is None or pos[0]!=p.area_id:return False
+        distance=hypot(pos[1]-p.native_px,pos[2]-p.native_py)/self.db.areas[p.area_id].projection.scale
+        return distance<=self.near_radius.currentData()
+
+    def _start_destination(self):
+        from .exact_route_import import prepare_exact_import,confirm_exact_import
+        p=self._destination_point()
+        if p is None or not self._fresh_near_destination(p):
+            self.destination_btn.setEnabled(False)
+            QMessageBox.information(self,"다시 확인","지점 또는 주변 인식 위치가 변경되었습니다. 지점을 다시 선택하세요.")
+            return
+        revision=self._profile_revision;version=self._state_version;pid=p.id;aid=p.area_id
+        try:
+            route=_single_destination_payload(self.db,pid,aid)
+            token=prepare_exact_import(self.gps,route)
+            prior=self.gps.get_snapshot()
+        except (OSError,ValueError,TypeError,KeyError,OverflowError) as err:
+            QMessageBox.information(self,"안내 시작 불가",str(err));return
+        text=f"「{route['name']}」 한 곳으로 안내를 시작할까요?\n정적 지도 좌표이며 실제 등장·미개봉 여부와 이동 가능 여부는 알 수 없습니다. 도착해도 획득 완료로 기록하지 않습니다."
+        if prior.waypoints:text+="\n기존 경로와 진행 지점, 일시정지 상태는 ‘이어서 안내’ 목록에 보관됩니다."
+        if QMessageBox.question(self,"여기로 안내",text,QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
+                                QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:return
+        try:
+            if (self._selected!=pid or self.region.currentData()!=aid or self.db.profile_revision!=revision
+                    or self.db.state_version!=version or self._destination_point() is not p
+                    or not self._fresh_near_destination(p)):
+                raise ValueError("선택 지점 또는 프로필이 변경되었습니다. 다시 선택하세요.")
+            snapshot,_=confirm_exact_import(self.gps,route,confirmation=token)
+        except (OSError,ValueError,TypeError,KeyError,OverflowError) as err:
+            QMessageBox.information(self,"안내 시작 불가",str(err));return
+        self.canvas.set_route(snapshot);self._last_gps=snapshot
+        self._selected=None;self.canvas.selected_id=None;self.near_list.clearSelection()
+        if self.near_btn.isChecked():self._update_near(force=True)
+        self._set_detail();self.canvas.update()
+        self.status.setText("한 지점 안내 시작 · 직접 이동하세요"+(" · 기존 경로는 이어서 안내에서 선택" if prior.waypoints else ""))
+
+    def _mark(self):
+        pid=self._selected;row=next((r for r,p in self._current_rows() if p and p.id==pid),None)
+        if not row or pid not in self.canvas.markers:return
+        done=row["status"]=="done"
+        expected_revision=self._profile_revision;expected_version=self._state_version
+        expected_area=self.region.currentData()
+        if QMessageBox.question(self,"로컬 완료 기록","선택 지점의 완료 표시를 변경할까요? 게임에는 영향을 주지 않습니다.")!=QMessageBox.StandardButton.Yes:return
+        stale=False
+        with self.db.profile_access():
+            p=self.db.poi_by_id.get(pid)
+            if (p is None or p.area_id!=expected_area or self.region.currentData()!=expected_area or self.db.profile_revision!=expected_revision
+                    or self.db.state_version!=expected_version or self.db.is_done(pid)!=done):
+                stale=True
+            elif done:self.db.unmark_done(pid)
+            else:self.db.mark_done(pid,source="manual")
+        self._cache_token=None;self._reload_points()
+        if self.near_btn.isChecked():self._update_near(force=True)
+        if stale:QMessageBox.information(self,"다시 확인","프로필 또는 완료 상태가 변경되었습니다. 지점을 다시 선택하세요.")

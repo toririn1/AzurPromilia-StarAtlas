@@ -122,7 +122,7 @@
             }
             btnDel.disabled = true;
             try {
-              const resp = await fetch(`/api/workshop/routes/${encodeURIComponent(row.id)}`, { method: "DELETE" });
+              const resp = await window.StarAtlasLocalFetch(`/api/workshop/routes/${encodeURIComponent(row.id)}`, { method: "DELETE" });
               const data = await resp.json();
               if (!resp.ok || !data.ok) throw new Error(errorDisplayText(data.error_ko || data.error) || "삭제 실패");
               items = items.filter((it) => it.id !== row.id);
@@ -183,7 +183,7 @@
                   replace_stops: Boolean(form.replace_stops.checked),
                 };
                 const rev = state.profileRevision != null ? `?profile_revision=${state.profileRevision}` : "";
-                const resp = await fetch(`/api/workshop/routes/${encodeURIComponent(row.id)}${rev}`, {
+                const resp = await window.StarAtlasLocalFetch(`/api/workshop/routes/${encodeURIComponent(row.id)}${rev}`, {
                   method: "PUT",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify(payload),
@@ -210,7 +210,7 @@
         loading = true;
         renderMine();
         try {
-          const resp = await fetch("/api/workshop/mine", { cache: "no-store" });
+          const resp = await window.StarAtlasLocalFetch("/api/workshop/mine", { cache: "no-store" });
           const data = await resp.json();
           if (!resp.ok || !data.ok) throw new Error(errorDisplayText(data.error_ko || data.error) || "불러오기 실패");
           items = data.items || [];

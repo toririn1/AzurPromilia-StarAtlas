@@ -93,6 +93,14 @@ def _valid_display_label(record: Any, raw_name: str) -> str:
     return label if isinstance(label, str) and label and len(label) <= 100 else raw_name
 
 
+def kibo_source_id(raw_name: str) -> str | None:
+    """Exact independently verified canonical capture identity, not pixel filename."""
+    records=_poi_catalog().get("source_aliases",{})
+    record=records.get(raw_name) if isinstance(records,dict) else None
+    if not isinstance(record,dict) or record.get("official_capture_name") is not True:return None
+    value=record.get("pet_id")
+    return value if isinstance(value,str) and value.isascii() and value.isdigit() else None
+
 def kibo_source_label(raw_name: str) -> str:
     # Pixel manifest IDs may be icon variants, not capture IDs. The addendum
     # establishes unique raw source name -> capture ID -> official Korean name.
