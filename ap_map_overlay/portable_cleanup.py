@@ -19,7 +19,11 @@ def background_io():
     enabled=False
     if os.name=="nt":
         try:
-            k=ctypes.windll.kernel32;thread=k.GetCurrentThread()
+            k=ctypes.windll.kernel32
+            k.GetCurrentThread.restype=ctypes.c_void_p
+            k.SetThreadPriority.argtypes=[ctypes.c_void_p,ctypes.c_int]
+            k.SetThreadPriority.restype=ctypes.c_int
+            thread=k.GetCurrentThread()
             enabled=bool(k.SetThreadPriority(thread,0x10000))
         except (OSError,AttributeError):pass
     try:yield
