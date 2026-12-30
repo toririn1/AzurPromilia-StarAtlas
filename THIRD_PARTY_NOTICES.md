@@ -15,3 +15,18 @@ This candidate preserves the original StarAtlas MIT notice in LICENSE and attrib
 
 ## Status
 Unresolved; no final package SBOM, complete wheel/embedded-library license bundle, source compliance determination or asset clearance has been produced. Public source and binary distribution must be reviewed separately. A local resource check or package digest cannot satisfy these obligations.
+
+
+## Exact-version notice inventory (local build)
+
+The build now copies the actual installed, lock-matched dependency license files to `THIRD_PARTY_LICENSES/` and creates an integrity inventory. Its manifest is included in the package tree digest. A source mismatch or missing notice stops the build. This does not establish rights for game maps, images, or community routes.
+
+### Corresponding-source preparation
+
+- The exact StarAtlas source commit is recorded in `BUILD_PROVENANCE.json`. Browse or download it from the [public source repository](https://github.com/toririn1/AzurPromilia-StarAtlas); the upstream MIT notice must remain with the fork. The repository contains build scripts, the pinned runtime dependency list, and portable-launcher source.
+- [PyQt6 6.12.0 source distribution](https://pypi.org/project/PyQt6/6.12.0/#files) is explicitly available under GPL-3.0-only; the Windows x64 wheel SHA-256 matches the locked artifact.
+- [Qt 6.12.1 corresponding upstream source archives](https://download.qt.io/official_releases/qt/6.12/6.12.1/single/) are available; the actual bundled Qt configuration, relevant component notices, patches, and replacement/relinking instructions still require exact verification.
+- [PyQt6-sip 13.13.2 source distribution](https://pypi.org/project/PyQt6-sip/13.13.2/#files) is available under BSD-2-Clause.
+- Rebuild instructions are in `docs/UPDATE_PORTABLE_KO.md` and `scripts/build_release.py`; use the exact commit and runtime wheel hashes. For a combined public binary, retain the applicable GPL/LGPL source and installation obligations and provide equivalent access to the complete corresponding source as required; these links are an initial source inventory, not a completed source offer.
+
+The notice inventory does not change `public_distribution_approved=false`. Do not mark the package cleared solely because the source and notice hashes match.
