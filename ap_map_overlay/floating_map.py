@@ -111,6 +111,20 @@ def guidance_summary(state, pos, areas):
         return f"{progress} · 거리 확인 불가"
     return f"다음 지점 {progress} · 직선 약 {d:.0f}m"
 
+def can_start_map_interaction(widget, engine):
+    """Only an explicit Alt-hover over our map while its bound game is foreground."""
+    if os.name!="nt":return False
+    from PyQt6.QtWidgets import QApplication
+    if QApplication.platformName()!="windows":return False
+    try:
+        import win32gui
+        capture=getattr(engine,"capture",None)
+        game=getattr(capture,"last_hwnd",0)
+        return bool(game and game!=int(widget.winId()) and capture.binding_current()
+                    and win32gui.IsWindow(game) and win32gui.GetForegroundWindow()==game)
+    except Exception:
+        return False
+
 def restore_game_focus(widget, engine, was_active):
     """Best effort only after a user closes or locks their active map."""
     if not was_active or os.name != "nt":

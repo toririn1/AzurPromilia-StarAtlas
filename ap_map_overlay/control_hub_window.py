@@ -2846,6 +2846,10 @@ class ControlHubWindow(QWidget):
         self.nearby_vector_btn.setCheckable(True);self.nearby_vector_btn.setMinimumHeight(32)
         self.nearby_vector_btn.setToolTip("발견한 대상의 지도 위치까지 황금색 점선으로 안내합니다. 루트 안내선과 별개입니다.")
         page_col.addWidget(self.nearby_vector_btn)
+        self.exploration_preview_btn=button("미니맵 탐험 지점 미리보기",self.toggle_exploration_preview,"displayChoice")
+        self.exploration_preview_btn.setCheckable(True);self.exploration_preview_btn.setMinimumHeight(32)
+        self.exploration_preview_btn.setToolTip("실제 발견 전에도 지도에 기록된 가까운 미완료 퍼즐·도전 위치를 표시합니다.")
+        page_col.addWidget(self.exploration_preview_btn)
         self.refresh_toast_display()
 
         if is_enabled("free_follow_compass"):
@@ -2944,9 +2948,11 @@ class ControlHubWindow(QWidget):
         for choice,btn in self.nearby_hint_buttons.items():
             btn.setChecked(choice==selected);btn.setEnabled(mode!="off");btn.setToolTip(detail)
         self.nearby_hint_btn.setAccessibleDescription(detail)
-        self.nearby_vector_btn.setEnabled(mode!="off" and selected!="off")
+        self.nearby_vector_btn.setEnabled(True)
         self.nearby_vector_btn.setChecked(getattr(self.db,"nearby_vector_enabled",True))
         self.nearby_vector_btn.setText("미니맵 수집 안내선 · "+("켜짐" if self.nearby_vector_btn.isChecked() else "꺼짐"))
+        self.exploration_preview_btn.setChecked(getattr(self.db,"exploration_preview_enabled",True))
+        self.exploration_preview_btn.setText("미니맵 탐험 미리보기 · "+("켜짐" if self.exploration_preview_btn.isChecked() else "꺼짐"))
 
     def _open_alert_drag(self):
         from .alert_drag_editor import AlertDragEditor, read_bound_viewport
@@ -3035,6 +3041,12 @@ class ControlHubWindow(QWidget):
         try:self.db.set_nearby_vector_enabled(self.nearby_vector_btn.isChecked())
         except (OSError,ValueError) as error:
             QMessageBox.warning(self,"안내선 설정 저장 실패",meta.display_error_text(str(error)))
+        self.refresh_toast_display()
+
+    def toggle_exploration_preview(self):
+        try:self.db.set_exploration_preview_enabled(self.exploration_preview_btn.isChecked())
+        except (OSError,ValueError) as error:
+            QMessageBox.warning(self,"탐험 미리보기 저장 실패",meta.display_error_text(str(error)))
         self.refresh_toast_display()
 
     def toggle_nearby_hint(self):

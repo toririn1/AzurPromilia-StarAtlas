@@ -25,7 +25,7 @@ def _finite(*values):return all(type(v) in (float,int) and isfinite(v) for v in 
 
 def update_guide(previous,snap,state,db,now):
     """No camera heading, no support for guessed location or unconfirmed target."""
-    if not state or not getattr(db,'nearby_vector_enabled',True) or not getattr(db,'nearby_hint_enabled',False) or not db.overlay_enabled or not snap.window_found or snap.mode=='big_map':return None
+    if not state or not getattr(db,'nearby_vector_enabled',True) or not db.overlay_enabled or not snap.window_found or snap.mode=='big_map':return None
     hint=state.hint;poi=db.poi_by_id.get(hint.poi_id)
     if poi is None or db.is_done(hint.poi_id):return None
     ctx=(getattr(db,'profile_revision',0),snap.window_hwnd,snap.active_area_id,snap.viewport_screen_rect)
@@ -59,7 +59,7 @@ def vector_rows(vector,w,state_opacity,now):
     for i in range(count):
         a=start+i*span/count;b=min(v.length,a+span/count*.66)
         ax,ay=p(a);bx,by=p(b)
-        rows.append([ax,ay,bx,by,.99,.72,.30,1.7*v.scale,alpha,w+64,1.,.65*v.scale])
+        rows.append([ax,ay,bx,by,.99,.72,.30,2.5*v.scale,alpha,w+64,1.,1.05*v.scale])
     tx,ty=p(v.length)
     if v.clipped:rows.append([tx,ty,v.dx,v.dy,.99,.72,.30,4.4*v.scale,alpha,w+64,2.,0.])
     else:rows.append([tx,ty,tx+.1,ty,.99,.72,.30,4*v.scale,alpha,w+64,1.,.7*v.scale])

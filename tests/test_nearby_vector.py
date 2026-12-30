@@ -12,6 +12,10 @@ class Vector(unittest.TestCase):
     v=update_guide(None,self.snap,self.state,self.db,10.1);self.assertEqual(v.length,79);self.assertTrue(v.clipped)
     self.snap.player_heading_deg=0.;self.assertEqual(v,update_guide(None,self.snap,self.state,self.db,10.1))
     rows=vector_rows(v,1920,1.,10.1);self.assertLessEqual(len(rows),13);self.assertEqual(rows[-1][10],2.)
+ def test_vector_remains_visible_when_discovery_popup_disabled(self):
+    self.db.nearby_hint_enabled=False
+    v=update_guide(None,self.snap,self.state,self.db,10.1)
+    self.assertIsNotNone(v);self.assertGreater(len(vector_rows(v,1920,1.,10.1)),0)
  def test_unconfirmed_or_stale_never_invents(self):
     self.state.hint.map_octant=None;self.assertIsNone(update_guide(None,self.snap,self.state,self.db,10.1));self.state.hint.map_octant=2
     v=update_guide(None,self.snap,self.state,self.db,10.1);self.snap.player_known=False

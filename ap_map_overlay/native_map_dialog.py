@@ -6,7 +6,7 @@ from functools import lru_cache
 from heapq import nsmallest
 from datetime import datetime,timezone
 import hashlib
-from PyQt6.QtCore import Qt,QPointF,QRectF,QSize,QRect,QTimer,QEvent
+from PyQt6.QtCore import Qt,QPoint,QPointF,QRectF,QSize,QRect,QTimer,QEvent
 from PyQt6.QtGui import QColor,QImage,QImageReader,QPainter,QPainterPath,QPen,QPolygonF,QTransform,QIcon,QPixmap,QCursor
 from PyQt6.QtWidgets import (QDialog,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QComboBox,QSplitter,
     QPushButton,QMessageBox,QLineEdit,QListWidget,QListWidgetItem,QGridLayout,QSizeGrip,QApplication,QScrollArea,QCheckBox)
@@ -20,7 +20,7 @@ from .database import KIBO_PIXEL_DIR,COLLECT_ICON_DIR,RAW_APBM_DIR,FILTER_GROUPS
 from .local_kibo_icons import PREFIX as LOCAL_KIBO_PREFIX, resolve_url
 from .localization_ko import category_label
 from .floating_map import (FloatingPreferences, OPACITIES, MAP_REFRESH_RATES, load_preferences, save_preferences,
-                           guidance_summary, apply_capture_policy, restore_game_focus, keep_above_game)
+                           guidance_summary, apply_capture_policy, restore_game_focus, keep_above_game, can_start_map_interaction)
 
 def _known_position(snap,enabled,areas,now=None):
     """Conservative accepted-display gate; capture time is NOT a proof of pose age."""
@@ -392,13 +392,14 @@ class NativeMapDialog(QDialog):
         self._float_allow_capture=False;self._float_follow_first=True;self._float_last_status=None
         self._float_overlay_hwnd=lambda:0
         self._float_hover=False;self._float_filter_token=None;self._float_filter_rows={}
+        self._drawer_base=None;self._drawer_open_geometry=None;self._drawer_page=None;self._drawer_transition=False
         # Default remains the hub's 250 ms update; faster motion is opt-in.
         self._motion_timer=QTimer(self)
         self._motion_timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._motion_timer.timeout.connect(self._refresh_float_motion)
         self._loading_float_prefs=False
         self._marker_preference_loaded=False
-        self._float_text_input=False;self._float_initial_zoom=True
+        self._float_text_input=False;self._float_interaction=False;self._float_alt_attempted=False;self._float_focus_transition=False;self._float_initial_zoom=True
         self._float_near=False;self._float_filter=False;self._float_normal_min=None
         self._initial_region_pending=True
         self._float_fix=None
@@ -436,8 +437,8 @@ class NativeMapDialog(QDialog):
         self.float_follow=QPushButton("따라가기");self.float_follow.setCheckable(True);self.float_follow.setChecked(True)
         self.float_follow.setToolTip("켜면 현재 위치를 따라갑니다. 지도를 끌면 꺼집니다.")
         self.float_follow.setStyleSheet("QPushButton:checked { background:#2D7569; border-color:#8AC7BA; color:#FFFFFF; }")
-        self.float_compact_btn=QPushButton("확장");self.float_compact_btn.setToolTip("지도와 길 안내만 남기거나 전체 조작을 표시합니다.")
-        self.float_lock_btn=QPushButton("클릭 통과");self.float_lock_btn.setToolTip("게임 조작을 위해 지도 클릭을 통과시킵니다. F9로 숨긴 뒤 다시 열면 잠금이 풀립니다.")
+        self.float_compact_btn=QPushButton("상세 보기");self.float_compact_btn.setToolTip("간편 지도와 상세 조작 화면을 전환합니다. 지도 배율은 그대로 유지됩니다.")
+        self.float_lock_btn=QPushButton("지도 조작 잠금");self.float_lock_btn.setToolTip("게임 조작을 위해 지도 클릭을 통과시킵니다. F9로 숨긴 뒤 다시 열면 잠금이 풀립니다.")
         self.float_opacity=QComboBox();self.float_opacity.setAccessibleName("플로팅 지도 투명도")
         for n in OPACITIES:self.float_opacity.addItem(f"{n}%",n)
         self.float_opacity.setToolTip("게임 위 지도 창의 불투명도")
@@ -452,7 +453,7 @@ class NativeMapDialog(QDialog):
         self.float_recenter.setToolTip("현재 인식 위치로 한 번 이동합니다. 따라가기 설정은 유지합니다.")
         self.float_recenter.setEnabled(False)
         self.float_recenter.clicked.connect(self._recenter)
-        self.float_marker_btn=QPushButton("점 → 아이콘")
+        self.float_marker_btn=QPushButton("표시: 점")
         self.float_marker_btn.setCheckable(True)
         self.float_marker_btn.setAccessibleName("지도 점·아이콘 전환")
         self.float_marker_btn.setToolTip("현재 점 표시 · 클릭하면 아이콘 표시")
@@ -477,12 +478,11 @@ class NativeMapDialog(QDialog):
         # Inline settings page: no new window or focus transition.
         self.float_settings=QWidget();settings=QGridLayout(self.float_settings)
         settings.setContentsMargins(0,0,0,0);settings.setSpacing(4)
-        speed=QLabel("지도 갱신");speed.setToolTip("지도 위치 표시 갱신 속도 (게임 FPS와 별개)")
+        speed=QLabel("지도 갱신 속도");speed.setToolTip("지도 위치 표시 갱신 속도 (게임 FPS와 별개)")
         settings.addWidget(speed,0,0);settings.addWidget(self.float_rate,0,1,1,2)
         settings.addWidget(QLabel("불투명도"),1,0);settings.addWidget(self.float_opacity,1,1,1,2)
-        settings.addWidget(QLabel("확대·축소"),2,0)
-        settings.addWidget(self.float_zoom_out,2,1);settings.addWidget(self.float_zoom_in,2,2)
-        settings.addWidget(self.float_compact_btn,3,0);settings.addWidget(self.float_lock_btn,3,1,1,2)
+        settings.addWidget(self.float_lock_btn,2,0,1,3)
+        settings.setRowStretch(3,1)
         for col in range(3):settings.setColumnStretch(col,1)
         self.float_settings.hide();self.float_menu_layout.addWidget(self.float_settings)
         self.float_settings_btn.toggled.connect(self._float_settings_open)
@@ -501,7 +501,12 @@ class NativeMapDialog(QDialog):
         self.float_filter_content.setStyleSheet("QWidget#floatingFilterContent{background:#192630;}")
         ff=QVBoxLayout(self.float_filter_content)
         ff.setContentsMargins(2,2,2,2);ff.setSpacing(4)
-        scope=QLabel("모든 지역 공통 · 완료 기록 유지");scope.setWordWrap(True);ff.addWidget(scope)
+        scope=QLabel("모든 지역 · 즉시 반영 · 완료 기록 유지");scope.setWordWrap(True);ff.addWidget(scope)
+        self.float_preview=QCheckBox("미니맵에 미완료 탐험 지점 표시")
+        self.float_preview.setToolTip("게임 아이콘이 나타나기 전에도 지도에 기록된 퍼즐·도전 위치를 미리 표시합니다. 실제 등장이나 완료를 의미하지 않습니다.")
+        self.float_preview.setChecked(getattr(self.db,"exploration_preview_enabled",True))
+        self.float_preview.toggled.connect(self._toggle_exploration_preview)
+        ff.addWidget(self.float_preview)
         self.float_auto_checks=self._add_auto_checks(ff)
         self.float_bulk={};self.float_groups={}
         self.float_bulk_controls=QWidget();bulk=QGridLayout(self.float_bulk_controls)
@@ -569,7 +574,7 @@ class NativeMapDialog(QDialog):
         self.zoom_in.setToolTip("확대");self.zoom_out.setToolTip("축소")
         self.zoom_in.setAccessibleName("지도 확대");self.zoom_out.setAccessibleName("지도 축소")
         for b in (self.zoom_in,self.zoom_out):b.setMaximumWidth(36)
-        for w in (self.region,self.category,self.zoom_in,self.zoom_out,self.fit_btn,self.recenter_btn):top.addWidget(w)
+        for w in (self.region,self.category,self.fit_btn,self.recenter_btn):top.addWidget(w)
         layout.addWidget(self.top_controls)
         self.mode_controls=QWidget();modes=QHBoxLayout(self.mode_controls);modes.setContentsMargins(0,0,0,0);self.near_btn=QPushButton("주변 지점 목록");self.near_btn.setCheckable(True)
         self.near_btn.setToolTip("현재 위치 주변의 정적 지도 지점 목록을 봅니다. 실제 발견·획득 여부는 보장하지 않습니다.")
@@ -625,6 +630,26 @@ class NativeMapDialog(QDialog):
         self.near_list.setAccessibleName("주변 지점 목록");self.near_list.setToolTip("지점을 클릭하거나 방향키로 선택한 뒤 Enter를 누르면 지도에서 위치를 확인합니다.")
         self.near_list.setIconSize(QSize(24,24));self.near_list.setWordWrap(True);body.addWidget(self.near_list);body.setStretchFactor(1,0);body.setSizes([600,230])
         self.near_list.hide();layout.addWidget(body,1)
+        # Map tools are always at the map edge, never buried in a settings page.
+        self.map_tools=QWidget(self.canvas); self.map_tools.setObjectName("mapEdgeTools")
+        self.map_tools.setStyleSheet("QWidget#mapEdgeTools {background:#101A23;border:1px solid #526875;border-radius:6px;} QWidget#mapEdgeTools QPushButton {padding:2px 8px;min-height:30px;}")
+        tools=QHBoxLayout(self.map_tools);tools.setContentsMargins(3,3,3,3);tools.setSpacing(3)
+        for b in (self.zoom_in,self.zoom_out,self.float_zoom_in,self.float_zoom_out,self.float_compact_btn):
+            b.setMinimumWidth(34);b.setMaximumWidth(42);tools.addWidget(b)
+        self.float_compact_btn.setMinimumWidth(88);self.float_compact_btn.setMaximumWidth(132)
+        self.float_zoom_in.hide();self.float_zoom_out.hide();self.float_compact_btn.hide()
+        self.canvas.installEventFilter(self)
+        self._place_map_tools()
+        self.float_drawer=QWidget(self);self.float_drawer.setObjectName("mapSideDrawer")
+        self.float_drawer.setStyleSheet("QWidget#mapSideDrawer {background:#101A23;border:1px solid #405862;border-radius:6px;}")
+        self.float_drawer_layout=QVBoxLayout(self.float_drawer);self.float_drawer_layout.setContentsMargins(10,8,10,8);self.float_drawer_layout.setSpacing(6)
+        drawer_header=QHBoxLayout();self.float_drawer_title=QLabel("수집·탐험")
+        drawer_header.addWidget(self.float_drawer_title,1)
+        self.float_drawer_close=QPushButton("×");self.float_drawer_close.setFixedWidth(34)
+        self.float_drawer_close.setAccessibleName("설정 패널 닫기")
+        self.float_drawer_close.clicked.connect(self._close_drawer_page)
+        drawer_header.addWidget(self.float_drawer_close);self.float_drawer_layout.addLayout(drawer_header)
+        self.float_drawer.hide()
         self.note=QLabel("지도: 현재 표시 설정 기준 · 드래그/휠 확대 · 노란 실선: 경로 · 보라 점선: 수동 순간이동 · 하늘색 점: 최근 인식 위치")
         self.note.setWordWrap(True);layout.addWidget(self.note)
         self.status=QLabel("");self.status.setTextFormat(Qt.TextFormat.PlainText);self.status.setWordWrap(True);layout.addWidget(self.status)
@@ -673,7 +698,7 @@ class NativeMapDialog(QDialog):
 
     def _save_floating(self):
         if not self._floating:return
-        g=self.geometry()
+        g=self._drawer_map_geometry() if self._drawer_base is not None else self.geometry()
         self._float_prefs=FloatingPreferences(self._float_compact,
              int(self.float_opacity.currentData() or 85),(g.x(),g.y(),g.width(),g.height()),int(self.float_rate.currentData() or 4),self.icon_btn.isChecked())
         save_preferences(self._float_prefs)
@@ -681,7 +706,7 @@ class NativeMapDialog(QDialog):
     def _show_floating_window(self):
         # Tool windows do not add an app taskbar button; frameless avoids native chrome.
         flags=Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
-        if (self._float_compact and not self._float_text_input) or self._float_locked:
+        if (self._float_compact and not (self._float_text_input or self._float_interaction)) or self._float_locked:
             flags|=Qt.WindowType.WindowDoesNotAcceptFocus
         if self._float_locked:
             flags|=Qt.WindowType.WindowTransparentForInput
@@ -714,20 +739,22 @@ class NativeMapDialog(QDialog):
         self._loading_float_prefs=True
         self.float_rate.setCurrentIndex(self.float_rate.findData(self._float_prefs.refresh_rate))
         self._loading_float_prefs=False
-        self._float_locked=False;self._float_text_input=False
+        self._float_locked=False;self._float_text_input=False;self._float_interaction=False;self._float_alt_attempted=False
         self.float_btn.hide();self.float_bulk_controls.setVisible(self.float_filter_btn.isChecked())
+        self.recenter_btn.hide();self.icon_btn.hide();self.map_filter_btn.setChecked(False);self.map_filter_btn.hide()
         self.float_settings_btn.setChecked(False)
         self.float_header.show();self.float_grip.show()
         for w in self.float_controls:w.show()
         self.float_status.show();self._sync_float_pages()
         self.float_lock_btn.setEnabled(True)
-        self.float_lock_btn.setText("클릭 통과")
+        self.float_lock_btn.setText("지도 조작 잠금")
         self.float_opacity.setCurrentIndex(self.float_opacity.findData(self._float_prefs.opacity))
         self.setWindowOpacity(self._float_prefs.opacity/100)
         if not was_floating:
             self._set_float_compact(self._float_prefs.compact, resize=False)
         self._float_hover=False
         self._apply_float_menu_mode()
+        self._place_map_tools()
         if not was_floating:self._float_follow_first=True;self._float_initial_zoom=True
         if not self._show_floating_window():return
         if not was_floating:
@@ -743,7 +770,7 @@ class NativeMapDialog(QDialog):
 
     def hide_floating(self):
         self.float_settings_btn.setChecked(False);self.float_filter_btn.setChecked(False)
-        self._float_text_input=False
+        self._float_text_input=False;self._float_interaction=False;self._float_alt_attempted=False
         active=self.isActiveWindow()
         self._save_floating()
         restore_game_focus(self,self.engine,active)
@@ -754,6 +781,7 @@ class NativeMapDialog(QDialog):
         self._save_floating();self._float_locked=False
         self._set_float_compact(False,resize=False)
         self._floating=False
+        self._place_map_tools()
         self._float_fix=None;self.canvas.set_player(None)
         self._motion_timer.stop()
         self._apply_float_menu_mode()
@@ -763,6 +791,7 @@ class NativeMapDialog(QDialog):
         self._floating_minimum(self._float_normal_min.width(),self._float_normal_min.height())
         self.setGeometry(self._float_normal_geometry)
         self.float_btn.setText("게임 위 지도");self.float_btn.show()
+        self.recenter_btn.show();self.icon_btn.show();self.map_filter_btn.setVisible(self._nearby_enabled)
         self.float_filter_btn.setChecked(False);self.float_settings_btn.setChecked(False)
         self.float_settings.hide();self.float_bulk_controls.hide();self.float_point_box.hide()
         self.float_header.hide();self.float_grip.hide()
@@ -775,13 +804,14 @@ class NativeMapDialog(QDialog):
         self.show();self.raise_();self.activateWindow()
 
     def _set_float_compact(self,compact,*,resize=True):
-        self._float_compact=bool(compact);self._float_text_input=False
+        self._float_compact=bool(compact);self._float_text_input=False;self._float_interaction=False;self._float_alt_attempted=False
         self.float_filter_btn.setChecked(False);self.float_settings_btn.setChecked(False)
         if compact:
             self.near_btn.setChecked(False);self.map_filter_btn.setChecked(False)
         for w in (self.top_controls,self.mode_controls,self.note,self.status,self.bottom_controls):
             w.setVisible(not compact)
-        self.float_compact_btn.setText("확장" if compact else "축소")
+        self.float_compact_btn.setText("상세 보기" if compact else "간편 보기")
+        self._place_map_tools()
         self._floating_minimum(380,300) if compact else self._floating_minimum(560,400)
         self._apply_float_menu_mode()
         if resize:
@@ -826,26 +856,30 @@ class NativeMapDialog(QDialog):
             self.float_grip.setVisible(self._floating)
 
     def _set_float_hover(self,hover):
-        if not (self._floating and self._float_compact):return
+        if not (self._floating and self._float_compact) or self._float_focus_transition or self._drawer_transition:return
         visible=bool(hover and not self._float_locked)
         self._float_hover=visible
         if visible:
             self._sync_float_filters()
             self._sync_float_point()
             self.float_menu.show()
+            self._sync_float_drawer()
+            self._sync_float_control_visibility()
             self._place_float_menu()
         else:
-            self.float_filter_btn.setChecked(False);self.float_settings_btn.setChecked(False)
-            self._end_float_text_input()
+            # Hide only the visual surface; keep page, filter and search selection.
+            self._close_float_drawer()
+            self._end_float_interaction()
         self.float_menu.setVisible(visible)
         self.float_grip.setVisible(visible)
+        self._place_map_tools()
         if visible:
             self.float_menu.raise_();self.float_grip.raise_()
 
     def _place_float_menu(self):
         w=max(1,self.canvas.width()-12)
         available=max(1,self.canvas.height()-12)
-        if self.float_filter_btn.isChecked():
+        if self.float_filter_btn.isChecked() and self._drawer_page is not self.float_filters:
             fixed=0
             for i in range(self.float_menu_layout.count()):
                 item=self.float_menu_layout.itemAt(i);widget=item.widget()
@@ -861,23 +895,138 @@ class NativeMapDialog(QDialog):
                              max(0,self.canvas.height()-self.float_grip.height()-4))
 
     def update_float_hover(self):
-        if not (self._floating and self._float_compact and self.isVisible()):return
+        if not (self._floating and self._float_compact and self.isVisible()) or self._float_focus_transition or self._drawer_transition:return
         popup=QApplication.activePopupWidget()
         own_popup=popup is not None and (self.isAncestorOf(popup) or self.float_opacity.view().isVisible() or self.float_rate.view().isVisible())
         inside=self.rect().contains(self.mapFromGlobal(QCursor.pos())) or own_popup
-        visible=bool(inside and not self._float_locked)
+        # Keep an ongoing drag inside the map's own interaction until release.
+        dragging=self._float_interaction and QApplication.mouseButtons()!=Qt.MouseButton.NoButton
+        visible=bool((inside or dragging) and not self._float_locked)
         if visible!=self._float_hover:self._set_float_hover(visible)
         elif visible:self._place_float_menu()
+        if inside and not own_popup:self._maybe_begin_float_interaction()
+        elif not dragging:self._float_alt_attempted=False
 
     def enterEvent(self,event):
         super().enterEvent(event)
-        if self._floating and self._float_compact:self._set_float_hover(True)
+        if self._floating and self._float_compact:
+            self._set_float_hover(True);self._maybe_begin_float_interaction()
 
     def leaveEvent(self,event):
         super().leaveEvent(event)
         if self._floating and self._float_compact:QTimer.singleShot(0,self.update_float_hover)
 
+    def _drawer_available_geometry(self):
+        return self.screen().availableGeometry()
+
+    def _drawer_map_geometry(self):
+        if self._drawer_base is None:return self.geometry()
+        if self.geometry()==self._drawer_open_geometry:return QRect(self._drawer_base)
+        return QRect(self.canvas.mapToGlobal(QPoint(0,0)),self.canvas.size())
+
+    def _close_drawer_page(self):
+        self.float_settings_btn.setChecked(False);self.float_filter_btn.setChecked(False)
+
+    def _close_float_drawer(self):
+        if self._drawer_transition or self._drawer_page is None:return
+        self._drawer_transition=True
+        try:
+            base=self._drawer_map_geometry()
+            page=self._drawer_page
+            page.hide();self.float_drawer_layout.removeWidget(page)
+            page.setParent(self.float_menu)
+            before=self.float_status if page is self.float_settings else self.float_point_box
+            self.float_menu_layout.insertWidget(self.float_menu_layout.indexOf(before),page)
+            page.setVisible(self.float_settings_btn.isChecked() if page is self.float_settings else self.float_filter_btn.isChecked())
+            self.float_drawer.hide();self.float_drawer.setParent(self)
+            self._drawer_page=None;self._drawer_base=None;self._drawer_open_geometry=None
+            self._floating_minimum(380,300)
+            self.setGeometry(base)
+            self.body_layout.setStretchFactor(0,1)
+            self.body_layout.setSizes([max(1,base.width()),0])
+            self._place_map_tools()
+        finally:self._drawer_transition=False
+
+    def _sync_float_drawer(self):
+        if self._drawer_transition or not hasattr(self,"float_drawer"):return
+        page=None
+        if self._floating and self._float_compact and self._float_hover and not self._float_locked:
+            if self.float_settings_btn.isChecked():page=self.float_settings
+            elif self.float_filter_btn.isChecked():page=self.float_filters
+        if page is self._drawer_page:return
+        if self._drawer_page is not None:self._close_float_drawer()
+        if page is None:return
+        base=QRect(self.geometry());avail=self._drawer_available_geometry();handle=max(4,self.body_layout.handleWidth())
+        width=min(320,avail.width()-base.width()-handle)
+        # On genuinely narrow screens the inline page remains usable; no off-screen window.
+        if width<236:return
+        side_left=base.x()-avail.x()>=width+handle
+        if not side_left and avail.right()-base.right()<width+handle:
+            side_left=base.x()-avail.x()>avail.right()-base.right()
+        x=base.x()-width-handle if side_left else base.x()
+        total=base.width()+width+handle;x=max(avail.x(),min(x,avail.right()-total+1))
+        self._drawer_transition=True
+        try:
+            self._drawer_base=base;self._drawer_page=page
+            self.float_menu_layout.removeWidget(page);page.setParent(self.float_drawer)
+            if page is self.float_filters:page.setMinimumHeight(0);page.setMaximumHeight(16777215)
+            self.float_drawer_layout.addWidget(page,1)
+            self.float_drawer_title.setText("지도 설정" if page is self.float_settings else "수집·탐험")
+            self.float_drawer.setMinimumWidth(236)
+            self.body_layout.insertWidget(0 if side_left else 1,self.float_drawer)
+            self.body_layout.setStretchFactor(1 if side_left else 0,1)
+            self.body_layout.setStretchFactor(0 if side_left else 1,0)
+            page.show();self.float_drawer.show()
+            self._floating_minimum(380+236+handle,300)
+            self.setGeometry(x,base.y(),total,base.height())
+            self.layout().activate()
+            self.body_layout.setSizes([width,base.width(),0] if side_left else [base.width(),width,0])
+            self._drawer_open_geometry=QRect(self.geometry())
+            self._place_map_tools()
+        finally:self._drawer_transition=False
+
+    def _maybe_begin_float_interaction(self):
+        if not (self._floating and self._float_compact and self.isVisible()) or self._float_locked:return
+        alt=bool(QApplication.queryKeyboardModifiers() & Qt.KeyboardModifier.AltModifier)
+        if not alt:
+            self._float_alt_attempted=False
+            return
+        if self._float_interaction or self._float_alt_attempted or self._float_focus_transition:return
+        if not can_start_map_interaction(self,self.engine):return
+        self._float_alt_attempted=True
+        self._float_interaction=True
+        self._float_focus_transition=True
+        try:
+            if self._show_floating_window():
+                # Standard Qt activation; no cursor warping, capture, hooks or game input.
+                self.activateWindow()
+            else:self._float_interaction=False
+        finally:self._float_focus_transition=False
+
+    def _end_float_interaction(self):
+        had_focus=self._float_interaction or self._float_text_input
+        self._float_interaction=False;self._float_text_input=False
+        if had_focus and self._floating and self._float_compact and self.isVisible():
+            self._float_focus_transition=True
+            try:
+                restore_game_focus(self,self.engine,self.isActiveWindow())
+                self._show_floating_window()
+            finally:self._float_focus_transition=False
+
+    def _place_map_tools(self):
+        if not hasattr(self,"map_tools"):return
+        self.zoom_in.setVisible(not self._floating);self.zoom_out.setVisible(not self._floating)
+        self.float_zoom_in.setVisible(self._floating);self.float_zoom_out.setVisible(self._floating)
+        self.float_compact_btn.setVisible(self._floating)
+        self.map_tools.setVisible(not self._float_locked)
+        self.map_tools.adjustSize()
+        self.map_tools.move(max(2,self.canvas.width()-self.map_tools.width()-10),
+                            max(2,self.canvas.height()-self.map_tools.height()-26))
+        self.map_tools.raise_()
+
     def eventFilter(self,watched,event):
+        if watched is getattr(self,"canvas",None) and event.type()==QEvent.Type.Resize:
+            self._place_map_tools()
         if (watched is self.float_type_search and event.type()==QEvent.Type.MouseButtonPress
                 and self._floating and self._float_compact and not self._float_locked
                 and not self._float_text_input):
@@ -889,6 +1038,7 @@ class NativeMapDialog(QDialog):
     def _end_float_text_input(self):
         if not self._float_text_input:return
         self._float_text_input=False
+        if self._float_interaction:return
         if self._floating and self._float_compact and self.isVisible():
             restore_game_focus(self,self.engine,self.isActiveWindow())
             self._show_floating_window()
@@ -906,9 +1056,15 @@ class NativeMapDialog(QDialog):
         self.float_settings.setVisible(settings)
         self.float_filters.setVisible(filters)
         self.float_bulk_controls.setVisible(filters)
-        self.float_filter_btn.setText("‹ 지도" if filters else "수집·탐험")
+        self.float_filter_btn.setText("필터 닫기" if filters else "수집·탐험")
+        self._sync_float_drawer()
+        self._sync_float_control_visibility(settings,filters)
+
+    def _sync_float_control_visibility(self,settings=None,filters=None):
+        if settings is None:settings=self._floating and self.float_settings_btn.isChecked()
+        if filters is None:filters=self._floating and self.float_filter_btn.isChecked()
         for w in self.float_controls:
-            w.setVisible(self._floating and not settings and (not filters or w is self.float_filter_btn))
+            w.setVisible(self._floating and not settings and (not filters or (w is self.float_filter_btn and self._drawer_page is None)))
         self.float_status.setVisible(self._floating and not settings and not filters)
 
     def _float_filter_open(self,on):
@@ -920,6 +1076,12 @@ class NativeMapDialog(QDialog):
             self._end_float_text_input()
         self._sync_float_point()
         if self._floating and self._float_compact:self._place_float_menu()
+
+    def _toggle_exploration_preview(self,enabled):
+        try:self.db.set_exploration_preview_enabled(enabled)
+        except (OSError,ValueError):
+            self.float_preview.blockSignals(True);self.float_preview.setChecked(getattr(self.db,"exploration_preview_enabled",True));self.float_preview.blockSignals(False)
+            self.float_status.setText("탐험 미리보기 설정을 저장하지 못했습니다.")
 
     def _float_rows(self,kind):
         if kind not in self._float_filter_rows:
@@ -995,6 +1157,7 @@ class NativeMapDialog(QDialog):
     def _sync_float_filters(self,force=False):
         if not self._floating:return
         if not self.float_menu.isVisible() and not self._float_hover and not force:return
+        self.float_preview.blockSignals(True);self.float_preview.setChecked(getattr(self.db,"exploration_preview_enabled",True));self.float_preview.blockSignals(False)
         token=(self.db.profile_revision,self.db.state_version)
         if token==self._float_filter_token and not force:return
         self._float_filter_token=token
@@ -1026,7 +1189,9 @@ class NativeMapDialog(QDialog):
     def _lock_floating(self):
         if not self._floating or self._float_locked:return
         active=self.isActiveWindow()
-        self._float_locked=True;self._float_text_input=False
+        self._float_locked=True;self._float_text_input=False;self._float_interaction=False;self._float_alt_attempted=False
+        self.float_filter_btn.setChecked(False);self.float_settings_btn.setChecked(False)
+        self._place_map_tools()
         if self._float_compact:self._set_float_hover(False)
         self.float_lock_btn.setText("잠김 · F9")
         self.float_lock_btn.setEnabled(False)
@@ -1309,7 +1474,7 @@ class NativeMapDialog(QDialog):
     def _toggle_icons(self,enabled):
         self.icon_btn.setText("아이콘으로 보기" if enabled else "점으로 보기")
         self.float_marker_btn.setChecked(enabled)
-        self.float_marker_btn.setText("아이콘 → 점" if enabled else "점 → 아이콘")
+        self.float_marker_btn.setText("표시: 아이콘" if enabled else "표시: 점")
         self.float_marker_btn.setToolTip("현재 아이콘 표시 · 클릭하면 점 표시" if enabled else "현재 점 표시 · 클릭하면 아이콘 표시")
         self.float_icon_mode.blockSignals(True);self.float_icon_mode.setChecked(enabled);self.float_icon_mode.blockSignals(False)
         if self._marker_preference_loaded and not self._loading_float_prefs:

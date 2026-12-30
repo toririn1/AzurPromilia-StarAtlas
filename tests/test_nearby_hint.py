@@ -132,6 +132,18 @@ class NearbyHintTests(unittest.TestCase):
             D3D11FrameLockedOverlay._append_nearby_hint(host,baker,state,1920,1080,1.,sink)
             self.assertEqual(len(sink),2)
 
+    def test_guide_is_independent_of_discovery_card(self):
+        self.db.nearby_hint_enabled=False;self.db.nearby_hint_mode="off";self.db.nearby_vector_enabled=True
+        hint=self.derive();self.assertIsNotNone(hint)
+        self.p1.world_x=0.;self.p1.world_z=-40.
+        snap=replace(self.snap,nearby_hint=hint,player_wx=0.,player_wz=0.,frame_id=1)
+        normal=NearbyHintLatch();guide=NearbyHintLatch()
+        self.assertIsNone(normal.sample(snap,self.db,10.1))
+        self.assertIsNotNone(guide.sample(snap,self.db,10.1,presentation_mode="persistent",enabled_override=True))
+        snap=replace(snap,capture_mono=14.,frame_id=2,nearby_hint=None)
+        self.assertIsNotNone(guide.sample(snap,self.db,14.1,presentation_mode="persistent",enabled_override=True))
+        self.assertIsNone(guide.sample(snap,self.db,14.2,presentation_mode="persistent",enabled_override=False))
+
     def test_persistent_option_holds_then_fades_on_completion_or_departure(self):
         self.db.nearby_hint_mode="persistent"
         self.p1.world_x,self.p1.world_z=0.,40.

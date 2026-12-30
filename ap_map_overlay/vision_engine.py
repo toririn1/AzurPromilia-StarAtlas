@@ -1263,7 +1263,7 @@ class VisionEngine:
                         )
                         if getattr(self.db, "nearby_hint_enabled", False) and self._compass.heading.sector_visible:
                             camera_heading = self._compass.heading.angle_at(self._compass.last_observation + elapsed)
-                    if getattr(self.db, "nearby_hint_enabled", False):
+                    if getattr(self.db, "nearby_hint_enabled", False) or getattr(self.db,"nearby_vector_enabled",False):
                         nearby_hint = derive_nearby_hint(snap, self.db, camera_heading, time.perf_counter())
             elif self._compass.context is not None:
                 self._compass.reset()
@@ -3307,7 +3307,7 @@ class VisionEngine:
         pairs.sort(key=lambda item: item[0])
         # For the opt-in hint only, reuse the already computed associations.
         # A direction is not claimed if several plausible matches compete.
-        hint_enabled = getattr(self.db, "nearby_hint_enabled", False)
+        hint_enabled = getattr(self.db, "nearby_hint_enabled", False) or getattr(self.db,"nearby_vector_enabled",False)
         candidate_counts, blob_counts = {}, {}
         if hint_enabled:
             for _, pid, b_idx in pairs:

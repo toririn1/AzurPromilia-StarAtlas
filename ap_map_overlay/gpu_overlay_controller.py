@@ -80,6 +80,7 @@ from .raw_input_atw import WM_INPUT
 from .star_compass import StarCompassState
 from .nearby_hint import NearbyHintLatch
 from .nearby_vector import update_guide,vector_rows
+from .exploration_preview import ExplorationPreview,preview_rows
 from .toast_display import select_events, card_lines, display_mode, alert_metrics, northup_wedge, event_age
 from .alert_layout import layout_for, positions, candidate_position, candidate_layout_for
 from .star_compass_render import COMPASS_FRAME_S, _StarCompassSmoother, compass_sprites
@@ -972,6 +973,8 @@ class D3D11FrameLockedOverlay:
         self._compass_smoother = _StarCompassSmoother()
         self._center_alert = follow.CenterAlert()
         self._nearby_latch = NearbyHintLatch()
+        self._nearby_vector_latch = NearbyHintLatch()
+        self._exploration_preview=ExplorationPreview();self._preview_frame=None
         self._nearby_vector=None
         self._nearby_vector_now=0.
         self._overworld_base = None
@@ -2097,16 +2100,22 @@ class D3D11FrameLockedOverlay:
                              and snap.mode == "overworld")
 
     def _sample_nearby(self, snap, now):
-        blocked = should_hide_passive_hud(self.db) or display_mode(self.db) == "off"
+        blocked = should_hide_passive_hud(self.db)
+        guide_latch=getattr(self,"_nearby_vector_latch",None)
+        if guide_latch is None:guide_latch=self._nearby_vector_latch=NearbyHintLatch()
         route_context = getattr(self,"_nearby_route_context",None)
         if (not blocked and self.gps is not None and self.db.overlay_minimap_gps_enabled
-                and (snap.nearby_hint is not None or self._nearby_latch.current is not None)):
+                and (snap.nearby_hint is not None or self._nearby_latch.current is not None or guide_latch.current is not None)):
             gs = self.gps.get_snapshot()
             route_context = self._nearby_route_context = gs.route_id
             blocked = bool(gs.active and not gs.paused and gs.at_manual_warp)
-        state=self._nearby_latch.sample(snap, self.db, now, blocked=blocked, route_context=route_context)
-        self._nearby_vector=update_guide(getattr(self,"_nearby_vector",None),snap,state,self.db,now)
+        state=self._nearby_latch.sample(snap, self.db, now, blocked=blocked or display_mode(self.db)=="off", route_context=route_context)
+        guide=guide_latch.sample(snap,self.db,now,blocked=blocked,route_context=route_context,presentation_mode="persistent",enabled_override=getattr(self.db,"nearby_vector_enabled",True))
+        self._nearby_vector=update_guide(getattr(self,"_nearby_vector",None),snap,guide,self.db,now)
         self._nearby_vector_now=now
+        preview=getattr(self,"_exploration_preview",None)
+        if preview is None:preview=self._exploration_preview=ExplorationPreview()
+        self._preview_frame=preview.sample(snap,self.db,now,blocked=blocked,gps=self.gps)
         return state
 
     def _sample_hud(self, snap, now):
@@ -2163,7 +2172,22 @@ class D3D11FrameLockedOverlay:
             uv = baker.atlas.ensure_dynamic_qimage(("center_alert", image.width()), image)
             yield [x, y, image.width(), image.height(), *uv[:4], alpha, w, 0., 0.]
         nearby_rows = []
-        nearby_state=getattr(getattr(self,"_nearby_latch",None),"state",None)
+        preview=getattr(self,"_preview_frame",None)
+        if preview is not None and not getattr(self,"_manual_warp_render",False):
+            marker_source=getattr(self,"_exploration_preview",None)
+            confirmed=getattr(self,"_nearby_vector",None)
+            yield from preview_rows(preview,w,line=not marker_source.route_active and confirmed is None,exclude=getattr(confirmed,"target",None))
+            for p in preview.markers:
+                if confirmed is not None and confirmed.target==p.pid:continue
+                try:
+                    u0,v0,u1,v1,sw,sh,ax,ay=baker.get_marker(p.icon,p.group,p.tier,"undone",max(5,round(5*preview.scale)),False)
+                    yield [p.x-ax,p.y-ay,sw,sh,u0,v0,u1,v1,.60*preview.alpha,w+64,0.,0.]
+                except (OSError,ValueError):pass
+            if preview.markers and not marker_source.route_active and confirmed is None:
+                label="지도 · "+preview.markers[0].label
+                u0,v0,u1,v1,lw,lh=baker.get_label(label,"gps_rim",max(9,round(11*preview.scale)),pill_card=True)
+                yield [preview.cx-lw/2,preview.cy+84*preview.scale,lw,lh,u0,v0,u1,v1,.82*preview.alpha,w+64,0.,0.]
+        nearby_state=getattr(getattr(self,"_nearby_vector_latch",None),"state",None)
         if nearby_state is not None and not getattr(self,"_manual_warp_render",False):
             yield from vector_rows(getattr(self,"_nearby_vector",None),w,nearby_state.opacity,getattr(self,"_nearby_vector_now",0.))
         self._append_nearby_hint(baker, getattr(getattr(self, "_nearby_latch", None), "state", None), w, h,
@@ -3219,6 +3243,8 @@ class D3D11FrameLockedOverlay:
                     self._compass_smoother.update(StarCompassState(), t_loop0)
                     self._center_alert.reset()
                     self._nearby_latch.reset()
+                    self._nearby_vector_latch.reset()
+                    self._exploration_preview.reset();self._preview_frame=None
                     if self._visible or was_locked_blit:
                         self._present(gpu, False, None)
                         self._set_overlay_visible(False)

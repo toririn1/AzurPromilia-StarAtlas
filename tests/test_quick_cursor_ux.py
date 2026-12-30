@@ -205,7 +205,13 @@ class QuickCursorUXTests(unittest.TestCase):
         self.view=Viewport(7,(0,0,640,360),(0,0,427,240),1.5)
         self.snap.viewport_screen_rect=self.view.physical
         p=self.open_menu()
-        self.assertGreater(p.scroll.verticalScrollBar().maximum(),0)
+        # A compact page that fully fits should not be required to scroll.
+        if p.scroll.widget().height()>p.scroll.viewport().height():
+            self.assertGreater(p.scroll.verticalScrollBar().maximum(),0)
+        else:
+            for action in p.actions.values():
+                if action.isVisible():
+                    self.assertTrue(p.scroll.viewport().rect().contains(QRect(action.mapTo(p.scroll.viewport(),QPoint(0,0)),action.size())))
         self.assertTrue(QRect(*self.view.logical).contains(p.geometry()))
         self.assertTrue(p.close_button.isVisible())
         self.enter(p.actions["display"])

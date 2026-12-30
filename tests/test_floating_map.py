@@ -128,10 +128,11 @@ class FloatingMapTests(unittest.TestCase):
             d._set_float_hover(True);self.app.processEvents()
             self.assertFalse(d.float_bulk["kibo"][0].isVisible())
             self.assertFalse(d.float_bulk["collect"][0].isVisible())
+            original=d.geometry();original_canvas=d.canvas.size()
             QTest.mouseClick(d.float_settings_btn,Qt.MouseButton.LeftButton);self.app.processEvents()
             self.assertTrue(d.float_zoom_in.isVisible());self.assertTrue(d.float_zoom_out.isVisible())
             self.assertFalse(d.float_btn.isVisible())
-            original=d.canvas.geometry();initial=d.canvas.span
+            initial=d.canvas.span
             QTest.mouseClick(d.float_zoom_in,Qt.MouseButton.LeftButton)
             self.assertLess(d.canvas.span,initial)
             zoomed=d.canvas.span
@@ -170,12 +171,64 @@ class FloatingMapTests(unittest.TestCase):
                 self.assertEqual(self.db.get_filter_state()[field],[])
                 self.assertNotIn(group,self.db.get_filter_state()["active_groups"])
                 d.float_filter_btn.setChecked(False)
-            self.assertEqual(d.canvas.geometry(),original)
+            self.assertEqual(d.geometry(),original);self.assertEqual(d.canvas.size(),original_canvas)
             self.assertTrue(d._float_compact)
             self.assertEqual(self.gps.get_snapshot(),before)
             self.assertTrue(d.canvas.rect().contains(d.float_menu.geometry()))
             d._set_float_hover(False)
             self.assertFalse(d.float_menu.isVisible())
+
+    def test_settings_and_filters_stay_open_when_cursor_leaves(self):
+        d=self.dialog;d.show_floating();self.app.processEvents()
+        d._set_float_hover(False);self.assertTrue(d.float_zoom_in.isVisible());self.assertTrue(d.float_zoom_out.isVisible())
+        self.assertTrue(d.float_compact_btn.isVisible())
+        d._set_float_hover(True);d.float_settings_btn.setChecked(True);self.app.processEvents()
+        d._set_float_hover(False);self.assertFalse(d.float_settings.isVisible())
+        self.assertTrue(d.float_settings_btn.isChecked())
+        d._set_float_hover(True);self.assertTrue(d.float_settings.isVisible())
+        d.float_settings_btn.setChecked(False)
+        d._set_float_hover(True);d.float_filter_btn.setChecked(True);self.app.processEvents()
+        d._set_float_hover(False);self.assertFalse(d.float_filters.isVisible())
+        self.assertTrue(d.float_filter_btn.isChecked())
+        d._set_float_hover(True);self.assertTrue(d.float_filters.isVisible())
+        d.float_filter_btn.setChecked(False);d._set_float_hover(False)
+        self.assertFalse(d.float_menu.isVisible());self.assertTrue(d.float_zoom_in.isVisible())
+        d._lock_floating();self.assertFalse(d.map_tools.isVisible())
+
+    def test_alt_hover_uses_local_focus_only_while_over_map(self):
+        d=self.dialog;d.show_floating();self.app.processEvents()
+        with patch("ap_map_overlay.native_map_dialog.QApplication.queryKeyboardModifiers",return_value=Qt.KeyboardModifier.AltModifier), patch("ap_map_overlay.native_map_dialog.QCursor.pos",return_value=d.mapToGlobal(d.rect().center())):
+            with patch("ap_map_overlay.native_map_dialog.can_start_map_interaction",return_value=False):
+                d._maybe_begin_float_interaction();self.assertFalse(d._float_interaction)
+            with patch("ap_map_overlay.native_map_dialog.can_start_map_interaction",return_value=True):
+                d._maybe_begin_float_interaction();self.assertTrue(d._float_interaction)
+                self.assertFalse(d.windowFlags()&Qt.WindowType.WindowDoesNotAcceptFocus)
+        # Releasing Alt is not the end of the interaction.
+        with patch("ap_map_overlay.native_map_dialog.QApplication.queryKeyboardModifiers",return_value=Qt.KeyboardModifier.NoModifier):
+            d._maybe_begin_float_interaction();self.assertTrue(d._float_interaction)
+        with patch("ap_map_overlay.native_map_dialog.restore_game_focus") as restore:
+            d._set_float_hover(False)
+            self.assertFalse(d._float_interaction);self.assertTrue(d.windowFlags()&Qt.WindowType.WindowDoesNotAcceptFocus)
+            restore.assert_called_once()
+        self.assertFalse(d.float_menu.isVisible())
+
+    def test_side_drawer_keeps_map_geometry_and_reopens_page(self):
+        from PyQt6.QtCore import QRect,QPoint
+        d=self.dialog;d.show_floating();self.app.processEvents()
+        d.resize(440,380);d.move(900,100);self.app.processEvents()
+        before=d.geometry();size=d.canvas.size();origin=d.canvas.mapToGlobal(QPoint(0,0))
+        with patch.object(d,"_drawer_available_geometry",return_value=QRect(0,0,1920,1080)), patch("ap_map_overlay.native_map_dialog.QCursor.pos",return_value=d.mapToGlobal(d.rect().center())):
+            d._set_float_hover(True);d.float_filter_btn.setChecked(True);self.app.processEvents()
+            self.assertIs(d._drawer_page,d.float_filters);self.assertTrue(d.float_drawer.isVisible())
+            self.assertEqual(d.canvas.size(),size)
+            self.assertLessEqual(abs(d.canvas.mapToGlobal(QPoint(0,0)).x()-origin.x()),5)
+            d._set_float_hover(False);self.app.processEvents()
+            self.assertFalse(d.float_drawer.isVisible());self.assertTrue(d.float_filter_btn.isChecked())
+            self.assertEqual(d.geometry(),before)
+            d._set_float_hover(True);self.app.processEvents()
+            self.assertTrue(d.float_drawer.isVisible())
+            d._close_drawer_page();self.app.processEvents()
+            self.assertEqual(d.geometry(),before);self.assertFalse(d.float_filter_btn.isChecked())
 
     def test_selected_point_stays_in_compact_map(self):
         d=self.dialog;d.show_floating();self.app.processEvents()

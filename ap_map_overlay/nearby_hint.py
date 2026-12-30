@@ -69,7 +69,7 @@ def derive_nearby_hint(snap, db, camera_heading, now: float) -> NearbyHint | Non
     finite static native-map coordinates. camera_heading is intentionally
     ignored: no actor/camera proxy or screen-relative direction is asserted.
     """
-    if (not getattr(db, "nearby_hint_enabled", False) or not db.overlay_enabled
+    if (not (getattr(db, "nearby_hint_enabled", False) or getattr(db,"nearby_vector_enabled",False)) or not db.overlay_enabled
             or snap.mode != "overworld" or not snap.window_found or not snap.player_known
             or not _finite(snap.capture_mono) or not _finite(now)
             or not 0 <= now - snap.capture_mono <= MAX_HINT_AGE_S
@@ -136,11 +136,11 @@ class NearbyHintLatch:
         self.sector_pending = None
         self.mode = None
 
-    def sample(self, snap, db, now, *, blocked=False, route_context=None):
-        mode=getattr(db,"nearby_hint_mode","brief")
+    def sample(self, snap, db, now, *, blocked=False, route_context=None, presentation_mode=None, enabled_override=None):
+        mode=presentation_mode or getattr(db,"nearby_hint_mode","brief")
         if self.mode is not None and self.mode!=mode:self.reset()
         self.mode=mode
-        if mode=="persistent":return self._persistent(snap,db,now,blocked=blocked,route_context=route_context)
+        if mode=="persistent":return self._persistent(snap,db,now,blocked=blocked,route_context=route_context,enabled_override=enabled_override)
         enabled = (getattr(db, "nearby_hint_enabled", False) and db.overlay_enabled
                    and any((db.auto_verify_chest_wumi, db.auto_verify_astraxiom,
                             db.auto_verify_kibo_puzzle)))
@@ -215,8 +215,8 @@ class NearbyHintLatch:
             self.state = NearbyPresentation(self.current, opacity) if opacity > 0 else None
         return self.state
 
-    def _persistent(self,snap,db,now,*,blocked=False,route_context=None):
-        enabled=getattr(db,"nearby_hint_enabled",False) and db.overlay_enabled
+    def _persistent(self,snap,db,now,*,blocked=False,route_context=None,enabled_override=None):
+        enabled=(getattr(db,"nearby_hint_enabled",False) if enabled_override is None else enabled_override) and db.overlay_enabled
         if blocked or not enabled or snap.mode=="big_map" or not snap.window_found:
             self.reset();return None
         profile=getattr(db,"profile_revision",0)
