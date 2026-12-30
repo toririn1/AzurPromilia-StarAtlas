@@ -57,7 +57,7 @@ def choose_chord(bindings,preferred="F10"):
 
 def notice_text(view,chord):
     if view is None:return ""
-    if view.phase=="available":return f"! 업데이트 있음 · {chord}"
+    if view.phase=="available":return f"! {'시험 업데이트' if getattr(view,'reason','')=='preview' else '업데이트'} 있음 · {chord}"
     if view.phase=="retryable":return f"! 재시작 대기 · {chord}"
     if view.phase in _BUSY:return "업데이트 중…"
     if view.phase=="failed" and getattr(view,"reason","")=="disk_space":return f"! 저장 공간 부족 · {chord}"

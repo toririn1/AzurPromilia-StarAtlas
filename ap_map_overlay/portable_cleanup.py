@@ -186,11 +186,22 @@ def clean_stale_downloads(root,*,now=time.time):
     # sweep unknown .tmp files or progress recovery backups.
     state=d._chain(root/"state")
     for path in state.iterdir():
-        if not re.fullmatch(r"\.(?:update-ui|workshop-cache)-[a-z0-9_]{8}",path.name):continue
+        if not re.fullmatch(r"\.(?:update-ui|workshop-cache|preview-mode|nearby-mode|nearby-vector)-[a-z0-9_]{8}",path.name):continue
         try:
             d._safe(path)
             if now()-path.stat().st_mtime>=86400:path.unlink();count+=1
         except (OSError,ValueError):continue
+    # Interrupted, tightly scoped app-owned diagnostic and launcher atomic writes.
+    for folder,pattern in ((root,r"\.staratlas-launcher-[a-z0-9_]{8}\.tmp"),(state/"logs",r"\.support-event-[a-z0-9_]{8}")):
+        if not _present(folder):continue
+        try:d._chain(folder)
+        except (OSError,ValueError):continue
+        for path in folder.iterdir():
+            if not re.fullmatch(pattern,path.name):continue
+            try:
+                d._safe(path)
+                if now()-path.stat().st_mtime>=86400:path.unlink();count+=1
+            except (OSError,ValueError):continue
     if not _present(cache):return count
     d._chain(cache)
     for path in cache.iterdir():

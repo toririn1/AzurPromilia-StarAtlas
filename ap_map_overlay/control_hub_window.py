@@ -3443,6 +3443,14 @@ class ControlHubWindow(QWidget):
             "앱을 시작할 때와 실행 중 5분마다 공개 배포 정보만 확인합니다. 체크를 해제하면 자동 확인과 업데이트 알림을 끕니다."
         )
         col.addWidget(update_check)
+        from . import preview_channel
+        self.preview_update=QCheckBox("시험 업데이트 받기 (내 PC)")
+        preview_root=meta.state_dir().parent
+        self.preview_update.setVisible(preview_channel.available(preview_root) or preview_channel.enabled(preview_root))
+        self.preview_update.setChecked(preview_channel.enabled(preview_root))
+        self.preview_update.setToolTip("이 PC에 준비된 시험판만 같은 업데이트 방식으로 설치합니다. 끄면 공개 업데이트를 확인합니다.")
+        self.preview_update.toggled.connect(self._set_preview_update)
+        col.addWidget(self.preview_update)
         col.addStretch()
         return page
 
@@ -4146,6 +4154,21 @@ class ControlHubWindow(QWidget):
             self.portable_update_check.start()
             if self.db.auto_check_update:adapter.request_check()
         return adapter
+
+    def _set_preview_update(self,on):
+        from . import preview_channel,portable_update_controller
+        root=portable_update_controller.installed_root()
+        controller=self.update_strip.controller
+        phase=controller.snapshot().phase if controller is not None else "idle"
+        if root is None or phase in ("downloading","verifying","installing","restarting","retryable","requesting","unknown"):
+            with QSignalBlocker(self.preview_update):self.preview_update.setChecked(bool(root and preview_channel.enabled(root)))
+            return
+        try:preview_channel.set_enabled(root,on)
+        except (OSError,ValueError):
+            with QSignalBlocker(self.preview_update):self.preview_update.setChecked(preview_channel.enabled(root))
+            self.preview_update.setToolTip("시험 업데이트 파일을 확인하지 못했습니다.")
+            return
+        if controller is not None:controller.request_check()
 
     def can_auto_install_update(self):
         if not (self.update_preferences.automatic and self.db.auto_check_update):return False

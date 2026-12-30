@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .portable_delta import RecoveryRequired
 from .portable_update_controller import RejectedRelease
-from . import update_error_state as update_errors
+from . import update_error_state as update_errors, preview_channel
 
 from dataclasses import dataclass
 import unicodedata
@@ -225,7 +225,7 @@ class UpdateStrip(QFrame):
                 text = "요청 상태를 확인하지 못했어요. 진행 중일 수 있으니 다시 요청하지 마세요."
             elif phase not in {"idle", "current", "checking"} or self._manual_check:
                 kind = "worker"
-                title = "저장 공간 부족" if phase=="failed" and v.reason=="disk_space" else "이전 버전 사용 중" if phase=="blocked" and v.reason=="previous_failed" else _CAPTIONS[phase]
+                title = "저장 공간 부족" if phase=="failed" and v.reason=="disk_space" else "이전 버전 사용 중" if phase=="blocked" and v.reason=="previous_failed" else "시험 업데이트" if phase=="available" and v.reason=="preview" else _CAPTIONS[phase]
                 version = _plain(v.version, 48) if v else ""
                 percent = v.percent if v else None
                 if phase == "downloading" and type(percent) is int and 0 <= percent <= 100:
@@ -367,9 +367,11 @@ class PortableUpdateAdapter(QObject):
 
     def _check(self):
         try:
-            if self.backend.installed_root() is None:
+            root=self.backend.installed_root()
+            if root is None:
                 self._publish("blocked")
                 return
+            preview=preview_channel.enabled(root)
             offer = self.backend.check_available()
         except RejectedRelease:
             self._publish("blocked",reason="previous_failed")
@@ -383,7 +385,7 @@ class PortableUpdateAdapter(QObject):
             self._publish("check_failed")
             return
         self._offer = offer
-        self._publish("available" if offer else "current", release=offer)
+        self._publish("available" if offer else "current", release=offer,reason="preview" if preview else "")
 
     def request_auto_update(self):
         view=self.snapshot()

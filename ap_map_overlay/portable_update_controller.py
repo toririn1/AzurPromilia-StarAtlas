@@ -9,6 +9,7 @@ from . import release_channel as channel
 from . import portable_delta as delta
 from .portable_delta import RecoveryRequired
 from . import update_error_state as errors
+from . import preview_channel as preview
 class RejectedRelease(RecoveryRequired):pass
 
 @dataclass(frozen=True)
@@ -39,7 +40,8 @@ def installed_root(exe=None):
 def check_available():
     root=installed_root()
     if root is None:return None
-    offer=channel.check_release(activation.read_pointer(root).current.tag)
+    current=activation.read_pointer(root).current.tag
+    offer=preview.check(root,current) if preview.enabled(root) else channel.check_release(current)
     if offer is not None and errors.is_failed(root,offer):raise RejectedRelease("known failed update")
     return offer
 
@@ -61,7 +63,7 @@ def prepare_update(release,*,progress=lambda n,total:None,root=None,downloader=c
         else:staging._verify_manifest(existing,release.tag,activation.EXE,release.source_commit)
         stage=existing
     else:
-        archive=Path(downloader(root,release,progress=progress))
+        archive=Path(preview.download(root,release,progress) if downloader is channel.download_verified and preview.enabled(root) else downloader(root,release,progress=progress))
         try:
             if release.format=="delta":stage=delta.stage_delta(archive,root,release)
             else:stage=stager(archive,root,tag=release.tag,digest=release.archive_sha256,commit=release.source_commit,exe_name=activation.EXE)
