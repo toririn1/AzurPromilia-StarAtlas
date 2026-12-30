@@ -144,14 +144,14 @@ class AtlasCanvas(QWidget):
     def __init__(self,parent,selected):
         super().__init__(parent);self.setMinimumSize(280,200)
         self.selected=selected;self.aid=None;self.extent=8192;self.image=None
-        self.center=QPointF(4096,4096);self.span=8192.
+        self.center=QPointF(4096,4096);self.span=8192.;self.fill_viewport=False
         self.markers={};self.marker_groups={};self.selected_id=None
         self.route_paths=[];self.warp_lines=[];self.route_token=None
         self.target=None;self.player=None;self.player_stale=False;self._drag=None;self._press=None
         self.destination_line=False;self.manual_pan=None;self.zoom_centered=None
         self.draft_points=[];self.draft_path=QPainterPath()
         self.icon_mode=False;self.icon_urls={}
-        self._icon_grid_key=None;self._icon_grid=()
+        self._icon_grid_key=None;self._icon_grid=();self._icon_cluster_counts={}
 
     def region(self,aid,extent):
         if aid==self.aid:return
@@ -167,24 +167,34 @@ class AtlasCanvas(QWidget):
         self.draft_points=[];self.draft_path=QPainterPath()
 
     def _rect(self):
+        if self.fill_viewport:
+            return QRectF(6,6,max(1,self.width()-12),max(1,self.height()-12))
         height=max(1,min(self.width()-12,self.height()-12))
         width=max(1,min(self.width()-12,height*self.extent/self.span))
         return QRectF((self.width()-width)/2,(self.height()-height)/2,width,height)
+    def _view_span(self):
+        # Floating map fills a freely resized rectangle by cropping, never by
+        # stretching. Full management map retains the square fit behavior.
+        if not self.fill_viewport:return self.span
+        r=self._rect()
+        return min(self.span,self.extent,self.extent*r.height()/r.width())
+    def set_fill_viewport(self,enabled):
+        self.fill_viewport=bool(enabled);self._clamp();self._icon_grid_key=None;self.update()
     def _horizontal_span(self):
         r=self._rect()
-        return self.span*r.width()/r.height()
+        return self._view_span()*r.width()/r.height()
     def _origin(self):
-        return self.center.x()-self._horizontal_span()/2,self.center.y()-self.span/2
+        return self.center.x()-self._horizontal_span()/2,self.center.y()-self._view_span()/2
     def _clamp(self):
-        hx=self._horizontal_span()/2;hy=self.span/2;e=self.extent
+        hx=self._horizontal_span()/2;hy=self._view_span()/2;e=self.extent
         self.center=QPointF(max(hx,min(e-hx,self.center.x())),max(hy,min(e-hy,self.center.y())))
     def resizeEvent(self,event):
         self._clamp();super().resizeEvent(event)
     def _native(self,q):
-        r=self._rect();x0,y0=self._origin();scale=self.span/r.height()
+        r=self._rect();x0,y0=self._origin();scale=self._view_span()/r.height()
         return QPointF(x0+(q.x()-r.left())*scale,y0+(q.y()-r.top())*scale)
     def _screen(self,q):
-        r=self._rect();x0,y0=self._origin();scale=r.height()/self.span
+        r=self._rect();x0,y0=self._origin();scale=r.height()/self._view_span()
         return QPointF(r.left()+(q.x()-x0)*scale,r.top()+(q.y()-y0)*scale)
     def fit(self):
         self.span=float(self.extent);self.center=QPointF(self.extent/2,self.extent/2);self.update()
@@ -211,28 +221,32 @@ class AtlasCanvas(QWidget):
         The grid spacing reserves edge cells so every viewport intersects at
         most _ICON_LIMIT cells, avoiding a second unstable screen-order cap.
         Zoom/resize or real filter/record changes may recompute representatives;
-        panning never changes them. Unrepresented points retain their dots.
+        panning never changes them. Every cell has one icon or fallback and
+        an explicit count; dense items never silently turn into dots.
         """
         w,h=max(1.,r.width()),max(1.,r.height())
-        key=(self.span,w,h)
+        view_span=self._view_span();key=(view_span,w,h)
         if self._icon_grid_key==key:return self._icon_grid
         px=max(26,ceil(sqrt(w*h/max(1,_ICON_LIMIT-12))))
         while (ceil(w/px)+1)*(ceil(h/px)+1)>_ICON_LIMIT:px+=1
-        step=px*self.span/h
-        cells={}
+        step=px*view_span/h
+        cells={};counts=defaultdict(int)
         for pid,(q,status) in self.markers.items():
-            if not self.icon_urls.get(pid):continue
-            cell=(floor(q.x()/step),floor(q.y()/step))
-            rank=(status=="done",str(pid))
+            cell=(floor(q.x()/step),floor(q.y()/step));counts[cell]+=1
+            # Prefer a representative near its stable cell center, so badges
+            # on neighboring clusters don't bunch at their shared boundary.
+            cx=(cell[0]+.5)*step;cy=(cell[1]+.5)*step
+            rank=(status=="done",not bool(self.icon_urls.get(pid)),(q.x()-cx)**2+(q.y()-cy)**2,str(pid))
             prior=cells.get(cell)
             if prior is None or rank<prior[0]:cells[cell]=(rank,pid,q,status)
         self._icon_grid=tuple((pid,q,status) for _,pid,q,status in cells.values())
+        self._icon_cluster_counts={row[1]:counts[cell] for cell,row in cells.items()}
         self._icon_grid_key=key
         return self._icon_grid
 
     def _visible_stable_icons(self,r):
-        x0,y0=self._origin();scale=r.height()/self.span
-        x1=x0+r.width()/scale;y1=y0+self.span
+        x0,y0=self._origin();view_span=self._view_span();scale=r.height()/view_span
+        x1=x0+r.width()/scale;y1=y0+view_span
         for pid,q,status in self._stable_icon_grid(r):
             if x0<=q.x()<=x1 and y0<=q.y()<=y1:
                 yield pid,QPointF(r.left()+(q.x()-x0)*scale,r.top()+(q.y()-y0)*scale),status
@@ -275,14 +289,18 @@ class AtlasCanvas(QWidget):
         p=QPainter(self);p.fillRect(self.rect(),QColor("#101C26"));r=self._rect()
         if self.image is None:
             p.setPen(QColor("#D8E6ED"));p.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter,"지도 자료를 불러오지 못했습니다.");return
-        x0,y0=self._origin();s=self.image.width()/self.extent
-        p.drawImage(r,self.image,QRectF(x0*s,y0*s,self._horizontal_span()*s,self.span*s))
+        x0,y0=self._origin();s=self.image.width()/self.extent;view_span=self._view_span()
+        # Smooth only magnification: static atlas scaling, not a new capture.
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform,r.height()>view_span*s)
+        p.drawImage(r,self.image,QRectF(x0*s,y0*s,self._horizontal_span()*s,view_span*s))
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform,False)
         p.setClipRect(r)
-        tr=QTransform();tr.translate(r.left(),r.top());tr.scale(r.height()/self.span,r.height()/self.span);tr.translate(-x0,-y0)
+        tr=QTransform();tr.translate(r.left(),r.top());tr.scale(r.height()/view_span,r.height()/view_span);tr.translate(-x0,-y0)
         p.setWorldTransform(tr)
-        for status,poly in self.marker_groups.items():
-            p.setPen(self._pen({"done":"#8195A1","verified_undone":"#F5D283"}.get(status,"#8AF0D3"),4))
-            p.drawPoints(poly)
+        if not self.icon_mode:
+            for status,poly in self.marker_groups.items():
+                p.setPen(self._pen({"done":"#8195A1","verified_undone":"#F5D283"}.get(status,"#8AF0D3"),4))
+                p.drawPoints(poly)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         for done,path in self.route_paths:
             p.setPen(self._pen("#101C26",4));p.drawPath(path)
@@ -306,15 +324,29 @@ class AtlasCanvas(QWidget):
             # Representative identities are stable in world coordinates while
             # the map follows the player. Only viewport entry/exit changes visibility.
             for pid,screen,status in self._visible_stable_icons(r):
-                img=_small_icon(self.icon_urls[pid])
-                if img is None:continue
+                url=self.icon_urls.get(pid)
+                img=_small_icon(url) if url else None
+                iw,ih=(img.width(),img.height()) if img is not None else (16,16)
                 p.setOpacity(.50 if status=="done" else 1.)
-                p.drawImage(QPointF(screen.x()-img.width()/2,screen.y()-img.height()/2),img)
+                if img is not None:
+                    p.drawImage(QPointF(screen.x()-iw/2,screen.y()-ih/2),img)
+                else:
+                    # Unknown/missing art is a deliberate outlined pin, not a
+                    # false game-specific icon or an unexplained cyan dot.
+                    p.setPen(self._pen("#1A3441",1.6));p.setBrush(QColor("#AACCC6"))
+                    p.drawPolygon(QPolygonF([screen+QPointF(0,-7),screen+QPointF(7,0),screen+QPointF(0,7),screen+QPointF(-7,0)]))
                 p.setOpacity(1.)
+                count=self._icon_cluster_counts.get(pid,1)
+                if count>1:
+                    count_text=str(count)
+                    bw=max(16,p.fontMetrics().horizontalAdvance(count_text)+6)
+                    badge=QRectF(min(r.right()-bw,screen.x()+iw/2-4),max(r.top(),screen.y()-ih/2-5),bw,15)
+                    p.setPen(self._pen("#A0BFC7",1));p.setBrush(QColor("#19313E"))
+                    p.drawRoundedRect(badge,5,5);p.setPen(QColor("#F2FAFC"));p.drawText(badge,Qt.AlignmentFlag.AlignCenter,count_text)
                 if status=="done":
                     # The icon itself stays subdued; an explicit tiny check
                     # distinguishes completed from unavailable/low-confidence.
-                    badge=QPointF(screen.x()+img.width()/2-3,screen.y()+img.height()/2-3)
+                    badge=QPointF(screen.x()+iw/2-3,screen.y()+ih/2-3)
                     p.setPen(self._pen("#233039",1));p.setBrush(QColor("#B7D0C4"))
                     p.drawEllipse(badge,5,5)
                     p.setPen(self._pen("#204137",1.4))
@@ -349,7 +381,7 @@ class AtlasCanvas(QWidget):
         q,c=self._drag;delta=e.position()-q
         if hypot(delta.x(),delta.y())>=3:
             if self.manual_pan is not None:self.manual_pan()
-            scale=self.span/self._rect().height()
+            scale=self._view_span()/self._rect().height()
             self.center=c-QPointF(delta.x()*scale,delta.y()*scale);self._clamp();self.update()
     def mouseReleaseEvent(self,e):
         if self._drag is None:return
@@ -368,7 +400,7 @@ class AtlasCanvas(QWidget):
         centered=self.zoom_centered is not None and self.zoom_centered()
         where=self._rect().center() if anchor is None or centered else anchor
         before=self._native(where)
-        self.span=max(self.extent/64,min(self.extent,self.span*factor))
+        self.span=max(self.extent/64,min(self.extent,self._view_span()*factor))
         self.center+=before-self._native(where);self._clamp();self.update()
 
 class FloatingDragHandle(QLabel):
@@ -736,6 +768,7 @@ class NativeMapDialog(QDialog):
             self._float_near=self.near_btn.isChecked()
             self._float_filter=self.map_filter_btn.isChecked()
             self._floating=True
+            self.canvas.set_fill_viewport(True)
         self._loading_float_prefs=True
         self.float_rate.setCurrentIndex(self.float_rate.findData(self._float_prefs.refresh_rate))
         self._loading_float_prefs=False
@@ -781,6 +814,7 @@ class NativeMapDialog(QDialog):
         self._save_floating();self._float_locked=False
         self._set_float_compact(False,resize=False)
         self._floating=False
+        self.canvas.set_fill_viewport(False)
         self._place_map_tools()
         self._float_fix=None;self.canvas.set_player(None)
         self._motion_timer.stop()
