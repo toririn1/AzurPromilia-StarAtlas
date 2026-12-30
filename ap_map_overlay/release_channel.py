@@ -16,6 +16,11 @@ class UpdateError(ValueError):pass
 @dataclass(frozen=True)
 class Release:
     tag:str; archive_url:str; archive_size:int; archive_sha256:str; exe_sha256:str; source_commit:str; notes:tuple[str,...]
+    format:str="full"
+    base_tag:str|None=None
+    base_tree:str|None=None
+    target_tree:str|None=None
+    delta_manifest_sha256:str|None=None
 
 def _key(tag):
     if not isinstance(tag,str) or len(tag)>80:raise UpdateError('invalid version')
@@ -65,13 +70,33 @@ def check_release(current_tag,*,fetch=_small):
     url,size,digest=_asset(assets,tag,'StarAtlas-update.json',32768);descriptor=fetch(url,size)
     if len(descriptor)!=size or hashlib.sha256(descriptor).hexdigest()!=digest:raise UpdateError('descriptor verification failed')
     d=json.loads(descriptor)
-    if not isinstance(d,dict) or d.get('schema')!='staratlas-update-v1' or d.get('tag')!=tag:raise UpdateError('invalid descriptor')
-    name=f'StarAtlas-{tag}-update.zip';asset_url,archive_size,archive_digest=_asset(assets,tag,name,MAX_ARCHIVE)
+    if not isinstance(d,dict) or d.get('tag')!=tag:raise UpdateError('invalid descriptor')
+    schema=d.get('schema')
+    if schema not in ('staratlas-update-v1','staratlas-update-delta-v2'):raise UpdateError('unsupported descriptor')
+    delta=schema=='staratlas-update-delta-v2'
+    name=f'StarAtlas-{tag}-'+('delta.zip' if delta else 'update.zip')
+    asset_url,archive_size,archive_digest=_asset(assets,tag,name,MAX_ARCHIVE)
     if d.get('archive_name')!=name or d.get('archive_size')!=archive_size or d.get('archive_sha256')!=archive_digest:raise UpdateError('archive mismatch')
-    exe=d.get('exe_sha256');commit=d.get('source_commit');notes=d.get('notes_ko')
+    return parse_descriptor(d,asset_url,current_tag=current_tag)
+
+def parse_descriptor(d,asset_url,*,current_tag):
+    """Also used by the explicitly trusted offline bootstrap descriptor."""
+    if not isinstance(d,dict):raise UpdateError('invalid descriptor')
+    tag=d.get('tag');schema=d.get('schema');delta=schema=='staratlas-update-delta-v2'
+    if schema not in ('staratlas-update-v1','staratlas-update-delta-v2') or _key(tag)<=_key(current_tag):raise UpdateError('invalid release identity')
+    if _key(current_tag)[3] and not _key(tag)[3]:raise UpdateError('prerelease not allowed')
+    name=f'StarAtlas-{tag}-'+('delta.zip' if delta else 'update.zip')
+    size=d.get('archive_size');h=d.get('archive_sha256');exe=d.get('exe_sha256');commit=d.get('source_commit');notes=d.get('notes_ko')
+    if d.get('archive_name')!=name or asset_url!=_asset_url(tag,name) or type(size) is not int or not 0<size<=MAX_ARCHIVE or not isinstance(h,str) or not HEX.fullmatch(h):raise UpdateError('archive mismatch')
     if not isinstance(exe,str) or not HEX.fullmatch(exe) or not isinstance(commit,str) or not COMMIT.fullmatch(commit):raise UpdateError('bad source identity')
     if not isinstance(notes,list) or not 1<=len(notes)<=6 or any(not isinstance(n,str) or not 1<=len(n)<=90 or any(ord(c)<32 for c in n) for n in notes):raise UpdateError('invalid patch notes')
-    return Release(tag,asset_url,archive_size,archive_digest,exe,commit,tuple(notes))
+    if not delta:return Release(tag,asset_url,size,h,exe,commit,tuple(notes))
+    if d.get('base_tag')!=current_tag:
+        from .portable_delta import RecoveryRequired
+        raise RecoveryRequired('different installed version')
+    extra=[d.get(k) for k in ('base_tree','target_tree','delta_manifest_sha256')]
+    if any(not isinstance(v,str) or not HEX.fullmatch(v) for v in extra):raise UpdateError('invalid delta identity')
+    return Release(tag,asset_url,size,h,exe,commit,tuple(notes),"delta",current_tag,*extra)
 
 def download_verified(root,release,*,opener=_open,progress=lambda n,total:None):
     root=Path(root);folder=root/'.staratlas-update-cache'
@@ -79,7 +104,8 @@ def download_verified(root,release,*,opener=_open,progress=lambda n,total:None):
     if not root.is_dir() or root.is_symlink() or root.is_junction() or not (root/'state').is_dir():raise UpdateError('invalid install root')
     folder.mkdir(exist_ok=True)
     if folder.is_symlink() or folder.is_junction() or not folder.is_dir():raise UpdateError('invalid download folder')
-    expected_url=_asset_url(release.tag,f'StarAtlas-{release.tag}-update.zip');_key(release.tag)
+    if release.format not in ('full','delta'):raise UpdateError('unsupported format')
+    expected_url=_asset_url(release.tag,f'StarAtlas-{release.tag}-'+('delta.zip' if release.format=='delta' else 'update.zip'));_key(release.tag)
     if release.archive_url!=expected_url or type(release.archive_size) is not int or not 0<release.archive_size<=MAX_ARCHIVE or not HEX.fullmatch(release.archive_sha256):raise UpdateError('invalid release')
     if shutil.disk_usage(root).free<release.archive_size+2*1024**3:raise UpdateError('not enough free space')
     temp=None;total=0;sha=hashlib.sha256()

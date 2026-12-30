@@ -1,10 +1,22 @@
 """Player-facing release identity and paths shared by the desktop and local atlas."""
 from pathlib import Path
 import sys
+import re
 
 APP_NAME = "蓝色星原领航台"
 APP_SHORT_NAME = "星图"
 APP_VERSION = "v1.2.0"
+APP_KO_VERSION = "1.20k"
+
+def release_display_version(tag: str) -> str:
+    match = re.fullmatch(r"v1\.2\.0-beta\.([0-9]+)", str(tag))
+    if match:
+        return f"{APP_KO_VERSION} beta.{match.group(1)}"
+    return APP_KO_VERSION if tag == APP_VERSION else str(tag)
+
+DISPLAY_VERSION = release_display_version(Path(sys.executable).parent.name if getattr(sys, "frozen", False) else APP_VERSION)
+if DISPLAY_VERSION == Path(sys.executable).parent.name:
+    DISPLAY_VERSION = APP_KO_VERSION
 ENGINE_VERSION = "1.0-d3d11-165hz-desktop"
 BUILD_TAG = "v1.2.0-pyqt6"
 
@@ -35,7 +47,7 @@ CAPTURE_DETAIL = (
 APP_DISPLAY_NAME = "StarAtlas"
 APP_SHORT_DISPLAY_NAME = "StarAtlas"
 KOREAN_TRANSLATION_CREDIT = "Korean translation by Hatsune Miku"
-OVERLAY_DISPLAY_TITLE = f"{APP_DISPLAY_NAME} v1.2 · 데스크톱 165Hz"
+OVERLAY_DISPLAY_TITLE = f"{APP_DISPLAY_NAME} {DISPLAY_VERSION} · 데스크톱"
 QQ_GROUP_DISPLAY_NAME = "StarAtlas QQ 커뮤니티"
 QQ_GROUP_DISPLAY = f"{QQ_GROUP_DISPLAY_NAME} ({QQ_GROUP_NUMBER})"
 ANTI_RESALE_NOTICE_KO = "소스 코드는 MIT 라이선스입니다. 지도·이미지·제3자 데이터의 권리는 별도 확인이 필요합니다. 공식 배포처 사칭에 주의하세요."

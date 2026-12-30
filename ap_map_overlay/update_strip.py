@@ -1,10 +1,13 @@
 """Nonmodal presentation only; the trusted updater owns all file/network actions."""
 from __future__ import annotations
 
+from .portable_delta import RecoveryRequired
+
 from dataclasses import dataclass
 import unicodedata
 from threading import Thread, Lock
 
+from . import app_meta as meta
 from PyQt6.QtCore import Qt, pyqtSlot, QObject, pyqtSignal
 from PyQt6.QtWidgets import QFrame, QLabel, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QHBoxLayout
 
@@ -26,14 +29,14 @@ class UpdateView:
 
 
 _BUSY = {"downloading", "verifying", "installing", "restarting", "requesting"}
-_PHASES = _BUSY | {"idle", "checking", "current", "available", "retryable", "blocked", "failed", "check_failed", "unknown"}
+_PHASES = _BUSY | {"idle", "checking", "current", "available", "retryable", "blocked", "failed", "check_failed", "base_required", "unknown"}
 _CAPTIONS = {
     "available": "새 업데이트", "retryable": "재시작 보류",
     "downloading": "다운로드 중", "verifying": "파일 확인 중",
     "installing": "설치 준비 중", "restarting": "재시작 준비 중",
     "requesting": "업데이트 요청 중", "blocked": "업데이트 대기",
     "failed": "업데이트 실패", "unknown": "상태 확인 필요",
-    "checking": "업데이트 확인 중", "current": "최신 버전", "check_failed": "업데이트 확인 실패",
+    "base_required": "설치 파일 확인 필요", "checking": "업데이트 확인 중", "current": "최신 버전", "check_failed": "업데이트 확인 실패",
     "idle": "",
 }
 
@@ -232,6 +235,7 @@ class UpdateStrip(QFrame):
                     "blocked": "지금 업데이트할 수 없어요. 업데이트를 지원하는 설치인지 확인하세요.",
                     "failed": "업데이트를 마치지 못했어요. 현재 상태를 먼저 확인하세요.",
                     "check_failed": "새 버전을 확인하지 못했어요. 다시 확인할 수 있어요.",
+                    "base_required": "현재 설치 파일이 없거나 달라졌어요. 기존 기록은 그대로예요. 지원되는 설치판으로 복구한 뒤 다시 확인하세요.",
                     "unknown": "진행 상태를 확인할 수 없어요. 중복 요청하지 마세요.",
                     "restarting": "재시작을 준비하고 있어요.",
                 }.get(phase, "")
@@ -318,7 +322,7 @@ class PortableUpdateAdapter(QObject):
             old = self._view
             self._view = UpdateView(old.revision + 1, phase,
                 release.tag + ":" + release.archive_sha256[:32] if release else "",
-                release.tag if release else "",
+                meta.release_display_version(release.tag) if release else "",
                 "\n".join(release.notes) if release else "", percent)
         self.changed.emit()
 
@@ -341,6 +345,9 @@ class PortableUpdateAdapter(QObject):
                 self._publish("blocked")
                 return
             offer = self.backend.check_available()
+        except RecoveryRequired:
+            self._publish("base_required")
+            return
         except Exception:
             self._publish("check_failed")
             return
@@ -374,6 +381,9 @@ class PortableUpdateAdapter(QObject):
                                   release=offer, percent=percent)
         try:
             pending = self.backend.prepare_update(offer, progress=progress)
+        except RecoveryRequired:
+            self._publish("base_required", release=offer)
+            return
         except Exception:
             # Preparation failure is not automatically assumed safe to retry.
             self._publish("failed", release=offer)

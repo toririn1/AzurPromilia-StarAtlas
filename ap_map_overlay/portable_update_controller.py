@@ -6,6 +6,8 @@ import subprocess,sys,threading,os,time,secrets,re
 from . import portable_activation as activation
 from . import portable_update as staging
 from . import release_channel as channel
+from . import portable_delta as delta
+from .portable_delta import RecoveryRequired
 
 @dataclass(frozen=True)
 class PendingUpdate:
@@ -42,16 +44,21 @@ def prepare_update(release,*,progress=lambda n,total:None,root=None,downloader=c
     if root is None:raise activation.ActivationError('unsupported install layout')
     root=Path(root);pointer=activation.read_pointer(root)
     if channel._key(release.tag)<=channel._key(pointer.current.tag):raise activation.ActivationError('not a newer version')
+    if release.format not in ("full","delta"):raise activation.ActivationError("unsupported format")
+    base=None
+    if release.format=="delta":_,_,base=delta.verified_base(root,release)
     target=activation.Version(release.tag,release.exe_sha256)
     existing=root/'staratlas-versions'/release.tag
     if existing.exists():
         if not existing.is_dir() or existing.is_symlink() or existing.is_junction():raise activation.ActivationError('invalid staged directory')
-        staging._verify_manifest(existing,release.tag,activation.EXE,release.source_commit)
+        if release.format=="delta":delta.verify_target(existing,release,base)
+        else:staging._verify_manifest(existing,release.tag,activation.EXE,release.source_commit)
         stage=existing
     else:
         archive=Path(downloader(root,release,progress=progress))
         try:
-            stage=stager(archive,root,tag=release.tag,digest=release.archive_sha256,commit=release.source_commit,exe_name=activation.EXE)
+            if release.format=="delta":stage=delta.stage_delta(archive,root,release)
+            else:stage=stager(archive,root,tag=release.tag,digest=release.archive_sha256,commit=release.source_commit,exe_name=activation.EXE)
         finally:
             cache=root/'.staratlas-update-cache'
             if archive.parent==cache and archive.name.startswith('download-') and archive.suffix=='.zip' and archive.is_file() and not archive.is_symlink() and not archive.is_junction():
@@ -118,7 +125,10 @@ def finish_after_exit(exit_code):
     if p is None or exit_code!=0:return None
     def verified(path,v):
         try:
-            staging._verify_manifest(path,v.tag,activation.EXE,p.release.source_commit)
+            if p.release.format=="delta":
+                _,_,base=delta.verified_base(p.root,p.release)
+                delta.verify_target(path,p.release,base)
+            else:staging._verify_manifest(path,v.tag,activation.EXE,p.release.source_commit)
             return activation._hash(path/activation.EXE)==v.exe_sha256
         except (OSError,ValueError):return False
     def launch(path):

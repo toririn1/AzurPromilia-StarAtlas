@@ -33,6 +33,8 @@ internal static class StarAtlasLauncher {
     try {
       Require(args.Length==0||validate);string exe=Resolve(AppDomain.CurrentDomain.BaseDirectory);
       if(validate)return 0;
+      if(!StarAtlasAssetBootstrap.Ensure(AppDomain.CurrentDomain.BaseDirectory,exe))return 0;
+      if(String.IsNullOrEmpty(Environment.GetEnvironmentVariable("OPENBLAS_NUM_THREADS")))Environment.SetEnvironmentVariable("OPENBLAS_NUM_THREADS","1",EnvironmentVariableTarget.Process);
       var start=new ProcessStartInfo(exe);start.WorkingDirectory=Path.GetDirectoryName(exe);start.UseShellExecute=true;Process.Start(start);return 0;
     } catch(Exception) {
       if(!validate)MessageBox.Show("설치 정보나 실행 파일을 확인하지 못했어요. 기존 진행 기록은 그대로 유지돼요. 다시 실행하거나 지원을 요청해 주세요.","StarAtlas",MessageBoxButtons.OK,MessageBoxIcon.Warning);

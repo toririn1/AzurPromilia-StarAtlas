@@ -22,6 +22,7 @@ from ap_map_overlay.database import AREA_KEY_TO_ID, BOSS_PORTRAIT_ICONS, FILTER_
 from ap_map_overlay.workshop_client import service_url
 from scripts.release_provenance import MANIFEST_NAME, make_plan, finalize_package, RIGHTS_REVIEW
 from scripts.release_license_bundle import BUNDLE_NAME, collect_runtime_notices
+from scripts.staratlas_brand_icon import icon_bytes, write_icon
 
 RAW = Path("raw_apbm")
 ICONS = RAW / "maps/poi/icons"
@@ -225,8 +226,8 @@ def validate_release(dest, files):
         if (ROOT / name).read_bytes() != (dest / name).read_bytes():
             raise ValueError("发布说明或许可证与源码不一致")
 
-    # Compare the PE's actual RT_GROUP_ICON and RT_ICON payloads with the Lumi ICO.
-    ico = (ROOT / STATIC / "assets/lumi_icon.ico").read_bytes()
+    # Only the original geometric mark is embedded; old runtime assets stay external.
+    ico = icon_bytes()
     expected = {}
     for n in range(struct.unpack_from("<H", ico, 4)[0]):
         w, h, _, _, _, _, size, offset = struct.unpack_from("<BBBBHHII", ico, 6 + n*16)
@@ -239,6 +240,8 @@ def validate_release(dest, files):
         def payload(entry):
             data = entry.directory.entries[0].data.struct
             return pe.get_data(data.OffsetToData, data.Size)
+        if set(resources)!={3,14,24} or any(len(entry.directory.entries)!=1 for entries in resources.values() for entry in entries):
+            raise ValueError("Unexpected PE resource type or language")
         images = {entry.id: payload(entry) for entry in resources[3]}
         group, = resources[14]
         group = payload(group)
@@ -246,10 +249,16 @@ def validate_release(dest, files):
             manifests = [payload(entry) for entry in resources[24]]
             manifest_admin_ok = any(b"requireAdministrator" in m for m in manifests)
             manifest_win10_guid_ok = any(WIN10_SUPPORTED_OS_GUID in m.lower() for m in manifests)
-        actual = {}
+        actual = {};used=set()
         for n in range(struct.unpack_from("<H", group, 4)[0]):
             w, h, _, _, _, _, _, image_id = struct.unpack_from("<BBBBHHIH", group, 6+n*14)
-            actual[w or 256, h or 256] = images[image_id]
+            if image_id in used:raise ValueError("Duplicate icon resource")
+            used.add(image_id);actual[w or 256, h or 256] = images[image_id]
+        if used!=set(images):raise ValueError("Unexpected extra icon resource")
+    from PyInstaller.archive.readers import CArchiveReader
+    embedded=CArchiveReader(str(exe))
+    if any(v[-1] not in ("s","m","M","z") for v in embedded.toc.values()):
+        raise ValueError("Unexpected embedded binary/data payload")
     if not manifest_admin_ok:
         raise ValueError("可执行文件缺少 requireAdministrator 管理员清单，将导致管理员游戏内 F6 / F8 热键被 UIPI 拦截")
     if not manifest_win10_guid_ok:
@@ -264,7 +273,7 @@ def validate_release(dest, files):
         raise ValueError("可执行文件的露米图标与七档源图不符")
     return dict(file_count=sum(p.is_file() for p in entries),
                 bytes=sum(p.stat().st_size for p in entries if p.is_file()),
-                assets_verified=len(files), embedded_lumi_icon_sizes=sizes, isolation_screen_passed=True,
+                assets_verified=len(files), embedded_original_icon_sizes=sizes, embedded_code_only_screen=True, isolation_screen_passed=True,
                 isolation_screen_scope="path/link and configured private marker scan, not a comprehensive secret or license audit",
                 exe_name=exe.name,
                 exe_sha256=hashlib.sha256(exe.read_bytes()).hexdigest())
@@ -302,12 +311,30 @@ def workshop_hook(work):
     return ["--runtime-hook", str(hook)]
 
 
+def reuse_base_library(stage, base):
+    """Reuse installed stdlib archive only when every member is byte-identical.
+    PyInstaller ZIP metadata is nondeterministic across identical builds.
+    This avoids redistributing unchanged runtime archive bytes in code deltas.
+    """
+    base=Path(base).resolve();old=base/"_internal"/"base_library.zip";new=stage/"_internal"/"base_library.zip"
+    m=json.loads((base/MANIFEST_NAME).read_text(encoding="utf8"))
+    if not(m.get("package_validated") is True and m.get("source_commit_binding_verified") is True):raise ValueError("unverified runtime base")
+    row=next(r for r in m["package_files"] if r["path"]=="_internal/base_library.zip")
+    if old.is_symlink() or old.is_junction() or old.stat().st_size!=row["size"] or hashlib.sha256(old.read_bytes()).hexdigest()!=row["sha256"]:raise ValueError("runtime base changed")
+    with zipfile.ZipFile(old) as a,zipfile.ZipFile(new) as b:
+        aa=a.namelist();bb=b.namelist()
+        if len(aa)!=len(set(aa)) or len(bb)!=len(set(bb)) or set(aa)!=set(bb) or any(a.read(n)!=b.read(n) for n in aa):raise ValueError("runtime archive contents changed; code-only delta not possible")
+    shutil.copyfile(old,new)
+    if hashlib.sha256(new.read_bytes()).hexdigest()!=row["sha256"]:raise ValueError("runtime archive reuse verification failed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=f"构建 {APP_NAME} {APP_VERSION}")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--replace", action="store_true", help="校验新包后替换旧的纯发布目录")
     parser.add_argument("--release-tag", help="Version identity for an update-ready local package")
     parser.add_argument("--trim-unused-video", action="store_true", help="Remove only unused dynamic movie backend after dependency check")
+    parser.add_argument("--reuse-base-runtime", type=Path, help="Reuse exact equivalent standard library ZIP from verified local base for a code-only delta")
     args = parser.parse_args()
     if args.release_tag:
         from ap_map_overlay.release_channel import _key
@@ -342,11 +369,13 @@ def main():
     work.mkdir(parents=True, exist_ok=False)
     try:
         stage = work / "release" / PACKAGE_NAME
+        brand_icon=write_icon(work/"staratlas-original.ico")
         cmd = [sys.executable, "-m", "PyInstaller", "--onedir", "--windowed", "--noupx", "--uac-admin", "--name", PACKAGE_NAME,
                "--workpath", str(work / "work"), "--specpath", str(work),
-               "--distpath", str(stage.parent), "--icon", str(ROOT / STATIC / "assets/lumi_icon.ico"),
+               "--distpath", str(stage.parent), "--icon", str(brand_icon),
                "--collect-submodules", "uvicorn", "--exclude-module", "PyQt5",
                "--exclude-module", "tests", "--exclude-module", "ops_cloudflare"]
+        cmd += ["--runtime-hook", str(ROOT/"scripts/runtime_memory_defaults.py")]
         cmd += workshop_hook(work)
         # Stage explicit manifest assets under work/datas so PyInstaller receives a few
         # directory --add-data arguments instead of exceeding Windows' 32 KB command-line limit.
@@ -362,6 +391,7 @@ def main():
         for name in RELEASE_DOCS:
             shutil.copy2(ROOT / name, stage / name)
         removed_video_bytes = trim_unused_video_plugin(stage) if args.trim_unused_video else 0
+        if args.reuse_base_runtime is not None:reuse_base_library(stage,args.reuse_base_runtime)
         notice_summary = collect_runtime_notices(ROOT, stage)
         result = validate_release(stage, files)
         result.update(notice_summary)

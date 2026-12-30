@@ -1301,7 +1301,7 @@ class ControlHubWindow(QWidget):
         brand_lbl.setWordWrap(True)
         brand.addWidget(brand_lbl, 1)
         side.addLayout(brand)
-        self.sidebar_ver_btn = button(f"{meta.APP_VERSION} · 업데이트 기록", self.show_release_notes, "ver_pill")
+        self.sidebar_ver_btn = button(f"{meta.DISPLAY_VERSION} · 업데이트 기록", self.show_release_notes, "ver_pill")
         self.sidebar_ver_btn.setToolTip("내장된 버전별 업데이트 기록 보기")
         self.sidebar_ver_btn.setFixedHeight(22)
         side.addWidget(self.sidebar_ver_btn)
@@ -3266,7 +3266,7 @@ class ControlHubWindow(QWidget):
         col.addLayout(self.page_header("정보", "", (self.update_feedback,)))
 
         version = box(horizontal=True, spacing=6)
-        self.version_label = label(f"{meta.APP_DISPLAY_NAME} {meta.APP_VERSION}", "row_name")
+        self.version_label = label(f"{meta.APP_DISPLAY_NAME} {meta.DISPLAY_VERSION}", "row_name")
         self.version_label.setToolTip(f"엔진 {meta.ENGINE_VERSION}")
         version.addWidget(self.version_label)
         version.addStretch()
@@ -4041,7 +4041,7 @@ class ControlHubWindow(QWidget):
         on_dismiss = self._mark_current_notes_seen if self.db.should_show_release_notes(meta.APP_VERSION) else None
         return self._open_release_dialog(
             window_title=f"{meta.APP_DISPLAY_NAME} 업데이트 기록",
-            heading=f"업데이트 기록（현재 버전 {meta.APP_VERSION}）",
+            heading=f"업데이트 기록（현재 버전 {meta.DISPLAY_VERSION}）",
             subtitle="내장된 업데이트 기록을 최신 버전부터 표시합니다.",
             body=body,
             mode="history",
@@ -4125,7 +4125,7 @@ class ControlHubWindow(QWidget):
             self.update_btn.setToolTip("업데이트 내용 보기")
             self.update_feedback.clear()
         elif self.update_manual:
-            message = {"current": f"최신 버전 사용 중: {meta.APP_VERSION}", "disabled": "업데이트 확인 꺼짐"}
+            message = {"current": f"최신 버전 사용 중: {meta.DISPLAY_VERSION}", "disabled": "업데이트 확인 꺼짐"}
             self.update_feedback.setText(message.get(result.status, "확인하지 못했습니다. 잠시 후 다시 시도하세요."))
         self.update_manual = False
 

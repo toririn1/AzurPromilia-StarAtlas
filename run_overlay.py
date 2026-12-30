@@ -18,6 +18,13 @@ import threading
 import wave
 import webbrowser
 
+# OpenBLAS's default host-wide worker pool reserves around 32 MiB per
+# worker in this runtime. The overlay runs small vision operations; keep
+# the default pool bounded before NumPy/OpenCV imports. Explicit user
+# overrides are respected and no system environment is changed.
+if __name__ == "__main__":
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 # A standalone packaged launch must use the same proven navigation/UI
 # profile as the source trial launcher. Apply before importing app modules;
 # source runs remain opt-in and explicit diagnostic overrides win.
