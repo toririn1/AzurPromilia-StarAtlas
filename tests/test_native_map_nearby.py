@@ -25,6 +25,11 @@ class NearbyCandidatesTests(unittest.TestCase):
         result=_near_candidates(db,1,0,0,150,"키보","섀도우뱃")
         self.assertEqual((result[0][1],len(result[0][2])),(25,25))
         self.assertEqual(_near_candidates(db,1,0,0,150,"키보","missing"),[])
+    def test_exploration_categories_have_named_nearby_filters(self):
+        for category in ("viewpoint","reading","fine_book","letter"):
+            self.assertEqual(_near_group(S(category=category,group_id="explore_misc")),"전망·읽을거리")
+        self.assertEqual(_near_group(S(category="kibo_puzzle",group_id="kibo_puzzle")),"키보 퍼즐")
+
     def test_list_activation_selects_and_recenters_without_side_effects(self):
         self.app=QApplication.instance() or QApplication([])
         dialog=NativeMapDialog(None,S(areas={1:object()}),None,None)

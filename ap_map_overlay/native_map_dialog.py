@@ -36,7 +36,8 @@ def _known_position(snap,enabled,areas,now=None):
 # Static candidate categories, not assertions about current spawn/open state.
 _NEAR_GROUPS=(("키보",("capturable_kibo","kibo_spawn","boss")),
               ("채집",("collect",)),("상자",("chest","daily_chest")),
-              ("알",("egg","refresh_egg")))
+              ("알",("egg","refresh_egg")),("키보 퍼즐",("kibo_puzzle",)),
+              ("전망·읽을거리",("viewpoint","reading","fine_book","letter")))
 _NEAR_LIMIT=15
 _ICON_LIMIT=60
 
@@ -146,7 +147,7 @@ class AtlasCanvas(QWidget):
         self.center=QPointF(4096,4096);self.span=8192.
         self.markers={};self.marker_groups={};self.selected_id=None
         self.route_paths=[];self.warp_lines=[];self.route_token=None
-        self.target=None;self.player=None;self._drag=None;self._press=None
+        self.target=None;self.player=None;self.player_stale=False;self._drag=None;self._press=None
         self.destination_line=False;self.manual_pan=None;self.zoom_centered=None
         self.draft_points=[];self.draft_path=QPainterPath()
         self.icon_mode=False;self.icon_urls={}
@@ -156,11 +157,11 @@ class AtlasCanvas(QWidget):
         self.aid=aid;self.extent=extent;self.span=float(extent);self.center=QPointF(extent/2,extent/2)
         self.image=load_display_atlas(aid)
         self.route_token=None;self.route_paths=[];self.warp_lines=[];self.target=None
-        self.markers={};self.marker_groups={};self.icon_urls={};self.selected_id=None;self.player=None;self.update()
+        self.markers={};self.marker_groups={};self.icon_urls={};self.selected_id=None;self.player=None;self.player_stale=False;self.update()
 
     def clear_cache(self):
         self.aid=None;self.image=None;self.markers={};self.marker_groups={};self.icon_urls={}
-        self.route_paths=[];self.warp_lines=[];self.target=None;self.player=None;self.route_token=None
+        self.route_paths=[];self.warp_lines=[];self.target=None;self.player=None;self.player_stale=False;self.route_token=None
         self.draft_points=[];self.draft_path=QPainterPath()
 
     def _rect(self):
@@ -225,10 +226,11 @@ class AtlasCanvas(QWidget):
         old=QPointF(self.center)
         self.center=QPointF(x,y);self._clamp()
         if self.center!=old:self.update()
-    def set_player(self,pos):
+    def set_player(self,pos,*,stale=False):
         q=None if pos is None else QPointF(pos[0],pos[1])
-        if q==self.player:return
-        self.player=q;self.update()
+        stale=bool(stale and q is not None)
+        if q==self.player and stale==self.player_stale:return
+        self.player=q;self.player_stale=stale;self.update()
     @staticmethod
     def _pen(color,width,style=Qt.PenStyle.SolidLine):
         p=QPen(QColor(color),width,style,Qt.PenCapStyle.RoundCap);p.setCosmetic(True);return p
@@ -285,7 +287,7 @@ class AtlasCanvas(QWidget):
                 if count>=_ICON_LIMIT:break
         pin(self.target,"#FFD373",6)
         if self.selected_id in self.markers:pin(self.markers[self.selected_id][0],"#FFFFFF",7)
-        pin(self.player,"#4CDBFF",6)
+        pin(self.player,"#C0A87E" if self.player_stale else "#4CDBFF",6)
         placed=[]
         for i,q in enumerate(self.draft_points,1):
             pos=self._screen(q)
@@ -404,8 +406,19 @@ class NativeMapDialog(QDialog):
         self.float_marker_btn.setAccessibleName("지도 점·아이콘 전환")
         self.float_marker_btn.setToolTip("현재 점 표시 · 클릭하면 아이콘 표시")
         self.float_marker_btn.clicked.connect(lambda checked:self.icon_btn.setChecked(checked))
+        self.float_done_btn=QPushButton("완료 숨기기")
+        self.float_done_btn.setCheckable(True)
+        self.float_done_btn.setAccessibleName("완료한 지도 지점 표시 전환")
+        self.float_done_btn.setToolTip("이미 완료한 지점을 숨기거나 다시 표시합니다. 완료 기록은 유지됩니다.")
+        self.float_done_btn.clicked.connect(lambda checked:self._float_update_filters(hide_done=checked))
+        self.float_discovery_btn=QPushButton("발견 위치")
+        self.float_discovery_btn.setEnabled(False)
+        self.float_discovery_btn.setToolTip("최근 인식된 지도 지점의 위치 보기 · 기존 경로는 유지")
+        self.float_discovery_btn.clicked.connect(self._show_discovery)
+        self._discovery_id=None
         self.float_controls=(self.float_follow,self.float_zoom_out,self.float_zoom_in,self.float_opacity,
-                             self.float_filter_btn,self.float_compact_btn,self.float_lock_btn,self.float_marker_btn)
+                             self.float_filter_btn,self.float_compact_btn,self.float_lock_btn,self.float_marker_btn,
+                             self.float_done_btn,self.float_discovery_btn)
         floating.addWidget(self.float_btn,0,0,1,4)
         for i,w in enumerate(self.float_controls):
             floating.addWidget(w,1+i//4,i%4);w.hide()
@@ -836,6 +849,7 @@ class NativeMapDialog(QDialog):
             self.float_status.setText("표시 설정을 저장하지 못했습니다.")
         self._cache_token=None;self._reload_points()
         self._sync_map_filters(force=True);self._sync_float_filters(force=True)
+        if self.near_btn.isChecked():self._update_near(force=True)
 
     def _float_bulk_toggle(self,kind):
         from .native_filter_picker import FILTERS
@@ -912,6 +926,8 @@ class NativeMapDialog(QDialog):
             check.blockSignals(False)
         for key,check in self.float_groups.items():check.setChecked(key in state["active_groups"])
         self.float_hide_done.setChecked(state["hide_done"])
+        self.float_done_btn.setChecked(state["hide_done"])
+        self.float_done_btn.setText("완료 다시 보기" if state["hide_done"] else "완료 숨기기")
         self.float_clear_search.setVisible(bool(state.get("search_query")))
         self.float_icon_mode.blockSignals(True);self.float_icon_mode.setChecked(self.icon_btn.isChecked());self.float_icon_mode.blockSignals(False)
         if self._float_type_kind is not None:
@@ -961,7 +977,10 @@ class NativeMapDialog(QDialog):
         if pos and pos[0]==self.canvas.aid:
             if self.float_follow.isChecked():self.canvas.follow_player(*pos[1:])
             self.canvas.set_player(pos[1:])
-        else:self.canvas.set_player(None)
+        elif not self.db.overlay_enabled or (pos and pos[0]!=self.canvas.aid):
+            self.canvas.set_player(None)
+        elif self.canvas.player is not None:
+            self.canvas.set_player((self.canvas.player.x(),self.canvas.player.y()),stale=True)
 
     def hideEvent(self,e):
         self._motion_timer.stop()
@@ -1033,7 +1052,8 @@ class NativeMapDialog(QDialog):
             ver,visible,_,_=self.db.query_visible_pois_indexed(aid)
             token=(aid,ver,revision)
             if self._profile_revision is not None and revision!=self._profile_revision:
-                self._selected=None;self.canvas.selected_id=None
+                self._selected=None;self.canvas.selected_id=None;self.canvas.set_player(None)
+                self._near_pos=None;self._near_token=None
             self._cache_token=token;self._profile_revision=revision;self._state_version=ver
             self._rows=[(row,self.db.poi_by_id.get(row["id"])) for row in visible if row["id"] in self.db.poi_by_id]
         old=self.category.currentData();self.category.blockSignals(True);self.category.clear()
@@ -1065,6 +1085,10 @@ class NativeMapDialog(QDialog):
         self.canvas.set_route(state);self._last_gps=state
         pos=_known_position(snap,self.db.overlay_enabled,self.db.areas)
         self._last_pos=pos;self.recenter_btn.setEnabled(pos is not None)
+        hint=getattr(snap,"nearby_hint",None)
+        pid=getattr(hint,"poi_id",None)
+        self._discovery_id=pid if pos and pid in self.canvas.markers and not self.db.is_done(pid) else None
+        self.float_discovery_btn.setEnabled(self._discovery_id is not None)
         if self._floating and self.float_follow.isChecked() and pos is not None:
             if self.region.currentData()!=pos[0]:
                 self.region.setCurrentIndex(self.region.findData(pos[0]))
@@ -1075,12 +1099,19 @@ class NativeMapDialog(QDialog):
                     self.canvas.span=max(self.canvas.extent/64,min(self.canvas.span,span))
                 self.canvas.follow_player(*pos[1:]);self._float_follow_first=False;self._float_initial_zoom=False
             else:self.canvas.follow_player(*pos[1:])
-        self.canvas.set_player(pos[1:] if pos and pos[0]==self.canvas.aid else None)
+        if pos and pos[0]==self.canvas.aid:
+            self.canvas.set_player(pos[1:])
+        elif not self._floating or not self.db.overlay_enabled or pos is not None:
+            self.canvas.set_player(None)
+        elif self.canvas.player is not None:
+            self.canvas.set_player((self.canvas.player.x(),self.canvas.player.y()),stale=True)
         line=bool(self._floating and state.guidance_active and not getattr(state,"at_manual_warp",False)
                   and pos and pos[0]==state.active_area_id==self.canvas.aid)
         if line!=self.canvas.destination_line:self.canvas.destination_line=line;self.canvas.update()
         if self._floating:
             msg=guidance_summary(state,pos,self.db.areas)
+            if pos is None and self.canvas.player_stale:
+                msg="최근 위치 유지 · "+msg
             if msg!=self._float_last_status:self.float_status.setText(msg);self._float_last_status=msg
         if self.near_btn.isChecked():
             if self._near_initial_fit and pos is not None:
@@ -1096,11 +1127,25 @@ class NativeMapDialog(QDialog):
         if self._destination_enabled and self.gps is not None and self._destination_editing!=self.gps.editing_mode:
             self._destination_editing=self.gps.editing_mode
             self.destination_btn.setEnabled(self._destination_point() is not None)
+    def _show_discovery(self):
+        snap=self.engine.get_snapshot() if self.engine else None
+        pos=_known_position(snap,self.db.overlay_enabled,self.db.areas)
+        hint=getattr(snap,"nearby_hint",None)
+        pid=getattr(hint,"poi_id",None)
+        if not pos or not pid or self.db.is_done(pid):return
+        point=self.db.poi_by_id.get(pid)
+        if point is None or point.area_id!=pos[0] or pid not in self.canvas.markers:return
+        self.float_follow.setChecked(False)
+        self.canvas.recenter(point.native_px,point.native_py)
+        self.canvas.selected_id=pid;self._select(pid);self.canvas.update()
+
     def _recenter(self):
         snap=self.engine.get_snapshot() if self.engine else None
         pos=_known_position(snap,self.db.overlay_enabled,self.db.areas) if self.engine else self._last_pos
         if pos is None:
-            self.recenter_btn.setEnabled(False);self.canvas.set_player(None);return
+            self.recenter_btn.setEnabled(False)
+            if not self._floating or not self.db.overlay_enabled:self.canvas.set_player(None)
+            return
         if self.region.currentData()!=pos[0]:self.region.setCurrentIndex(self.region.findData(pos[0]))
         self.canvas.set_player(pos[1:]);self.canvas.recenter(*pos[1:])
         self._last_pos=pos
@@ -1165,29 +1210,36 @@ class NativeMapDialog(QDialog):
         if not self.isVisible() or not self.near_btn.isChecked():return
         pos=self._last_pos;aid=self.region.currentData();state=self._last_gps
         valid=pos is not None and pos[0]==aid
+        # Only use the last accepted static search center for display. Never
+        # write it to _last_pos or treat it as a fresh navigation/arrival fix.
+        held=bool(not valid and self.db.overlay_enabled and self._near_pos and
+                  self._near_token and self._near_pos[0]==aid and
+                  self._near_token[2]==self.db.profile_revision)
+        search_pos=pos if valid else self._near_pos if held else None
         token=(aid,self.db.state_version,self.db.profile_revision,self.near_group.currentData(),
                self.near_radius.currentData(),self.near_search.text(),self.icon_btn.isChecked(),
-               getattr(state,"gps_version",None),valid)
-        # Existing accepted snapshots only. No scans or list rebuild for repeated
-        # same state and sub-25m movement. Loss/region change invalidates immediately.
+               getattr(state,"gps_version",None),search_pos is not None)
         if not force and token==self._near_token:
             if not valid:return
             if self._near_pos and hypot(pos[1]-self._near_pos[1],pos[2]-self._near_pos[2])/self.db.areas[aid].projection.scale<25:return
-        self._near_token=token;self._near_pos=pos if valid else None
+        self._near_token=token;self._near_pos=search_pos
         selected=self._selected;scroll=self.near_list.verticalScrollBar().value()
         self.near_list.clear();self._near_rows=[]
-        if not valid:
+        if search_pos is None:
             item=QListWidgetItem("현재 지역의 인식 위치가 필요합니다. 내 위치 찾기로 이동하세요.")
             item.setFlags(Qt.ItemFlag.NoItemFlags);self.near_list.addItem(item)
         else:
             routes={w.poi_id for w in state.waypoints if w.poi_id} if state and state.active_area_id==aid and not state.completed else set()
             route_coords={(w.native_px,w.native_py) for w in state.waypoints} if state and state.active_area_id==aid and not state.completed else set()
-            groups=_near_candidates(self.db,aid,*pos[1:],self.near_radius.currentData(),
+            groups=_near_candidates(self.db,aid,*search_pos[1:],self.near_radius.currentData(),
                                     self.near_group.currentData(),self.near_search.text())
             with self.db.profile_access():
                 self._profile_revision=self.db.profile_revision;self._state_version=self.db.state_version
                 done_ids={pid for _,_,items in groups for _,pid,_ in items if self.db.is_done(pid)}
+                hide_done=self.db.get_filter_state()["hide_done"]
             for group,total,items in groups:
+                if hide_done:items=[item for item in items if item[1] not in done_ids]
+                if not items:continue
                 head=QListWidgetItem(f"{group} · {len(items)}/{total}곳")
                 head.setFlags(Qt.ItemFlag.NoItemFlags);head.setForeground(QColor("#9DD0C4"));self.near_list.addItem(head)
                 for d2,pid,p in items:

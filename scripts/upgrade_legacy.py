@@ -9,16 +9,22 @@ from scripts.bootstrap_code_delta import closed_app_guard
 
 
 def upgrade(root,progress=lambda n,total:None):
-    root=delta._chain(Path(root));old=activation.read_pointer(root)
+    root=delta._chain(Path(root))
+    updated=False
     with closed_app_guard():
-        release=channel.check_release(old.current.tag)
-        if release is None:return False
-        if release.format!="delta":raise ValueError("code-only release required")
-        pending=controller.prepare_update(release,root=root,progress=progress)
-        ok=activation.activate_after_clean_exit(root,expected_current=old.current,target=pending.target,clean_exit=True,
-             verify_stage=lambda path,v:bool(delta.verify_target(path,release)),launch=lambda path:None)
-        if not ok:raise ValueError("activation failed")
-        return True
+        # A legacy client may need several authenticated deltas. Never launch
+        # an intermediate version; leave progress and the previous pointer intact.
+        for _ in range(20):
+            old=activation.read_pointer(root)
+            release=channel.check_release(old.current.tag)
+            if release is None:return updated
+            if release.format!="delta":raise ValueError("code-only release required")
+            pending=controller.prepare_update(release,root=root,progress=progress)
+            ok=activation.activate_after_clean_exit(root,expected_current=old.current,target=pending.target,clean_exit=True,
+                 verify_stage=lambda path,v:bool(delta.verify_target(path,release)),launch=lambda path:None)
+            if not ok:raise ValueError("activation failed")
+            updated=True
+        raise ValueError("too many intermediate updates")
 
 
 def main():

@@ -186,12 +186,47 @@ class FloatingMapTests(unittest.TestCase):
 
     def test_uncertain_position_hides_bearing(self):
         d=self.dialog;d.show_floating()
-        self.snap.capture_mono=perf_counter()-3
+        self.snap.capture_mono=perf_counter()
         d.refresh_existing(self.snap,self.state())
-        self.assertIsNone(d.canvas.player)
+        player=d.canvas.player;markers=dict(d.canvas.markers);center=d.canvas.center;span=d.canvas.span
+        self.assertIsNotNone(player);self.assertFalse(d.canvas.player_stale)
+        self.snap.capture_mono=perf_counter()-3
+        d.refresh_existing(self.snap,self.state());d._refresh_float_motion()
+        self.assertEqual(d.canvas.player,player);self.assertTrue(d.canvas.player_stale)
+        self.assertEqual(d.canvas.markers,markers);self.assertEqual(d.canvas.center,center)
+        self.assertEqual(d.canvas.span,span)
         self.assertFalse(d.canvas.destination_line)
         self.assertIn("위치 확인",d.float_status.text())
         self.assertIn("일시정지",guidance_summary(S(waypoints=[1],completed=False,active_idx=0,paused=True),None,{}))
+    def test_discovery_position_does_not_change_route_or_completion(self):
+        d=self.dialog;d.show_floating();self.app.processEvents()
+        self.snap.capture_mono=perf_counter();d.refresh_existing(self.snap,self.state())
+        pid=next(pid for pid in d.canvas.markers if not self.db.is_done(pid))
+        point=self.db.poi_by_id[pid]
+        self.snap.nearby_hint=S(poi_id=pid);self.snap.capture_mono=perf_counter()
+        d.refresh_existing(self.snap,self.state())
+        before=self.gps.get_snapshot()
+        self.assertTrue(d.float_discovery_btn.isEnabled())
+        d.float_discovery_btn.click()
+        self.assertEqual(d.canvas.selected_id,pid)
+        self.assertEqual(self.gps.get_snapshot(),before)
+        self.assertFalse(self.db.is_done(pid))
+        self.snap.capture_mono=perf_counter()-3;d.refresh_existing(self.snap,self.state())
+        self.assertFalse(d.float_discovery_btn.isEnabled())
+
+    def test_completed_toggle_is_direct_and_does_not_change_progress(self):
+        d=self.dialog;d.show_floating();d._set_float_hover(True);self.app.processEvents()
+        self.db.update_filters(hide_done=False);d._sync_float_filters(force=True)
+        before=self.gps.get_snapshot()
+        self.assertTrue(d.float_done_btn.isVisible())
+        d.float_done_btn.click()
+        self.assertTrue(self.db.get_filter_state()["hide_done"])
+        self.assertTrue(d.float_hide_done.isChecked())
+        self.assertEqual(d.float_done_btn.text(),"완료 다시 보기")
+        d.float_done_btn.click()
+        self.assertFalse(self.db.get_filter_state()["hide_done"])
+        self.assertEqual(before,self.gps.get_snapshot())
+
     def test_global_and_fallback_share_one_debounce(self):
         import threading
         from ap_map_overlay.gpu_overlay_controller import D3D11FrameLockedOverlay
