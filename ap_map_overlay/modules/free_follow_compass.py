@@ -90,16 +90,36 @@ class CenterAlert:
             self.reset()
             self.context = context
         compass = snap.star_compass
-        target = compass.kibo if snap.player_known and compass.active and compass.radar_locked else None
-        if (target is not None and math.isfinite(target.angle_deg) and math.isfinite(target.distance_m)
-                and target.distance_m >= 0 and target.opacity > 0):
-            # Different targets can be confirmed inside the 15 s sound cooldown.
-            if not self.present or self.edge_frame != compass.kibo_acquired_frame:
+        capture = getattr(snap, "capture_mono", 0.)
+        # Production snapshots carry a monotonic capture time. Zero is the
+        # legacy/synthetic snapshot sentinel, not a measured age.
+        if (not snap.player_known or (capture and not 0 <= now - capture <= .75)):
+            self.present = False
+            self.fade_at = -math.inf
+            self.state = None
+            return None
+        target = compass.kibo if compass.active and compass.radar_locked else None
+        directed = (target is not None and math.isfinite(target.angle_deg) and math.isfinite(target.distance_m)
+                    and target.distance_m >= 0 and target.opacity > 0)
+        acquisition = compass.kibo_acquired_frame
+        neutral = (compass.active and compass.radar_locked and compass.rare_heading_pending
+                   and acquisition is not None)
+        if directed or neutral:
+            # Identity is assigned at visual confirmation, not bearing recovery.
+            # Legacy callers without identity retain their original edge behavior.
+            if self.edge_frame != acquisition or (acquisition is None and not self.present):
                 self.fade_at = now + self.HOLD
-                self.edge_frame = compass.kibo_acquired_frame
+                self.edge_frame = acquisition
             self.present = True
-            self.text = direction_text(target.angle_deg, target.distance_m)
-            self.opacity = min(1., target.opacity)
+            self.text = direction_text(target.angle_deg, target.distance_m) if directed else "희귀 키보 발견"
+            self.opacity = min(1., target.opacity) if directed else 1.
+        elif self.edge_frame is not None:
+            # Confirmed production detection lost/invalidated: do not retain
+            # a stale bearing, and remember the identity until context changes.
+            self.present = False
+            self.fade_at = -math.inf
+            self.state = None
+            return None
         elif self.present:
             self.present = False
             self.fade_at = min(self.fade_at, now)

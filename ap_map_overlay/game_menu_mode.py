@@ -8,8 +8,8 @@ def load_game_menu_mode():
     try:
         with preference_file().open("rb") as file:raw=file.read(33)
         mode=raw.decode("ascii").strip()
-        return mode if len(raw)<=32 and mode in MODES else "label"
-    except (OSError,UnicodeError):return "label"
+        return mode if len(raw)<=32 and mode in MODES else "icon"
+    except (OSError,UnicodeError):return "icon"
 def save_game_menu_mode(mode):
     if mode not in MODES:return False
     path=preference_file();tmp=None

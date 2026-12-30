@@ -924,11 +924,16 @@ class StarCompass:
             camera_pending = gps_view is None or not self.stable_gps.sector_visible
         else:
             camera_pending = valid_target and not experimental and (view is None or not self.heading.sector_visible)
+        radar_locked = bool(self.radar_settings[1] and self.radar.lock_alive(now))
+        opacity = self.radar.opacity(now)
+        confirmed = radar_locked and self.radar.position is not None and opacity > 0
+        acquired_frame = self.radar.acquired_frame if confirmed else None
         if gps_view is None and view is None:
             # Only report known state, never manufacture a bearing. The rare
             # lock is independent of camera heading and retains its audio edge.
-            rare = bool(self.radar_settings[1] and self.radar.position is not None and self.radar.opacity(now)>0 and self.radar.lock_alive(now))
-            return StarCompassState(camera_heading_pending=camera_pending, rare_heading_pending=rare, gps_target_key=gps_key)
+            return StarCompassState(active=confirmed, radar_locked=radar_locked,
+                                    kibo_acquired_frame=acquired_frame,
+                                    camera_heading_pending=camera_pending, rare_heading_pending=confirmed, gps_target_key=gps_key)
         gps = kibo = bearing = None
         if gps_view is not None and target is not None and target.area_id == snap.active_area_id:
             bearing = map_bearing(target.native_px - snap.player_npx, target.native_py - snap.player_npy)
@@ -936,14 +941,12 @@ class StarCompass:
             gps = CompassTarget(relative_bearing(bearing, gps_view), distance, target.label,
                                 waypoint_index=waypoint_index)
         scale = snap.mm_1080_px_per_native * projection_scale
-        opacity = self.radar.opacity(now)
-        if view is not None and self.radar.position is not None and opacity > 0 and scale > 0 and math.isfinite(scale):
+        if view is not None and confirmed and scale > 0 and math.isfinite(scale):
             dx, dy = (v - CENTER for v in self.radar.position)
             cfg = self.radar.config
             distance = math.hypot(dx, dy) * (184 / DISK_SIZE) / scale * cfg.distance_multiplier
             kibo = CompassTarget(relative_bearing(map_bearing(dx, dy), view), distance,
                                  opacity=opacity)
-        radar_locked = self.radar_settings[1] and self.radar.lock_alive(now)
         return StarCompassState(True, gps, kibo, kibo is not None and self.sound_frame == self.frame,
-                                radar_locked, self.radar.acquired_frame if kibo else None,
-                                camera_heading_pending=camera_pending, rare_heading_pending=bool(view is None and radar_locked and self.radar.position is not None and opacity > 0), gps_target_key=gps_key, experimental_heading=experimental, gps_map_bearing=bearing, actor_proxy_heading=actor_proxy,proxy_hold_pending=proxy_hold_pending)
+                                radar_locked, acquired_frame,
+                                camera_heading_pending=camera_pending, rare_heading_pending=bool(confirmed and kibo is None), gps_target_key=gps_key, experimental_heading=experimental, gps_map_bearing=bearing, actor_proxy_heading=actor_proxy,proxy_hold_pending=proxy_hold_pending)

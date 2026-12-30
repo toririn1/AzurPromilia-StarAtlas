@@ -1,4 +1,4 @@
-"""On-demand native atlas viewer; static map, no capture/HTTP/WebView/timers."""
+"""Native atlas viewer; optional visible-only motion refresh from existing snapshots."""
 from math import isfinite,hypot
 from time import perf_counter
 from collections import defaultdict
@@ -19,7 +19,7 @@ from .gps_router import native_point_in_bounds
 from .database import KIBO_PIXEL_DIR,COLLECT_ICON_DIR,RAW_APBM_DIR,FILTER_GROUPS,AREA_ID_TO_KEY
 from .local_kibo_icons import PREFIX as LOCAL_KIBO_PREFIX, resolve_url
 from .localization_ko import category_label
-from .floating_map import (FloatingPreferences, OPACITIES, load_preferences, save_preferences,
+from .floating_map import (FloatingPreferences, OPACITIES, MAP_REFRESH_RATES, load_preferences, save_preferences,
                            guidance_summary, apply_capture_policy, restore_game_focus, keep_above_game)
 
 def _known_position(snap,enabled,areas,now=None):
@@ -346,6 +346,12 @@ class NativeMapDialog(QDialog):
         self._float_allow_capture=False;self._float_follow_first=True;self._float_last_status=None
         self._float_overlay_hwnd=lambda:0
         self._float_hover=False;self._float_filter_token=None;self._float_filter_rows={}
+        # Default remains the hub's 250 ms update; faster motion is opt-in.
+        self._motion_timer=QTimer(self)
+        self._motion_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._motion_timer.timeout.connect(self._refresh_float_motion)
+        self._loading_float_prefs=False
+        self._marker_preference_loaded=False
         self._float_text_input=False;self._float_initial_zoom=True
         self._float_near=False;self._float_filter=False;self._float_normal_min=None
         self._initial_region_pending=True
@@ -365,6 +371,13 @@ class NativeMapDialog(QDialog):
         self.float_drag=FloatingDragHandle("지도 · F9");self.float_drag.setCursor(Qt.CursorShape.SizeAllCursor)
         self.float_drag.setToolTip("이곳을 끌어 지도 위치 이동")
         self.float_drag.setObjectName("aiCount");header.addWidget(self.float_drag,1)
+        self.float_rate=QComboBox()
+        self.float_rate.setAccessibleName("지도 위치 표시 갱신 속도")
+        self.float_rate.setToolTip("지도 위치만 갱신합니다. 게임 화면 인식 속도는 바뀌지 않아요.")
+        for rate in MAP_REFRESH_RATES:
+            self.float_rate.addItem("기본" if rate==4 else f"{rate}/초",rate)
+        header.addWidget(self.float_rate)
+        self.float_rate.currentIndexChanged.connect(self._float_rate_changed)
         self.float_close_btn=QPushButton("×");self.float_close_btn.setFixedWidth(32)
         self.float_close_btn.setAccessibleName("게임 위 지도 숨기기")
         self.float_close_btn.clicked.connect(self.hide_floating);header.addWidget(self.float_close_btn)
@@ -386,8 +399,13 @@ class NativeMapDialog(QDialog):
         self.float_zoom_out.setToolTip("지도 축소 (휠 아래)")
         self.float_filter_btn=QPushButton("표시 항목");self.float_filter_btn.setCheckable(True)
         self.float_filter_btn.setToolTip("이 지도에서 표시할 지점 선택")
+        self.float_marker_btn=QPushButton("점")
+        self.float_marker_btn.setCheckable(True)
+        self.float_marker_btn.setAccessibleName("지도 점·아이콘 전환")
+        self.float_marker_btn.setToolTip("현재 점 표시 · 클릭하면 아이콘 표시")
+        self.float_marker_btn.clicked.connect(lambda checked:self.icon_btn.setChecked(checked))
         self.float_controls=(self.float_follow,self.float_zoom_out,self.float_zoom_in,self.float_opacity,
-                             self.float_filter_btn,self.float_compact_btn,self.float_lock_btn)
+                             self.float_filter_btn,self.float_compact_btn,self.float_lock_btn,self.float_marker_btn)
         floating.addWidget(self.float_btn,0,0,1,4)
         for i,w in enumerate(self.float_controls):
             floating.addWidget(w,1+i//4,i%4);w.hide()
@@ -547,6 +565,10 @@ class NativeMapDialog(QDialog):
         self.destination_btn.clicked.connect(self._start_destination)
         self.near_btn.toggled.connect(self._toggle_near)
         self.icon_btn.toggled.connect(self._toggle_icons)
+        self._loading_float_prefs=True
+        self.icon_btn.setChecked(load_preferences().icons)
+        self._loading_float_prefs=False
+        self._marker_preference_loaded=True
         self.near_group.currentIndexChanged.connect(self._near_changed)
         self.near_radius.currentIndexChanged.connect(self._near_changed)
         self.near_search.returnPressed.connect(self._near_changed)
@@ -572,7 +594,7 @@ class NativeMapDialog(QDialog):
         if not self._floating:return
         g=self.geometry()
         self._float_prefs=FloatingPreferences(self._float_compact,
-             int(self.float_opacity.currentData() or 85),(g.x(),g.y(),g.width(),g.height()))
+             int(self.float_opacity.currentData() or 85),(g.x(),g.y(),g.width(),g.height()),int(self.float_rate.currentData() or 4),self.icon_btn.isChecked())
         save_preferences(self._float_prefs)
 
     def _show_floating_window(self):
@@ -608,6 +630,9 @@ class NativeMapDialog(QDialog):
             self._float_near=self.near_btn.isChecked()
             self._float_filter=self.map_filter_btn.isChecked()
             self._floating=True
+        self._loading_float_prefs=True
+        self.float_rate.setCurrentIndex(self.float_rate.findData(self._float_prefs.refresh_rate))
+        self._loading_float_prefs=False
         self._float_locked=False;self._float_text_input=False
         self.float_btn.hide();self.float_bulk_controls.show()
         self.float_header.show();self.float_grip.show()
@@ -632,6 +657,7 @@ class NativeMapDialog(QDialog):
                 self.resize(min(width,avail.width()),min(height,avail.height()))
                 self.move(avail.right()-self.width()-18,avail.top()+48)
         self.update_float_hover()
+        self._sync_motion_timer()
 
     def hide_floating(self):
         self._float_text_input=False
@@ -645,6 +671,7 @@ class NativeMapDialog(QDialog):
         self._save_floating();self._float_locked=False
         self._set_float_compact(False,resize=False)
         self._floating=False
+        self._motion_timer.stop()
         self._apply_float_menu_mode()
         self.setWindowFlags(self._float_normal_flags)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating,False)
@@ -913,8 +940,36 @@ class NativeMapDialog(QDialog):
     def _manual_pan(self):
         if self._floating and self.float_follow.isChecked():self.float_follow.setChecked(False)
 
+    def _float_rate_changed(self,*_):
+        if self._loading_float_prefs:return
+        self._sync_motion_timer()
+        self._save_floating()
+
+    def _sync_motion_timer(self):
+        rate=self.float_rate.currentData()
+        if self._floating and self.isVisible() and not self.isMinimized() and self.engine is not None and rate in MAP_REFRESH_RATES[1:]:
+            interval=max(1,round(1000/rate))
+            if not self._motion_timer.isActive() or self._motion_timer.interval()!=interval:
+                self._motion_timer.start(interval)
+        else:self._motion_timer.stop()
+
+    def _refresh_float_motion(self):
+        # No capture, route rebuild, filter query, Z-order or hover work here.
+        if not self._floating or not self.isVisible() or self.isMinimized() or self.engine is None:
+            self._motion_timer.stop();return
+        pos=_known_position(self.engine.get_snapshot(),self.db.overlay_enabled,self.db.areas)
+        if pos and pos[0]==self.canvas.aid:
+            if self.float_follow.isChecked():self.canvas.follow_player(*pos[1:])
+            self.canvas.set_player(pos[1:])
+        else:self.canvas.set_player(None)
+
+    def hideEvent(self,e):
+        self._motion_timer.stop()
+        super().hideEvent(e)
+
     def showEvent(self,e):
         super().showEvent(e)
+        self._sync_motion_timer()
         snap=self.engine.get_snapshot() if self.engine else None
         pos=_known_position(snap,self.db.overlay_enabled,self.db.areas)
         initial=pos[0] if pos else self.gps.get_snapshot().active_area_id
@@ -1000,8 +1055,10 @@ class NativeMapDialog(QDialog):
         self.canvas.selected_id=self._selected
 
     def refresh_existing(self,snap,gps_state=None):
-        if not self.isVisible() or self.isMinimized():return
+        if not self.isVisible() or self.isMinimized():
+            self._motion_timer.stop();return
         if self._floating:
+            self._sync_motion_timer()
             keep_above_game(self,self.engine,self._float_overlay_hwnd())
             self.update_float_hover()
         self._reload_points();self._sync_map_filters();self._sync_float_filters();state=gps_state if gps_state is not None else self.gps.get_snapshot()
@@ -1085,6 +1142,15 @@ class NativeMapDialog(QDialog):
 
     def _toggle_icons(self,enabled):
         self.icon_btn.setText("아이콘으로 보기" if enabled else "점으로 보기")
+        self.float_marker_btn.setChecked(enabled)
+        self.float_marker_btn.setText("아이콘" if enabled else "점")
+        self.float_marker_btn.setToolTip("현재 아이콘 표시 · 클릭하면 점 표시" if enabled else "현재 점 표시 · 클릭하면 아이콘 표시")
+        self.float_icon_mode.blockSignals(True);self.float_icon_mode.setChecked(enabled);self.float_icon_mode.blockSignals(False)
+        if self._marker_preference_loaded and not self._loading_float_prefs:
+            if self._floating:self._save_floating()
+            else:
+                from dataclasses import replace
+                save_preferences(replace(load_preferences(),icons=bool(enabled)))
         self._apply_points()
         if self.near_btn.isChecked():self._update_near(force=True)
 

@@ -146,11 +146,11 @@ class _Toolbar(QWidget):
         self.setStyleSheet("QWidget{background:#17212A;color:#EAF2F4;border-radius:5px;} QPushButton{padding:5px;background:#273B45;border:1px solid #7ED1B4;} QPushButton:checked{background:#346B60;}")
         col=QVBoxLayout(self);col.setContentsMargins(6,4,6,4);col.setSpacing(3)
         row=QHBoxLayout();row.setSpacing(5);col.addLayout(row)
-        row.addWidget(QLabel("드래그하고 완료"))
+        row.addWidget(QLabel("알림을 끌어 이동"))
         self.link=QPushButton("함께 이동");self.link.setCheckable(True);self.link.setChecked(linked)
         self.link.toggled.connect(controller.link);row.addWidget(self.link)
         row=QHBoxLayout();row.setSpacing(5);col.addLayout(row)
-        for title,fn in (("초기 위치",controller.reset),("완료",controller.commit),("취소",controller.cancel)):
+        for title,fn in (("기본 위치",controller.reset),("되돌리기",controller.restore),("저장",controller.commit),("취소",controller.cancel)):
             b=QPushButton(title);b.clicked.connect(fn);row.addWidget(b)
     def keyPressEvent(self,e):
         if e.key()==Qt.Key.Key_Escape:self.controller.cancel()
@@ -163,10 +163,12 @@ class AlertDragEditor(QObject):
     """Three bounded input windows; nothing lies over the rest of the game."""
     def __init__(self,owner,view,layout,on_commit,on_close,read_view=read_bound_viewport):
         super().__init__(owner)
-        self.owner=owner;self.session=PlacementSession(view,layout)
+        self.owner=owner;self.session=PlacementSession(view,layout);self.original_layout=layout
         self.on_commit=on_commit;self.on_close=on_close;self.read_view=read_view
         self.closed=False
-        self.handles=(_Handle(owner,"발견",self,"candidate"),_Handle(owner,"완료",self,"toast"))
+        self.handles=(_Handle(owner,"발견 알림",self,"candidate"),_Handle(owner,"완료 알림",self,"toast"))
+        self.handles[0].setToolTip("희귀 키보 등 발견 알림 위치")
+        self.handles[1].setToolTip("우미·상자 등 완료 알림 위치")
         self.toolbar=_Toolbar(owner,self,layout.linked)
         self.windows=(*self.handles,self.toolbar)
         self.timeout=QTimer(self,singleShot=True,interval=90000)
@@ -199,6 +201,9 @@ class AlertDragEditor(QObject):
         self.session.move(which,*self.session.view.from_logical(x,y));self.refresh_positions()
     def link(self,value):
         self.session.link(value);self.refresh_positions()
+    def restore(self):
+        self.session.layout=self.original_layout
+        self.toolbar.link.setChecked(self.original_layout.linked);self.refresh_positions()
     def reset(self):
         self.session.layout=replace(self.session.layout,x=DEFAULT.x,y=DEFAULT.y,linked=True,toast_x=DEFAULT.toast_x,toast_y=DEFAULT.toast_y)
         self.toolbar.link.setChecked(True);self.refresh_positions()
@@ -211,7 +216,7 @@ class AlertDragEditor(QObject):
     def validate_binding(self,snap=None):
         if self.closed:return False
         hwnd=self.session.view.hwnd
-        if snap is not None and getattr(snap,"window_found",False) and getattr(snap,"window_hwnd",None)!=hwnd:
+        if snap is not None and (not getattr(snap,"window_found",False) or getattr(snap,"window_hwnd",None)!=hwnd):
             self.cancel();return False
         if self.read_view(hwnd)!=self.session.view:
             self.cancel();return False

@@ -2241,14 +2241,14 @@ class ControlHubWindow(QWidget):
         if not reset_choices:
             self.home_route_hint.setText(self.home_route_hint.text() + "\n기본 리셋런 경로 없음. 공유 경로는 이용할 수 있어요.")
 
-    def open_reset_run(self):
+    def open_reset_run(self, *, full_only=False):
         aid = self.preset_area.currentData()
         author, choices = self.reset_run_by_area.get(aid, ("", ()))
         from .public_route_catalog_dialog import _catalog_preference,_saved_index
         from .reset_run_recommendations import load_recommendations
         from .portable_catalog import default_catalog_candidates
         paths=(_saved_index(_catalog_preference()),*default_catalog_candidates())
-        rows=load_recommendations(self.db,aid,paths)
+        rows=[] if full_only else load_recommendations(self.db,aid,paths)
         if rows:
             from .reset_recommendation_dialog import ResetRecommendationDialog
             recommendation=ResetRecommendationDialog(self,area_label(aid,self.db.areas[aid].name),rows)
@@ -2279,12 +2279,13 @@ class ControlHubWindow(QWidget):
             offset=math.dist(points[0],(nearest.native_px,nearest.native_py))/scale if nearest else 0
             prefix=f"{name} 인근" if nearest and offset<=400 else "지도 출발점"
             labels[key]=f"{prefix} · {key[2]+1}구간\n{distance/1000:.2f}km · 비행 약 {distance/480:.1f}분"
-        dialog = ResetRunDialog(self, aid, region, author, segments,segment_labels=labels)
+        dialog = ResetRunDialog(self, aid, region, author, segments,segment_labels=labels,allow_full=full_only)
         dialog.explanation.setText(dialog.explanation.text()+" 비행 시간은 8m/s 가정, 접근·순간이동 제외.")
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         selected = dialog.selected_key()
-        if self.preset_area.currentData() == aid and any(selected == key for key, _ in choices):
+        full_key=(aid,choices[0][0][1],None) if full_only and choices else None
+        if self.preset_area.currentData() == aid and (selected == full_key and full_key is not None or any(selected == key for key, _ in choices)):
             self.activate_preset(selected)
 
     def start_daily_quick(self):

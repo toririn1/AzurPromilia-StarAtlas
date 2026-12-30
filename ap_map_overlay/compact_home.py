@@ -128,14 +128,14 @@ class CompactHome(QWidget):
         self.use_region=_button("현재 지역 사용",hub.use_detected_region)
         content.addWidget(self.use_region)
         self.tasks={}
-        entries=(("reset","리셋런","경로 선택",hub.reset_run_btn),
+        entries=(("reset","리셋런","전체 경로",hub.reset_run_btn),
                  ("shiny","반짝런","키보 선택",hub.goal_shortcuts["shiny"]),
                  ("daily","일일 상자런","미리보기",hub.daily_quick_btn),
                  ("egg","알런","대상 선택",hub.goal_shortcuts["egg"]),
                  ("collect","서리·채집런","재료 선택",hub.goal_shortcuts["collect"]),
                  ("boss","보스런","보스 선택",hub.goal_shortcuts["boss"]))
         for kind,name,action,source in entries:
-            btn=_button("",source.click,"compactTask")
+            btn=_button("",(lambda:hub.open_reset_run(full_only=True)) if kind=="reset" else source.click,"compactTask")
             btn.setAccessibleName(name)
             btn.setAccessibleDescription(action)
             btn.setMinimumHeight(34)

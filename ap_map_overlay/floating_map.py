@@ -9,6 +9,7 @@ import tempfile
 from . import app_meta
 
 OPACITIES = (100, 85, 70, 55)
+MAP_REFRESH_RATES = (4, 15, 30, 60)
 
 class FloatingHotkeyPoll:
     """One reserved F9 key; UI-clock fallback independent of frame capture.
@@ -35,6 +36,8 @@ class FloatingPreferences:
     compact: bool = True
     opacity: int = 85
     geometry: tuple[int, int, int, int] | None = None
+    refresh_rate: int = 4
+    icons: bool = False
 
 def preference_file():
     return app_meta.state_dir() / "floating_map.json"
@@ -58,7 +61,9 @@ def load_preferences(path=None):
             g = None
         return FloatingPreferences(compact if type(compact) is bool else True,
                                    opacity if type(opacity) is int and opacity in OPACITIES else 85,
-                                   tuple(g) if g is not None else None)
+                                   tuple(g) if g is not None else None,
+                                   data.get("refresh_rate") if type(data.get("refresh_rate")) is int and data["refresh_rate"] in MAP_REFRESH_RATES else 4,
+                                   data.get("icons") if type(data.get("icons")) is bool else False)
     except (OSError, ValueError, TypeError, UnicodeError):
         return FloatingPreferences()
 
@@ -71,7 +76,7 @@ def save_preferences(pref, path=None):
                                          prefix=".floating-", delete=False) as f:
             tmp = Path(f.name)
             json.dump({"compact": pref.compact, "opacity": pref.opacity,
-                       "geometry": pref.geometry}, f)
+                       "geometry": pref.geometry, "refresh_rate": pref.refresh_rate, "icons": pref.icons}, f)
         os.replace(tmp, path)
         return True
     except OSError:

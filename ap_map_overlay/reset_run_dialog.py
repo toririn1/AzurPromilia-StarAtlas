@@ -49,10 +49,11 @@ def segment_icon(area, points, map_image, size=QSize(132,132)):
 
 
 class ResetRunDialog(QDialog):
-    def __init__(self,parent,area,region,author,segments,*,segment_labels=None):
+    def __init__(self,parent,area,region,author,segments,*,segment_labels=None,allow_full=False):
         super().__init__(parent)
         self.setWindowTitle("리셋런 · 전체 탐색 루트")
         self.segments=tuple(segments)
+        self.full_selected=False
         layout=QVBoxLayout(self)
         self.intro=QLabel(f"{region} · 전체 탐색 {len(self.segments)}개 구간\n출처 APbetterMap · 원작자 {author or '미표기'}")
         self.intro.setTextFormat(Qt.TextFormat.PlainText)
@@ -84,11 +85,21 @@ class ResetRunDialog(QDialog):
         self.cancel=QPushButton("취소");self.cancel.clicked.connect(self.reject);self.cancel.setDefault(True)
         self.start=QPushButton("선택 구간 안내 시작");self.start.setEnabled(False);self.start.clicked.connect(self._start)
         self.group.idToggled.connect(lambda _id,checked:self.start.setEnabled(self.group.checkedId()>=0))
-        actions.addWidget(self.cancel);actions.addWidget(self.start);layout.addLayout(actions)
+        actions.addWidget(self.cancel);actions.addWidget(self.start)
+        if allow_full and self.segments and all(k[:2]==self.segments[0][0][:2] for k,_,_ in self.segments):
+            self.full_start=QPushButton("전체 구간 안내 시작")
+            self.full_start.setObjectName("aiPrimary")
+            self.full_start.setToolTip("기존 전체 탐색 경로의 모든 구간을 안내합니다. 구간 사이를 임의로 연결하지 않습니다.")
+            self.full_start.clicked.connect(self._start_full)
+            actions.addWidget(self.full_start)
+        layout.addLayout(actions)
         apply_ai_theme(self)
         self.setStyleSheet(self.styleSheet()+"\nQToolButton { background:#1D3642; color:#EAF2F4; border:1px solid #486270; border-radius:4px; padding:4px; } QToolButton:checked { background:#255347; border-color:#7EF5D2; } QToolButton:focus { border-color:#F2C46D; }")
     def selected_key(self):
+        if self.full_selected:return (*self.segments[0][0][:2],None)
         idx=self.group.checkedId()
         return self.segments[idx][0] if 0<=idx<len(self.segments) else None
+    def _start_full(self):
+        self.full_selected=True;self.accept()
     def _start(self):
         if self.selected_key() is not None:self.accept()
