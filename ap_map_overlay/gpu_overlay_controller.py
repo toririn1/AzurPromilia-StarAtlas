@@ -79,6 +79,7 @@ from .modules import free_follow_compass as follow
 from .raw_input_atw import WM_INPUT
 from .star_compass import StarCompassState
 from .nearby_hint import NearbyHintLatch
+from .nearby_vector import update_guide,vector_rows
 from .toast_display import select_events, card_lines, display_mode, alert_metrics, northup_wedge, event_age
 from .alert_layout import layout_for, positions, candidate_position, candidate_layout_for
 from .star_compass_render import COMPASS_FRAME_S, _StarCompassSmoother, compass_sprites
@@ -971,6 +972,8 @@ class D3D11FrameLockedOverlay:
         self._compass_smoother = _StarCompassSmoother()
         self._center_alert = follow.CenterAlert()
         self._nearby_latch = NearbyHintLatch()
+        self._nearby_vector=None
+        self._nearby_vector_now=0.
         self._overworld_base = None
         self._overworld_base_epoch = None
         self._atlas_retry_pending = False
@@ -2101,7 +2104,10 @@ class D3D11FrameLockedOverlay:
             gs = self.gps.get_snapshot()
             route_context = self._nearby_route_context = gs.route_id
             blocked = bool(gs.active and not gs.paused and gs.at_manual_warp)
-        return self._nearby_latch.sample(snap, self.db, now, blocked=blocked, route_context=route_context)
+        state=self._nearby_latch.sample(snap, self.db, now, blocked=blocked, route_context=route_context)
+        self._nearby_vector=update_guide(getattr(self,"_nearby_vector",None),snap,state,self.db,now)
+        self._nearby_vector_now=now
+        return state
 
     def _sample_hud(self, snap, now):
         mode = getattr(getattr(self, "_minimap_hold", None), "status", None)
@@ -2157,6 +2163,9 @@ class D3D11FrameLockedOverlay:
             uv = baker.atlas.ensure_dynamic_qimage(("center_alert", image.width()), image)
             yield [x, y, image.width(), image.height(), *uv[:4], alpha, w, 0., 0.]
         nearby_rows = []
+        nearby_state=getattr(getattr(self,"_nearby_latch",None),"state",None)
+        if nearby_state is not None and not getattr(self,"_manual_warp_render",False):
+            yield from vector_rows(getattr(self,"_nearby_vector",None),w,nearby_state.opacity,getattr(self,"_nearby_vector_now",0.))
         self._append_nearby_hint(baker, getattr(getattr(self, "_nearby_latch", None), "state", None), w, h,
                                  max(.85, min(1.55, h/1080.)), nearby_rows)
         yield from nearby_rows

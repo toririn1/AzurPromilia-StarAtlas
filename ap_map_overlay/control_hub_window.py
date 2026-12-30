@@ -2842,6 +2842,10 @@ class ControlHubWindow(QWidget):
             self.nearby_hint_buttons[choice]=btn;nearby_row.addWidget(btn)
         self.nearby_hint_btn=self.nearby_hint_buttons["brief"]
         page_col.addLayout(nearby_row)
+        self.nearby_vector_btn=button("미니맵 수집 안내선",self.toggle_nearby_vector,"displayChoice")
+        self.nearby_vector_btn.setCheckable(True);self.nearby_vector_btn.setMinimumHeight(32)
+        self.nearby_vector_btn.setToolTip("발견한 대상의 지도 위치까지 황금색 점선으로 안내합니다. 루트 안내선과 별개입니다.")
+        page_col.addWidget(self.nearby_vector_btn)
         self.refresh_toast_display()
 
         if is_enabled("free_follow_compass"):
@@ -2940,6 +2944,9 @@ class ControlHubWindow(QWidget):
         for choice,btn in self.nearby_hint_buttons.items():
             btn.setChecked(choice==selected);btn.setEnabled(mode!="off");btn.setToolTip(detail)
         self.nearby_hint_btn.setAccessibleDescription(detail)
+        self.nearby_vector_btn.setEnabled(mode!="off" and selected!="off")
+        self.nearby_vector_btn.setChecked(getattr(self.db,"nearby_vector_enabled",True))
+        self.nearby_vector_btn.setText("미니맵 수집 안내선 · "+("켜짐" if self.nearby_vector_btn.isChecked() else "꺼짐"))
 
     def _open_alert_drag(self):
         from .alert_drag_editor import AlertDragEditor, read_bound_viewport
@@ -3022,6 +3029,12 @@ class ControlHubWindow(QWidget):
         try:self.db.set_nearby_hint_mode(mode)
         except (OSError,ValueError) as error:
             QMessageBox.warning(self,"발견 안내 저장 실패",meta.display_error_text(str(error)))
+        self.refresh_toast_display()
+
+    def toggle_nearby_vector(self):
+        try:self.db.set_nearby_vector_enabled(self.nearby_vector_btn.isChecked())
+        except (OSError,ValueError) as error:
+            QMessageBox.warning(self,"안내선 설정 저장 실패",meta.display_error_text(str(error)))
         self.refresh_toast_display()
 
     def toggle_nearby_hint(self):

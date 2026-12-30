@@ -520,6 +520,8 @@ class MapDatabase:
         default_hint="brief" if (self.auto_verify_kibo_puzzle or self.auto_verify_chest_wumi or self.auto_verify_astraxiom) else "off"
         self.nearby_hint_mode=load_hint_mode(self.state_file.with_name("nearby_hint_mode.txt"),default_hint)
         self.nearby_hint_enabled=self.nearby_hint_mode!="off"
+        from .nearby_vector import load_vector_mode
+        self.nearby_vector_enabled=load_vector_mode(self.state_file.with_name("nearby_vector_mode.txt"))
         self.footprint_tracker = SweepFootprintTracker(self.areas)
         self._trips = {self.active_profile_id: self.footprint_tracker}
         diagnostics.sync_settings(self)
@@ -1290,6 +1292,12 @@ class MapDatabase:
             save_hint_mode(self.state_file.with_name("nearby_hint_mode.txt"),mode)
             self.nearby_hint_mode=mode
             self.nearby_hint_enabled=mode!="off"
+
+    def set_nearby_vector_enabled(self,enabled):
+        from .nearby_vector import save_vector_mode
+        with self._lock:
+            save_vector_mode(self.state_file.with_name("nearby_vector_mode.txt"),bool(enabled))
+            self.nearby_vector_enabled=bool(enabled)
 
     def set_toast_layout(self, layout) -> None:
         from .alert_layout import save_layout
