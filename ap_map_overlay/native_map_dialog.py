@@ -169,8 +169,9 @@ class AtlasCanvas(QWidget):
         self.target=None;self.player=None;self.player_stale=False;self._drag=None;self._press=None
         self.destination_line=False;self.manual_pan=None;self.zoom_centered=None
         self.draft_points=[];self.draft_path=QPainterPath()
-        self.icon_mode=False;self.icon_urls={};self.icon_groupable=set();self.cluster_icons=True
+        self.icon_mode=False;self.icon_urls={};self.icon_groupable=set();self.cluster_icons=False
         self._icon_grid_key=None;self._icon_grid=();self._icon_cluster_counts={}
+        self._icon_layer=None;self._icon_layer_grid=None;self._icon_layer_key=None
         self._detail_image=None;self._detail_future=None;self._detail_ticket=None
         self._detail_generation=0;self._detail_failed=False
         self._detail_timer=QTimer(self)
@@ -225,6 +226,7 @@ class AtlasCanvas(QWidget):
             self._detail_timer.start(40)
 
     def hideEvent(self,event):
+        self._icon_layer=None;self._icon_layer_grid=None
         self._invalidate_detail()
         super().hideEvent(event)
 
@@ -238,12 +240,12 @@ class AtlasCanvas(QWidget):
         self.aid=aid;self.extent=extent;self.span=float(extent);self.center=QPointF(extent/2,extent/2)
         self.image=load_display_atlas(aid)
         self.route_token=None;self.route_paths=[];self.warp_lines=[];self.target=None
-        self.markers={};self.marker_groups={};self.icon_urls={};self.selected_id=None;self.player=None;self.player_stale=False;self._icon_grid_key=None;self._icon_grid=();self.update()
+        self.markers={};self.marker_groups={};self.icon_urls={};self.selected_id=None;self.player=None;self.player_stale=False;self._icon_grid_key=None;self._icon_grid=();self._icon_layer=None;self._icon_layer_grid=None;self.update()
 
     def clear_cache(self):
         self._invalidate_detail()
         self.aid=None;self.image=None;self.markers={};self.marker_groups={};self.icon_urls={}
-        self._icon_grid_key=None;self._icon_grid=()
+        self._icon_grid_key=None;self._icon_grid=();self._icon_layer=None;self._icon_layer_grid=None
         self.route_paths=[];self.warp_lines=[];self.target=None;self.player=None;self.player_stale=False;self.route_token=None
         self.draft_points=[];self.draft_path=QPainterPath()
 
@@ -288,18 +290,18 @@ class AtlasCanvas(QWidget):
         grouped=defaultdict(list)
         for p,status in self.markers.values():grouped[status].append(p)
         self.marker_groups={s:QPolygonF(q) for s,q in grouped.items()}
-        self._icon_grid_key=None;self._icon_grid=()
+        self._icon_grid_key=None;self._icon_grid=();self._icon_layer=None;self._icon_layer_grid=None
         if self.selected_id not in self.markers:self.selected_id=None
         self.update()
     def set_icons(self,urls,enabled,groupable=()):
         urls=urls if enabled else {};groupable=set(groupable) if enabled else set()
         if self.icon_urls==urls and self.icon_mode==enabled and self.icon_groupable==groupable:return
         self.icon_urls=urls;self.icon_mode=enabled;self.icon_groupable=groupable
-        self._icon_grid_key=None;self._icon_grid=();self.update()
+        self._icon_grid_key=None;self._icon_grid=();self._icon_layer=None;self._icon_layer_grid=None;self.update()
 
     def set_cluster_icons(self,enabled):
         if self.cluster_icons==bool(enabled):return
-        self.cluster_icons=bool(enabled);self._icon_grid_key=None;self._icon_grid=();self.update()
+        self.cluster_icons=bool(enabled);self._icon_grid_key=None;self._icon_grid=();self._icon_layer=None;self._icon_layer_grid=None;self.update()
 
     def _stable_icon_grid(self,r):
         """Only identical, dense resource markers may share one 24px cell.
@@ -310,11 +312,11 @@ class AtlasCanvas(QWidget):
         view_span=self._view_span();key=(view_span,w,h,self.cluster_icons)
         if self._icon_grid_key==key:return self._icon_grid
         step=24*view_span/h
-        cells={};counts=defaultdict(int);individual=[]
+        cells={};counts=defaultdict(int);individual=[];bulk=[]
         for pid,(q,status) in self.markers.items():
             url=self.icon_urls.get(pid)
             if not self.cluster_icons or pid not in self.icon_groupable or not url:
-                individual.append((pid,q,status));continue
+                (bulk if pid in self.icon_groupable else individual).append((pid,q,status));continue
             x,y=floor(q.x()/step),floor(q.y()/step)
             cell=(x,y,url,status);counts[cell]+=1
             cx=(x+.5)*step;cy=(y+.5)*step
@@ -322,9 +324,9 @@ class AtlasCanvas(QWidget):
             prior=cells.get(cell)
             if prior is None or rank<prior[0]:cells[cell]=(rank,pid,q,status)
         # Draw landmarks and collectible objects above bulk resources.
-        self._icon_grid=tuple((pid,q,status) for _,pid,q,status in cells.values())+tuple(individual)
+        self._icon_grid=tuple((pid,q,status) for _,pid,q,status in cells.values())+tuple(bulk)+tuple(individual)
         self._icon_cluster_counts={row[1]:counts[cell] for cell,row in cells.items()}
-        self._icon_cluster_counts.update((pid,1) for pid,_,_ in individual)
+        self._icon_cluster_counts.update((pid,1) for pid,_,_ in bulk+individual)
         self._icon_grid_key=key
         return self._icon_grid
 
@@ -369,6 +371,63 @@ class AtlasCanvas(QWidget):
     @staticmethod
     def _pen(color,width,style=Qt.PenStyle.SolidLine):
         p=QPen(QColor(color),width,style,Qt.PenCapStyle.RoundCap);p.setCosmetic(True);return p
+    def _paint_icon_rows(self,p,r,rows):
+        for pid,screen,status in rows:
+            url=self.icon_urls.get(pid)
+            img=_small_icon(url) if url else None
+            iw,ih=(img.width(),img.height()) if img is not None else (16,16)
+            p.setOpacity(.50 if status=="done" else 1.)
+            if img is not None:
+                p.drawImage(QPointF(screen.x()-iw/2,screen.y()-ih/2),img)
+            else:
+                # Unknown/missing art is a deliberate outlined pin, not a
+                # false game-specific icon or an unexplained cyan dot.
+                p.setPen(self._pen("#1A3441",1.6));p.setBrush(QColor("#AACCC6"))
+                p.drawPolygon(QPolygonF([screen+QPointF(0,-7),screen+QPointF(7,0),screen+QPointF(0,7),screen+QPointF(-7,0)]))
+            p.setOpacity(1.)
+            count=self._icon_cluster_counts.get(pid,1)
+            if count>1:
+                count_text=str(count)
+                bw=max(16,p.fontMetrics().horizontalAdvance(count_text)+6)
+                badge=QRectF(min(r.right()-bw,screen.x()+iw/2-4),max(r.top(),screen.y()-ih/2-5),bw,15)
+                p.setPen(self._pen("#A0BFC7",1));p.setBrush(QColor("#19313E"))
+                p.drawRoundedRect(badge,5,5);p.setPen(QColor("#F2FAFC"));p.drawText(badge,Qt.AlignmentFlag.AlignCenter,count_text)
+            if status=="done":
+                # The icon itself stays subdued; an explicit tiny check
+                # distinguishes completed from unavailable/low-confidence.
+                badge=QPointF(screen.x()+iw/2-3,screen.y()+ih/2-3)
+                p.setPen(self._pen("#233039",1));p.setBrush(QColor("#B7D0C4"))
+                p.drawEllipse(badge,5,5)
+                p.setPen(self._pen("#204137",1.4))
+                p.drawLine(badge+QPointF(-2.5,0),badge+QPointF(-.5,2))
+                p.drawLine(badge+QPointF(-.5,2),badge+QPointF(3,-2))
+
+    def _paint_icons(self,p,r):
+        # Cache the static all-map marker layer for overview scales. Pan/follow,
+        # player and route updates then composite one image instead of 6000 icons.
+        # At close zoom retain the existing viewport-only renderer; max 9 MiB.
+        grid=self._stable_icon_grid(r)
+        scale=r.height()/self._view_span();dpr=self.devicePixelRatioF()
+        side=self.extent*scale*dpr
+        if side>1536 or side<1:
+            self._icon_layer=None;self._icon_layer_grid=None;self._icon_layer_key=None
+            self._paint_icon_rows(p,r,self._visible_stable_icons(r));return
+        key=(scale,dpr,p.font().toString(),self.extent)
+        if self._icon_layer_grid is not grid or self._icon_layer_key!=key:
+            size=ceil(side)
+            im=QImage(size,size,QImage.Format.Format_ARGB32_Premultiplied)
+            if im.isNull():
+                self._paint_icon_rows(p,r,self._visible_stable_icons(r));return
+            im.fill(Qt.GlobalColor.transparent)
+            painter=QPainter(im);painter.scale(dpr,dpr);painter.setFont(p.font())
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            extent_rect=QRectF(0,0,self.extent*scale,self.extent*scale)
+            self._paint_icon_rows(painter,extent_rect,((pid,QPointF(q.x()*scale,q.y()*scale),status) for pid,q,status in grid))
+            painter.end()
+            self._icon_layer=im;self._icon_layer_grid=grid;self._icon_layer_key=key
+        x0,y0=self._origin()
+        p.drawImage(r,self._icon_layer,QRectF(x0*scale*dpr,y0*scale*dpr,r.width()*dpr,r.height()*dpr))
+
     def paintEvent(self,event):
         p=QPainter(self);p.fillRect(self.rect(),QColor("#101C26"));r=self._rect()
         if self.image is None:
@@ -406,38 +465,7 @@ class AtlasCanvas(QWidget):
             q=self._screen(q)
             if not r.contains(q):return
             p.setPen(self._pen("#12202C",2));p.setBrush(QColor(color));p.drawEllipse(q,radius,radius)
-        if self.icon_mode:
-            # Representative identities are stable in world coordinates while
-            # the map follows the player. Only viewport entry/exit changes visibility.
-            for pid,screen,status in self._visible_stable_icons(r):
-                url=self.icon_urls.get(pid)
-                img=_small_icon(url) if url else None
-                iw,ih=(img.width(),img.height()) if img is not None else (16,16)
-                p.setOpacity(.50 if status=="done" else 1.)
-                if img is not None:
-                    p.drawImage(QPointF(screen.x()-iw/2,screen.y()-ih/2),img)
-                else:
-                    # Unknown/missing art is a deliberate outlined pin, not a
-                    # false game-specific icon or an unexplained cyan dot.
-                    p.setPen(self._pen("#1A3441",1.6));p.setBrush(QColor("#AACCC6"))
-                    p.drawPolygon(QPolygonF([screen+QPointF(0,-7),screen+QPointF(7,0),screen+QPointF(0,7),screen+QPointF(-7,0)]))
-                p.setOpacity(1.)
-                count=self._icon_cluster_counts.get(pid,1)
-                if count>1:
-                    count_text=str(count)
-                    bw=max(16,p.fontMetrics().horizontalAdvance(count_text)+6)
-                    badge=QRectF(min(r.right()-bw,screen.x()+iw/2-4),max(r.top(),screen.y()-ih/2-5),bw,15)
-                    p.setPen(self._pen("#A0BFC7",1));p.setBrush(QColor("#19313E"))
-                    p.drawRoundedRect(badge,5,5);p.setPen(QColor("#F2FAFC"));p.drawText(badge,Qt.AlignmentFlag.AlignCenter,count_text)
-                if status=="done":
-                    # The icon itself stays subdued; an explicit tiny check
-                    # distinguishes completed from unavailable/low-confidence.
-                    badge=QPointF(screen.x()+iw/2-3,screen.y()+ih/2-3)
-                    p.setPen(self._pen("#233039",1));p.setBrush(QColor("#B7D0C4"))
-                    p.drawEllipse(badge,5,5)
-                    p.setPen(self._pen("#204137",1.4))
-                    p.drawLine(badge+QPointF(-2.5,0),badge+QPointF(-.5,2))
-                    p.drawLine(badge+QPointF(-.5,2),badge+QPointF(3,-2))
+        if self.icon_mode:self._paint_icons(p,r)
         pin(self.target,"#FFD373",6)
         if self.selected_id in self.markers:pin(self.markers[self.selected_id][0],"#FFFFFF",7)
         pin(self.player,"#F0B966" if self.player_stale else "#4CDBFF",6)
@@ -588,7 +616,7 @@ class NativeMapDialog(QDialog):
         self.float_discovery_btn.setToolTip("최근 인식된 지도 지점의 위치 보기 · 기존 경로는 유지")
         self.float_discovery_btn.clicked.connect(self._show_discovery)
         self._discovery_id=None
-        self.float_cluster_btn=QPushButton("묶기: 켜짐");self.float_cluster_btn.setCheckable(True);self.float_cluster_btn.setChecked(True)
+        self.float_cluster_btn=QPushButton("묶기: 꺼짐");self.float_cluster_btn.setCheckable(True);self.float_cluster_btn.setChecked(False)
         self.float_cluster_btn.setToolTip("같은 채집물만 겹칠 때 묶습니다. 끄면 모든 아이콘을 개별 표시합니다.")
         self.float_cluster_btn.clicked.connect(self._float_cluster_changed)
         self.float_controls=(self.float_recenter,self.float_follow,self.float_marker_btn,
@@ -829,6 +857,8 @@ class NativeMapDialog(QDialog):
         self._float_overlay_hwnd=provider
 
     def _floating_minimum(self, w, h):
+        if self._floating and self.screen() is not None:
+            avail=self.screen().availableGeometry();w=min(w,avail.width());h=min(h,avail.height())
         self.setMinimumSize(w,h)
         recovery=getattr(self,"_window_recovery",None)
         if recovery is not None:recovery.nominal_minimum=QSize(w,h)

@@ -40,7 +40,7 @@ class FloatingPreferences:
     icons: bool = False
     compact_geometry: tuple[int,int,int,int] | None = None
     detail_geometry: tuple[int,int,int,int] | None = None
-    cluster_icons: bool = True
+    cluster_icons: bool = False
 
 def preference_file():
     return app_meta.state_dir() / "floating_map.json"
@@ -69,7 +69,7 @@ def load_preferences(path=None):
                                    data.get("refresh_rate") if type(data.get("refresh_rate")) is int and data["refresh_rate"] in MAP_REFRESH_RATES else 4,
                                    data.get("icons") if type(data.get("icons")) is bool else False,
                                    geometry("compact_geometry"),geometry("detail_geometry"),
-                                   data.get("cluster_icons") if type(data.get("cluster_icons")) is bool else True)
+                                   data.get("cluster_icons") if type(data.get("cluster_icons")) is bool else False)
     except (OSError, ValueError, TypeError, UnicodeError):
         return FloatingPreferences()
 
