@@ -59,6 +59,7 @@ class StarCompassState:
     gps_map_bearing: float | None = None
     actor_proxy_heading: bool = False
     proxy_hold_pending: bool = False
+    direct_gps: bool = False
 
     @property
     def is_empty(self) -> bool:
@@ -215,6 +216,48 @@ def sector_heading(disk: np.ndarray) -> float | None:
     if len(candidates) > 1 and candidates[1][0] >= 0.78 * candidates[0][0]:
         return None
     return candidates[0][1]
+
+
+
+# On a normalized 246 px disk the translucent view cone spans ~100 degrees.
+# Sample outside the chevron and inside the rim. Alpha fades with radius.
+_EDGE_R = np.arange(16, 74, 2, dtype=np.float32)
+# Sample the same perpendicular distance either side of each ray.
+# A fixed angular span would straddle much more terrain near the rim.
+_EDGE_SIN = np.sin(_ANGLES)[:, None]
+_EDGE_COS = np.cos(_ANGLES)[:, None]
+_EDGE_X = np.hstack([CENTER - .5 + _EDGE_R * _EDGE_SIN + dx * _EDGE_COS for dx in (-2.5, 2.5)])
+_EDGE_Y = np.hstack([CENTER - .5 - _EDGE_R * _EDGE_COS + dx * _EDGE_SIN for dx in (-2.5, 2.5)])
+_EDGE_ALPHA = (.26 - .0029 * _EDGE_R)[:, None]
+_PEAK_OFFSETS = np.arange(-4, 5)
+
+
+def paired_sector_heading(disk: np.ndarray | None) -> float | None:
+    """Fit the two flanks of the translucent cone in one frame."""
+    if disk is None or disk.shape[:2] != (DISK_SIZE, DISK_SIZE):
+        return None
+    samples = cv2.remap(disk[:, :, :3], _EDGE_X, _EDGE_Y, cv2.INTER_LINEAR).astype(np.float32)
+    before, after = np.split(samples, 2, axis=1)
+    delta = (after - before) / np.maximum(55, 255 - np.minimum(after, before))
+    usable = np.abs(delta) < .35
+    ratio = delta / _EDGE_ALPHA
+
+    def fit(v):
+        # Normalized reduction in L1 error for a white overlay vs no overlay.
+        return ((2 * np.clip(v, 0, 1) - 1) * usable).mean(axis=(1, 2))
+
+    left, right = np.roll(fit(ratio), 50), np.roll(fit(-ratio), -50)
+    scores = left + right
+    peak = int(scores.argmax())
+    best = scores[peak]
+    if min(left[peak], right[peak]) <= 0 or best <= .4:
+        return None
+    # Sub-degree center of the winning lobe. No prior frames or actor yaw.
+    weights = np.maximum(scores[(peak + _PEAK_OFFSETS) % 360], 0)
+    scores[np.arange(peak - 12, peak + 13) % 360] = -np.inf
+    if best - scores.max() <= .15:
+        return None
+    return float((peak + np.dot(_PEAK_OFFSETS, weights) / weights.sum()) % 360)
 
 
 class ViewHeading:
@@ -814,6 +857,8 @@ class StarCompass:
         self._original_gps_enabled = original_gps_enabled()
         self._original_gps_guard_enabled = self._original_gps_enabled and os.environ.get("AP_ORIGINAL_GPS_GUARD") == "1"
         self._stable_gps_enabled = stable_gps_enabled() and not self._original_gps_enabled
+        self.paired_sector = (os.environ.get("AP_PAIRED_SECTOR") == "1"
+                              and not self._original_gps_enabled and not self._stable_gps_enabled)
         self._proxy_hold_enabled = self._original_gps_guard_enabled and os.environ.get("AP_GPS_PROXY_HOLD")=="1"
         self.reset()
 
@@ -880,7 +925,17 @@ class StarCompass:
         self.heading_target_key = target_key
         self.heading_player = pos
         self.frame, self.last_observation = snap.frame_id, now
-        self.heading.update(disk, snap.player_heading_deg, now)
+        if self.paired_sector:
+            # One observation serves the map-relative GPS, nearby hints and radar.
+            # An occlusion must not turn the actor into the camera.
+            measurement = paired_sector_heading(disk)
+            self.heading.last_sector_measurement = measurement
+            self.heading.sector_visible = measurement is not None
+            if measurement is not None:
+                self.heading.angle = self.heading.last_accepted_measurement = measurement
+                self.heading.last_sector = now
+        else:
+            self.heading.update(disk, snap.player_heading_deg, now)
         if self.original_gps is not None:
             self.original_gps.update(self.heading.last_sector_measurement, snap.player_heading_deg, now)
             if self.proxy_continuity is not None:
@@ -933,7 +988,8 @@ class StarCompass:
             # lock is independent of camera heading and retains its audio edge.
             return StarCompassState(active=confirmed, radar_locked=radar_locked,
                                     kibo_acquired_frame=acquired_frame,
-                                    camera_heading_pending=camera_pending, rare_heading_pending=confirmed, gps_target_key=gps_key)
+                                    camera_heading_pending=camera_pending, rare_heading_pending=confirmed, gps_target_key=gps_key,
+                                    direct_gps=self.paired_sector)
         gps = kibo = bearing = None
         if gps_view is not None and target is not None and target.area_id == snap.active_area_id:
             bearing = map_bearing(target.native_px - snap.player_npx, target.native_py - snap.player_npy)
@@ -949,4 +1005,5 @@ class StarCompass:
                                  opacity=opacity)
         return StarCompassState(True, gps, kibo, kibo is not None and self.sound_frame == self.frame,
                                 radar_locked, acquired_frame,
-                                camera_heading_pending=camera_pending, rare_heading_pending=bool(confirmed and kibo is None), gps_target_key=gps_key, experimental_heading=experimental, gps_map_bearing=bearing, actor_proxy_heading=actor_proxy,proxy_hold_pending=proxy_hold_pending)
+                                camera_heading_pending=camera_pending, rare_heading_pending=bool(confirmed and kibo is None), gps_target_key=gps_key, experimental_heading=experimental, gps_map_bearing=bearing, actor_proxy_heading=actor_proxy,proxy_hold_pending=proxy_hold_pending,
+                                direct_gps=self.paired_sector)

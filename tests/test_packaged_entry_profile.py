@@ -8,7 +8,7 @@ repo=Path(__file__).resolve().parents[1]
 root=Path(os.environ.get("TEMP",str(Path.home())))
 sys.path[:0]=[str(repo),str(repo/"tests")]
 os.chdir(repo)
-ON=("AP_DISPLAY_PERSISTENCE","AP_ORIGINAL_GPS_HEADING","AP_ORIGINAL_GPS_GUARD","AP_ORIGINAL_OPPOSITE_GUARD","AP_GPS_PROXY_SLEW","AP_MAP_QUICK_TOOLS","AP_FLOATING_MENU","AP_COMPACT_HOME")
+ON=("AP_DISPLAY_PERSISTENCE","AP_PAIRED_SECTOR","AP_MAP_QUICK_TOOLS","AP_FLOATING_MENU","AP_COMPACT_HOME")
 OFF=("AP_POSITION_CONFIRM_GATE","AP_GPS_PROXY_HOLD","AP_GPS_REACQUIRE_SLEW","AP_STABLE_GPS_HEADING","AP_STABLE_GPS_MID_GUARD","AP_CAMERA_TRACE","AP_LOCAL_KIBO_ICON_DIR")
 class AtApplicationImport(Exception):pass
 def entry(frozen,overrides=None):
@@ -34,28 +34,22 @@ from test_minimap_visual_hold import snap,route
 class Profile(unittest.TestCase):
     def test_entry_defaults_and_overrides(self):
         self.assertEqual(entry(True),dict.fromkeys(ON,"1"))
-        self.assertEqual(entry(False),{})
+        self.assertEqual(entry(False),{"AP_PAIRED_SECTOR":"1"})
         overrides={"AP_ORIGINAL_GPS_GUARD":"0","AP_FLOATING_MENU":"0","AP_COMPACT_HOME":"","AP_STABLE_GPS_HEADING":"1","AP_DIAGNOSTIC_DRIVE":"F:"}
         expected=dict.fromkeys(ON,"1");expected.update(overrides)
         self.assertEqual(entry(True,overrides),expected)
-        self.assertEqual(entry(False,overrides),overrides)
+        self.assertEqual(entry(False,overrides),dict(overrides,AP_PAIRED_SECTOR="1"))
         self.assertFalse(set(entry(True))&set(OFF))
     def test_actual_compass_and_hold(self):
         for frozen in (False,True):
             with self.subTest(frozen=frozen),patch.dict(os.environ,entry(frozen),clear=True),patch.object(gpu.ctypes,"WinDLL",return_value=Mock()),patch.object(gpu,"is_win11_or_newer",return_value=False),patch.object(gpu,"ForegroundHotkeys",return_value=Mock()),patch.object(gpu,"WNDPROC_TYPE",return_value=Mock()),patch.object(gpu,"D3D11GpuEngine") as device:
                 tracker=star_compass.StarCompass()
-                self.assertEqual(tracker.original_gps is not None,frozen)
+                self.assertIsNone(tracker.original_gps)
+                self.assertTrue(tracker.paired_sector)
                 self.assertIsNone(tracker.stable_gps);self.assertIsNone(tracker.proxy_continuity)
-                if frozen:
-                    self.assertIsInstance(tracker.original_gps,star_compass.GuardedOriginalGpsHeading)
-                    self.assertTrue(tracker.original_gps.opposite_guard)
-                    for i in range(45):
-                        raw=180. if 10<=i<=17 else 0.
-                        angle=tracker.original_gps.update(raw,0.,i/45)
-                        self.assertLess(abs(star_compass.relative_bearing(angle,0.)),1.)
                 obj=gpu.D3D11FrameLockedOverlay(S(),S(gps=None))
                 self.assertEqual(obj._minimap_hold.persistence,frozen)
-                self.assertEqual(obj._compass_smoother.proxy_slew,frozen)
+                self.assertFalse(obj._compass_smoother.proxy_slew)
                 self.assertFalse(obj._compass_smoother.recovery_slew)
                 self.assertFalse(obj._running);self.assertIsNone(obj._thread);device.assert_not_called()
                 if frozen:

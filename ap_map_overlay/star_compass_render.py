@@ -111,7 +111,7 @@ class _StarCompassSmoother:
         if target.camera_heading_pending:
             # Freeze precisely the last displayed screen-relative angle and
             # distance, not the last world heading with a new player position.
-            gps = self.state.gps if same_target else None
+            gps = self.state.gps if same_target and (not target.direct_gps or gps is not None) else None
             self.state = replace(self.state, gps=gps)
         goal = StarCompassState(True, gps, target.kibo if target.active and target.radar_locked else None,
                                 radar_locked=target.active and target.radar_locked,
@@ -168,8 +168,11 @@ class _StarCompassSmoother:
                 self.proxy_turn_limited = False
         else:
             self.proxy_turn_limited = False
-        gps = follow(self.state.gps, goal.gps, False, self.recovering,
-                     limit_proxy=self.proxy_turn_limited, hold_angle=proxy_grace)
+        if target.direct_gps:
+            gps = goal.gps
+        else:
+            gps = follow(self.state.gps, goal.gps, False, self.recovering,
+                         limit_proxy=self.proxy_turn_limited, hold_angle=proxy_grace)
         if self.recovering and (gps is None or goal.gps is None
                 or abs(relative_bearing(goal.gps.angle_deg, gps.angle_deg)) <= 8.):
             self.recovering = False

@@ -76,6 +76,7 @@ def _build_bigmap_arrow_shapes() -> np.ndarray:
 
 
 _MINIMAP_CHEVRONS = _build_minimap_chevrons()
+_CHEVRON_AREAS = _MINIMAP_CHEVRONS.sum(axis=(1, 2))
 _BIGMAP_ARROWS = _build_bigmap_arrow_shapes()
 
 
@@ -86,6 +87,7 @@ def _probe_minimap_arrow_at(
     u_scale: float,
     *,
     min_iou: float = 0.56,
+    anchored: bool = False,
 ) -> tuple[float, float, float, float] | None:
     """Check one candidate 37*u_scale square around (cx_est, cy_est); returns (heading_deg, cx, cy, u_scale)."""
     half = 18.5 * u_scale
@@ -97,22 +99,33 @@ def _probe_minimap_arrow_at(
     if crop.size == 0:
         return None
     hsv = cv2.cvtColor(cv2.resize(crop, (37, 37), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2HSV)
-    ink = cv2.inRange(hsv, (8, 76, 203), (29, 255, 255))
+    # On standard layouts the pivot is fixed. Use the bright core so
+    # yellow terrain touching the tip cannot absorb the whole chevron.
+    ink = cv2.inRange(hsv, (8, 76, 220 if anchored else 203), (29, 255, 255))
     _, labels, stats, centers = cv2.connectedComponentsWithStats(ink)
-    candidates = [
-        i
-        for i in range(1, len(stats))
-        if 26 <= stats[i, 4] <= 95 and math.dist(centers[i], (18.0, 18.0)) < 4.5
-    ]
-    if len(candidates) != 1:
-        return None
-    idx = candidates[0]
+    if anchored:
+        idx = labels[18, 18]
+        if not idx or not 26 <= stats[idx, 4] <= 95 or math.dist(centers[idx], (18, 18)) > 2:
+            return None
+    else:
+        candidates = [
+            i for i in range(1, len(stats))
+            if 26 <= stats[i, 4] <= 95 and math.dist(centers[i], (18.0, 18.0)) < 4.5
+        ]
+        if len(candidates) != 1:
+            return None
+        idx = candidates[0]
     cx, cy = np.rint(centers[idx]).astype(int)
     if cx < 9 or cy < 9 or cx + 10 > 37 or cy + 10 > 37:
         return None
     body = labels[cy - 9 : cy + 10, cx - 9 : cx + 10] == idx
     inter = (_MINIMAP_CHEVRONS & body).sum(axis=(1, 2))
-    scores = inter / (_MINIMAP_CHEVRONS.sum(axis=(1, 2)) + body.sum() - inter + 1e-6)
+    scores = inter / (_CHEVRON_AREAS + body.sum() - inter + 1e-6)
+    if anchored:
+        best = int(scores.argmax())
+        if scores[best] < min_iou:
+            return None
+        return float(2 * best), cx_est, cy_est, float(u_scale)
     for j in range(1, len(stats)):
         if stats[j, 4] <= 7 and 3.0 <= math.dist(centers[idx], centers[j]) <= 7.5:
             dx, dy = centers[idx] - centers[j]
@@ -158,7 +171,7 @@ def _wide_search_minimap_arrow(
             continue
         body = labels[cy - 9 : cy + 10, cx - 9 : cx + 10] == i
         inter = (_MINIMAP_CHEVRONS & body).sum(axis=(1, 2))
-        scores = inter / (_MINIMAP_CHEVRONS.sum(axis=(1, 2)) + body.sum() - inter + 1e-6)
+        scores = inter / (_CHEVRON_AREAS + body.sum() - inter + 1e-6)
         best = int(scores.argmax())
         sc = float(scores[best])
         if sc < 0.62:
@@ -191,11 +204,14 @@ def locate_minimap_player_arrow(
     ratio = w / float(h)
     u_w = w / 1920.0
     u_h = h / 1080.0
+    u_min = min(u_w, u_h)
+    anchored = _probe_minimap_arrow_at(frame_bgr, 145.5*u_min, 123.5*u_min, u_min, anchored=True)
+    if anchored is not None:
+        return anchored
     if abs(ratio - (16.0 / 9.0)) <= 0.025:
         return _probe_minimap_arrow_at(frame_bgr, 145.5 * u_w, 123.5 * u_h, u_h)
 
     # Non-16:9 (16:10 laptops like 2560x1600, 21:9 ultrawide like 3440x1440, etc.)
-    u_min = min(u_w, u_h)
     candidates: list[tuple[float, float, float]] = []
     if hint is not None:
         candidates.append(hint)
@@ -223,6 +239,13 @@ def locate_minimap_player_arrow(
     for us in (u_min, u_h) if abs(u_min - u_h) > 0.02 else (u_min,):
         found = _wide_search_minimap_arrow(frame_bgr, w, h, us)
         if found is not None:
+            # The arrow template that happened to match is not a HUD scale
+            # measurement. Keep the anchor's scale when only the width-based
+            # layout explains the observed center (not a custom margin).
+            yaw, cx, cy, _ = found
+            if (us != u_min and math.dist((cx, cy), (145.5*u_min, 123.5*u_min)) < 4.5*u_min
+                    and math.dist((cx, cy), (145.5*u_h, 123.5*u_h)) >= 4.5*u_h):
+                return yaw, cx, cy, u_min
             return found
     return None
 
@@ -1031,6 +1054,11 @@ class VisionEngine:
             if aid == 200000:
                 g512 = cv2.resize(gray, (512, 512), interpolation=cv2.INTER_AREA).astype(np.float32)
                 self._atlas_terrain_cold[aid] = (_terrain_bandpass(g512), 512.0 / float(area.projection.width))
+            elif aid in (100000, 101000) and gray.shape == (1536, 1536):
+                # Downsample the bandpass itself so the query and atlas use
+                # the same spatial frequencies. Local verification stays native.
+                half = cv2.resize(self._atlas_terrain[aid], (768, 768), interpolation=cv2.INTER_AREA)
+                self._atlas_terrain_cold[aid] = (half, self._atlas_ratio[aid] * .5)
             else:
                 self._atlas_terrain_cold[aid] = (self._atlas_terrain[aid], self._atlas_ratio[aid])
 
@@ -1316,6 +1344,7 @@ class VisionEngine:
             self._compass.reset()
             self._obs_state.clear()
             self._last_ver_pos = self._last_bigmap_hint = self._cold_candidate = None
+            self._cold_scale_cursor = 0
             self._mm_last_fix_mono = 0.0
             self._mm_area_id = self._mm_geom_hint = None
             self._position_gate_cut()
@@ -2858,6 +2887,7 @@ class VisionEngine:
         self._mm_wz = wz
         self._mm_scale = scale
         self._mm_last_fix_mono = mono_now
+        self._cold_scale_cursor = 0
         self._cold_candidate = None
         return aid, wx, wz, score
 
@@ -2867,11 +2897,17 @@ class VisionEngine:
         """
         hsv = cv2.cvtColor(mm_bgr, cv2.COLOR_BGR2HSV)
         ring = (self._MM_R2 < 68**2) & (self._MM_R2 > 18**2)
-        icon_mask = (
-            (((hsv[:, :, 2] >= 198) & (hsv[:, :, 1] <= 56))
-             | ((hsv[:, :, 0] >= 62) & (hsv[:, :, 0] <= 98) & (hsv[:, :, 1] >= 95) & (hsv[:, :, 2] >= 165)))
-            & ring
-        ).astype(np.uint8)
+        h, s, v = cv2.split(hsv)
+        white = (v >= 198) & (s <= 56)
+        mint = (h >= 62) & (h <= 98) & (s >= 95) & (v >= 165)
+        # Rivers and lakes share the badge hue. Classify connected regions
+        # before clipping to the ring, which can split a river into fragments.
+        if mint.any():
+            _, labels, stats, _ = cv2.connectedComponentsWithStats(mint.astype(np.uint8))
+            badge = (stats[:, cv2.CC_STAT_WIDTH] <= 20) & (stats[:, cv2.CC_STAT_HEIGHT] <= 20)
+            badge[0] = False
+            mint = badge[labels]
+        icon_mask = ((white | mint) & ring).astype(np.uint8)
         gray_u8 = cv2.cvtColor(mm_bgr, cv2.COLOR_BGR2GRAY)
         icon_px = int(icon_mask.sum())
         max_safe_px = int(ring.sum() * 0.36)
@@ -2990,7 +3026,7 @@ class VisionEngine:
         ratio = self._atlas_ratio[area_id]
         default_scale = 0.58 * area.projection.scale * ratio
         if multi_scale:
-            scales = [default_scale * m for m in (1.0, 0.83, 1.15, 0.74, 1.26)]
+            scales = [default_scale * m for m in (1.0, 0.83, 1.15, 1.20, 0.74, 1.26)]
         elif self._mm_scale is not None:
             scales = [self._mm_scale] if abs(self._mm_scale - default_scale) < 1e-4 else [self._mm_scale, default_scale]
         else:
@@ -3001,17 +3037,14 @@ class VisionEngine:
             return None
 
         r = 68 + radius
-        yy, xx = np.mgrid[-r : r + 1, -r : r + 1].astype(np.float32)
+        coords = np.arange(-r, r + 1, dtype=np.float32)
 
         best: tuple[float, float, float, float] | None = None
         for sc in scales:
             scf = np.float32(sc)
-            tile = cv2.remap(
-                ref_gray,
-                (xx * scf + center[0]).astype(np.float32),
-                (yy * scf + center[1]).astype(np.float32),
-                cv2.INTER_LINEAR,
-            )
+            offsets = coords * scf
+            xx, yy = np.meshgrid(offsets + center[0], offsets + center[1])
+            tile = cv2.remap(ref_gray, xx, yy, cv2.INTER_LINEAR)
             scores = cv2.matchTemplate(
                 _terrain_bandpass(tile.astype(np.float32)), query_terrain, cv2.TM_CCORR_NORMED, mask=self._MM_MASK
             )
@@ -3038,6 +3071,10 @@ class VisionEngine:
             native_px = (center.astype(np.float64) + shift * float(sc) + 0.5) / ratio
             wx, wz = area.projection.pixel_to_world(float(native_px[0]), float(native_px[1]))
             best = (float(score), float(sc), float(wx), float(wz))
+            # Skip the redundant default-scale retry only on a strong local
+            # match at the tracked zoom. Never shortcut a cold verification.
+            if radius == 28 and not multi_scale and sc == self._mm_scale and score >= .80:
+                break
         return best
 
     def _cold_start_minimap_search(
@@ -3047,11 +3084,11 @@ class VisionEngine:
         prefer_aid = self._preferred_overworld_area_id(self._snapshot)
         area_order = [prefer_aid] + [a for a in (100000, 101000, 200000) if a != prefer_aid]
 
-        # Probe standard scales every call + 1 rotating city-zoom scale so single-frame latency stays fast (~40-75ms vs 560ms!)
+        # The 1.20 zoom occurs in outdoor play. Retain the other zoom probes.
         extra_scales = (0.83, 0.74, 1.24)
         rot_sc = extra_scales[self._cold_scale_cursor % len(extra_scales)]
         self._cold_scale_cursor += 1
-        scale_mults = (1.0, 1.12, rot_sc)
+        scale_mults = (1.0, 1.12, 1.20, rot_sc)
 
         saved_wx, saved_wz, saved_sc = self._mm_wx, self._mm_wz, self._mm_scale
         candidates_ranked: list[tuple[float, int, float, float, float]] = []
@@ -3061,10 +3098,21 @@ class VisionEngine:
                     continue
                 area = self.db.areas[aid]
                 atlas_t, rm = self._atlas_terrain_cold[aid]
+                # After three consecutive misses, interleave a single native
+                # zoom with each broad search. Do not batch four expensive
+                # full-resolution correlations into one capture interval.
+                attempt = self._cold_scale_cursor
+                probes = scale_mults
+                if (aid in (100000, 101000) and rm < self._atlas_ratio[aid]
+                        and attempt >= 4 and attempt % 2 == 0):
+                    atlas_t, rm = self._atlas_terrain[aid], self._atlas_ratio[aid]
+                    native = (1.20, 1.0, 1.12, *extra_scales)
+                    probes = (native[((attempt - 4) // 2) % len(native)],)
+                min_size = 12 if aid in (100000, 101000) and rm < self._atlas_ratio[aid] else 24
                 base_sc = 0.58 * area.projection.scale * rm
                 coarse_peaks: list[tuple[float, float, float, float]] = []
-                for mult in scale_mults:
-                    tpl_sz = max(24, int(round(137 * base_sc * mult)))
+                for mult in probes:
+                    tpl_sz = max(min_size, int(round(137 * base_sc * mult)))
                     if tpl_sz >= atlas_t.shape[0] - 8:
                         continue
                     q_small = cv2.resize(query_terrain, (tpl_sz, tpl_sz), interpolation=cv2.INTER_AREA)

@@ -24,6 +24,7 @@ import webbrowser
 # overrides are respected and no system environment is changed.
 if __name__ == "__main__":
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+    os.environ.setdefault("AP_PAIRED_SECTOR", "1")
 
 # A standalone packaged launch must use the same proven navigation/UI
 # profile as the source trial launcher. Apply before importing app modules;
@@ -31,10 +32,6 @@ if __name__ == "__main__":
 if __name__ == "__main__" and getattr(sys, "frozen", False):
     for _flag in (
         "AP_DISPLAY_PERSISTENCE",
-        "AP_ORIGINAL_GPS_HEADING",
-        "AP_ORIGINAL_GPS_GUARD",
-        "AP_ORIGINAL_OPPOSITE_GUARD",
-        "AP_GPS_PROXY_SLEW",
         "AP_MAP_QUICK_TOOLS",
         "AP_FLOATING_MENU",
         "AP_COMPACT_HOME",
