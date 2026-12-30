@@ -212,4 +212,3 @@ if __name__=="__main__":
     if sys.argv[1:]==["--check-stable"]:
         catalog();raise SystemExit(0)
     main()
-
