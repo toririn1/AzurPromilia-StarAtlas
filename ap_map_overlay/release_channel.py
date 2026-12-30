@@ -21,6 +21,7 @@ class Release:
     base_tree:str|None=None
     target_tree:str|None=None
     delta_manifest_sha256:str|None=None
+    archive_name:str|None=None
 
 def _key(tag):
     if not isinstance(tag,str) or len(tag)>80:raise UpdateError('invalid version')
@@ -29,6 +30,16 @@ def _key(tag):
     major,minor,patch,beta=m.groups();return int(major),int(minor),int(patch),int(beta is None),int(beta or 0)
 
 def _asset_url(tag,name):return f'https://github.com/{REPOSITORY}/releases/download/{tag}/{name}'
+def direct_descriptor_name(base_tag):
+    _key(base_tag);return f"StarAtlas-update-from-{base_tag}.json"
+
+def direct_archive_name(tag,base_tag):
+    if _key(tag)<=_key(base_tag):raise UpdateError("invalid direct update identity")
+    return f"StarAtlas-{tag}-from-{base_tag}-delta.zip"
+
+def _archive_names(tag,delta,base_tag=None):
+    _key(tag);canonical=f"StarAtlas-{tag}-"+("delta.zip" if delta else "update.zip")
+    return (canonical,direct_archive_name(tag,base_tag)) if delta and base_tag is not None else (canonical,)
 def _asset(assets,tag,name,maximum):
     matches=[a for a in assets if isinstance(a,dict) and a.get('name')==name]
     if len(matches)!=1:raise UpdateError('missing or ambiguous asset')
@@ -68,14 +79,20 @@ def check_release(current_tag,*,fetch=_small):
     for _,tag,rel in sorted(options,key=lambda a:a[0],reverse=True):
         assets=rel.get('assets')
         if not isinstance(assets,list):raise UpdateError('invalid asset list')
-        url,size,digest=_asset(assets,tag,'StarAtlas-update.json',32768);descriptor=fetch(url,size)
+        # The normal descriptor remains for older clients. New clients prefer
+        # a separately reviewed exact-base direct patch on the newest release.
+        alternate=direct_descriptor_name(current_tag)
+        has_alternate=any(isinstance(a,dict) and a.get("name")==alternate for a in assets)
+        descriptor_name=alternate if has_alternate else "StarAtlas-update.json"
+        url,size,digest=_asset(assets,tag,descriptor_name,32768);descriptor=fetch(url,size)
         if len(descriptor)!=size or hashlib.sha256(descriptor).hexdigest()!=digest:raise UpdateError('descriptor verification failed')
         d=json.loads(descriptor)
         if not isinstance(d,dict) or d.get('tag')!=tag:raise UpdateError('invalid descriptor')
         schema=d.get('schema')
         if schema not in ('staratlas-update-v1','staratlas-update-delta-v2'):raise UpdateError('unsupported descriptor')
         delta=schema=='staratlas-update-delta-v2'
-        name=f'StarAtlas-{tag}-'+('delta.zip' if delta else 'update.zip')
+        if has_alternate and (not delta or d.get("base_tag")!=current_tag):raise UpdateError("direct descriptor base mismatch")
+        name=direct_archive_name(tag,current_tag) if has_alternate else _archive_names(tag,delta)[0]
         asset_url,archive_size,archive_digest=_asset(assets,tag,name,MAX_ARCHIVE)
         if d.get('archive_name')!=name or d.get('archive_size')!=archive_size or d.get('archive_sha256')!=archive_digest:raise UpdateError('archive mismatch')
         # A valid newer delta may require an intermediate version.
@@ -93,9 +110,10 @@ def parse_descriptor(d,asset_url,*,current_tag):
     tag=d.get('tag');schema=d.get('schema');delta=schema=='staratlas-update-delta-v2'
     if schema not in ('staratlas-update-v1','staratlas-update-delta-v2') or _key(tag)<=_key(current_tag):raise UpdateError('invalid release identity')
     if _key(current_tag)[3] and not _key(tag)[3]:raise UpdateError('prerelease not allowed')
-    name=f'StarAtlas-{tag}-'+('delta.zip' if delta else 'update.zip')
+    names=_archive_names(tag,delta,current_tag if delta else None)
+    name=d.get("archive_name")
     size=d.get('archive_size');h=d.get('archive_sha256');exe=d.get('exe_sha256');commit=d.get('source_commit');notes=d.get('notes_ko')
-    if d.get('archive_name')!=name or asset_url!=_asset_url(tag,name) or type(size) is not int or not 0<size<=MAX_ARCHIVE or not isinstance(h,str) or not HEX.fullmatch(h):raise UpdateError('archive mismatch')
+    if name not in names or asset_url!=_asset_url(tag,name) or type(size) is not int or not 0<size<=MAX_ARCHIVE or not isinstance(h,str) or not HEX.fullmatch(h):raise UpdateError('archive mismatch')
     if not isinstance(exe,str) or not HEX.fullmatch(exe) or not isinstance(commit,str) or not COMMIT.fullmatch(commit):raise UpdateError('bad source identity')
     if not isinstance(notes,list) or not 1<=len(notes)<=6 or any(not isinstance(n,str) or not 1<=len(n)<=90 or any(ord(c)<32 for c in n) for n in notes):raise UpdateError('invalid patch notes')
     if not delta:return Release(tag,asset_url,size,h,exe,commit,tuple(notes))
@@ -104,7 +122,7 @@ def parse_descriptor(d,asset_url,*,current_tag):
         raise RecoveryRequired('different installed version')
     extra=[d.get(k) for k in ('base_tree','target_tree','delta_manifest_sha256')]
     if any(not isinstance(v,str) or not HEX.fullmatch(v) for v in extra):raise UpdateError('invalid delta identity')
-    return Release(tag,asset_url,size,h,exe,commit,tuple(notes),"delta",current_tag,*extra)
+    return Release(tag,asset_url,size,h,exe,commit,tuple(notes),"delta",current_tag,*extra,archive_name=None if name==names[0] else name)
 
 def download_verified(root,release,*,opener=_open,progress=lambda n,total:None):
     root=Path(root);folder=root/'.staratlas-update-cache'
@@ -113,7 +131,10 @@ def download_verified(root,release,*,opener=_open,progress=lambda n,total:None):
     folder.mkdir(exist_ok=True)
     if folder.is_symlink() or folder.is_junction() or not folder.is_dir():raise UpdateError('invalid download folder')
     if release.format not in ('full','delta'):raise UpdateError('unsupported format')
-    expected_url=_asset_url(release.tag,f'StarAtlas-{release.tag}-'+('delta.zip' if release.format=='delta' else 'update.zip'));_key(release.tag)
+    names=_archive_names(release.tag,release.format=="delta",release.base_tag)
+    name=release.archive_name or names[0]
+    if name not in names:raise UpdateError("invalid direct archive name")
+    expected_url=_asset_url(release.tag,name)
     if release.archive_url!=expected_url or type(release.archive_size) is not int or not 0<release.archive_size<=MAX_ARCHIVE or not HEX.fullmatch(release.archive_sha256):raise UpdateError('invalid release')
     if shutil.disk_usage(root).free<release.archive_size+2*1024**3:raise UpdateError('not enough free space')
     temp=None;total=0;sha=hashlib.sha256()

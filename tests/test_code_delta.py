@@ -186,6 +186,38 @@ class Delta(unittest.TestCase):
         self.assertEqual((final/"_internal/raw_apbm/map.png").read_bytes(),self.files["_internal/raw_apbm/map.png"])
         self.assertEqual((final/"StarAtlas.exe").read_bytes(),b"next synthetic binary")
         self.unchanged()
+    def test_direct_latest_from_reviewed_older_manifest(self):
+        latest=self.root/"latest";tag="v1.2.0-beta.5"
+        new=mk(latest,tag,"5"*40,{**self.newfiles,"StarAtlas.exe":b"latest full executable"})
+        out=self.root/"direct";out.mkdir()
+        # Publication uses a pinned prior manifest, not an additional full local copy.
+        pins=dict(expected_tree=self.base["package_tree_sha256"],expected_commit=self.base["source_commit"],expected_manifest=d.digest(self.base),audit=self.audit)
+        plan=builder.build_direct_from_manifest(self.old_dir/d.BUILD,latest,out,self.notes,**pins)
+        review=dict(plan["publish_review"],status="reviewed_code_delta_only")
+        desc=builder.build_direct_from_manifest(self.old_dir/d.BUILD,latest,out,self.notes,review,**pins)
+        self.assertEqual(desc["archive_name"],c.direct_archive_name(tag,self.oldtag))
+        alt_name=c.direct_descriptor_name(self.oldtag);alt_raw=(out/alt_name).read_bytes();blob=(out/desc["archive_name"]).read_bytes()
+        def asset(name,raw,target=tag):return {"name":name,"state":"uploaded","size":len(raw),"digest":"sha256:"+H(raw),"browser_download_url":c._asset_url(target,name)}
+        # Latest canonical descriptor is from beta4; exact beta3 direct alternate
+        # must be preferred, without fetching any beta4 package or descriptor.
+        listing=[{"tag_name":tag,"draft":False,"prerelease":True,"assets":[asset(alt_name,alt_raw),asset(desc["archive_name"],blob)]}]
+        def fetch(url,limit):
+            if url==c.API:return json.dumps(listing).encode()
+            self.assertEqual(url,c._asset_url(tag,alt_name));return alt_raw
+        rel=c.check_release(self.oldtag,fetch=fetch);self.assertEqual(rel.tag,tag);self.assertEqual(rel.base_tag,self.oldtag)
+        with patch.object(c.shutil,"disk_usage",return_value=Mock(free=10*1024**3)):
+            archive=c.download_verified(self.install,rel,opener=lambda _:io.BytesIO(blob))
+        final=d.stage_delta(archive,self.install,rel)
+        self.assertEqual(final.name,tag);self.assertEqual((final/"StarAtlas.exe").read_bytes(),b"latest full executable")
+        self.assertFalse((self.install/"staratlas-versions"/self.tag).exists());self.unchanged()
+        self.assertRaises(ValueError,builder.build_direct_from_manifest,self.old_dir/d.BUILD,latest,out,self.notes,expected_tree="0"*64,expected_commit=self.base["source_commit"],expected_manifest=d.digest(self.base),audit=self.audit)
+        bad={**desc,"archive_name":"arbitrary.zip"};self.assertRaises(c.UpdateError,c.parse_descriptor,bad,c._asset_url(tag,"arbitrary.zip"),current_tag=self.oldtag)
+        listing[0]["assets"].append(asset(alt_name,alt_raw));self.assertRaises(c.UpdateError,c.check_release,self.oldtag,fetch=fetch)
+    def test_direct_forbidden_asset_change_cannot_publish(self):
+        latest=self.root/"changed";tag="v1.2.0-beta.5"
+        mk(latest,tag,"5"*40,{**self.newfiles,"_internal/raw_apbm/map.png":b"changed map"})
+        out=self.root/"direct-unsafe";out.mkdir()
+        self.assertRaises(d.RecoveryRequired,builder.build_direct_from_manifest,self.old_dir/d.BUILD,latest,out,self.notes,expected_tree=self.base["package_tree_sha256"],expected_commit=self.base["source_commit"],expected_manifest=d.digest(self.base),audit=self.audit)
     def test_original_icon_and_actual_old_pe_rejected(self):
         import struct
         ico=icon.icon_bytes();self.assertEqual(struct.unpack_from("<H",ico,4)[0],7)
