@@ -13,7 +13,7 @@ using System.Runtime.InteropServices;
 using System.Web.Script.Serialization;
 
 internal static class Launcher {
- const string ManifestSha="5ef15ed95e8d971f904fc269956b7dea362d5e56fc08834be04d1c17ef0e941f";
+ const string ManifestSha="ddafa2e0540befbf9066e8b47a8c935db34f5218ba139338607151fba7cc750c";
  const string RuntimeUrl="https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.12.16%2B20261211-x86_64-pc-windows-msvc-install_only.tar.gz";
  const string RuntimeSha="f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82";
  const long ArchiveCap=100L*1024*1024;

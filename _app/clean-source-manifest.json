@@ -1,7 +1,7 @@
 {
   "schema": "staratlas-clean-source-v1",
   "update_policy": "manual",
-  "commit": "feb05a72eb92cf45fa9a3339f405ce06aec59b10",
+  "commit": "f1460e115e811a01650637e39dfa2864e3e49acc",
   "reference_commit": "f962a6532844734b15fca96580d9c17fa26aeda7",
   "public_distribution_approved": false,
   "files": [
@@ -93,7 +93,7 @@
     {
       "path": "ap_map_overlay/app_meta.py",
       "size": 24673,
-      "sha256": "d9e9deda833275b4d361ea38b4cbf7d34f8e903eb27a25a991611d480e8884f2"
+      "sha256": "8ab2d940f17f7403466125818f88790b477610f7aed9299bca41a41b882050a5"
     },
     {
       "path": "ap_map_overlay/app_window_size.py",

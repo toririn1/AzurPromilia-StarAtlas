@@ -44,7 +44,7 @@ def build_display_version(executable: Path | None = None) -> str:
     except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError):
         return fallback
 
-PORTABLE_RELEASE_TAG = "v1.2.0-beta.122"
+PORTABLE_RELEASE_TAG = "v1.2.0-beta.123"
 DISPLAY_VERSION = (build_display_version(Path(sys.executable)) if getattr(sys,"frozen",False) else
     release_display_version(PORTABLE_RELEASE_TAG) if Path(__file__).parent.parent.name == "StarAtlas-Manual" else APP_KO_VERSION)
 ENGINE_VERSION = "1.0-d3d11-165hz-desktop"
