@@ -1,0 +1,1103 @@
+{
+  "schema": "staratlas-clean-source-v1",
+  "update_policy": "manual",
+  "commit": "feb05a72eb92cf45fa9a3339f405ce06aec59b10",
+  "reference_commit": "f962a6532844734b15fca96580d9c17fa26aeda7",
+  "public_distribution_approved": false,
+  "files": [
+    {
+      "path": "ASSET_ATTRIBUTIONS.md",
+      "size": 3843,
+      "sha256": "5c7787d61d9143886e47ed6476d812879e115c3345a75ae96c2103faf7708be0"
+    },
+    {
+      "path": "DEPENDENCY-NOTICES.md",
+      "size": 11253,
+      "sha256": "4be4456c35627f287c58796507f4538e3e0dae8c8f8e77f80361de315be6966c"
+    },
+    {
+      "path": "FORKING.md",
+      "size": 7438,
+      "sha256": "a76c8755b34348fd0f8cb1705462e784fbef4c057a5c2017ae59c3d5a708ac74"
+    },
+    {
+      "path": "LICENSE",
+      "size": 1075,
+      "sha256": "11f6849a1cf98c973268a775795ce2ceef5512cad82957f106786242fdc081f4"
+    },
+    {
+      "path": "MANUAL-LAUNCH.cmd",
+      "size": 2839,
+      "sha256": "aaad88c26596ff5544261c0c2273ff2feded87b9399b91e1e376c03b3112a3bb"
+    },
+    {
+      "path": "PUBLIC-SETUP-KO.md",
+      "size": 1238,
+      "sha256": "efa70fddc0cb8a2ab469d1b0f5a3029bed98fde2d45ae29ebcbdf98300aad29b"
+    },
+    {
+      "path": "SETUP-MANUAL.cmd",
+      "size": 70,
+      "sha256": "82e1a6d67828be7d806fb832e413867d9f3862f011229825e4c95a0a499ad290"
+    },
+    {
+      "path": "SOURCE-PROFILE-NOTICE.md",
+      "size": 1990,
+      "sha256": "19f7e55a0d849309c44767d07153419235d84036d463947992f4b921eb090520"
+    },
+    {
+      "path": "START-MANUAL.cmd",
+      "size": 68,
+      "sha256": "f10f1fc8523bbe6f6bd196a867a54ce9a0b2e22d1b544d269e2931714c08f20a"
+    },
+    {
+      "path": "THIRD_PARTY_NOTICES.md",
+      "size": 5114,
+      "sha256": "c70a3140b471dd5d59f06c5eba1368cb41bc1acc678729da77cdf2fc49d1e7b6"
+    },
+    {
+      "path": "ap_map_overlay/__init__.py",
+      "size": 102,
+      "sha256": "8272bf941551f6e82ac271a968222d84124f4564b3757a04c677e69dadc67333"
+    },
+    {
+      "path": "ap_map_overlay/ai_dialog_theme.py",
+      "size": 5847,
+      "sha256": "fb679b1a38d9fd70d1f5e53a75447eaef73779d7ac0eb2f0b37d188b961439b7"
+    },
+    {
+      "path": "ap_map_overlay/ai_flight_cost.py",
+      "size": 15207,
+      "sha256": "c25e2de5990426ed8028d50602a7aeac5ac6c189ef7de70ad612900da62390c6"
+    },
+    {
+      "path": "ap_map_overlay/ai_route_dialog.py",
+      "size": 31081,
+      "sha256": "e0b83dcfd4ec3dbad41299c19d656e39601c4c989264e99ba7d7fd98de86e049"
+    },
+    {
+      "path": "ap_map_overlay/ai_route_prompt.py",
+      "size": 8841,
+      "sha256": "6240ab37fa76377dbf8dc828a4cbb5dff15f5556d952b6b76f8a6be11cda1150"
+    },
+    {
+      "path": "ap_map_overlay/alert_drag_editor.py",
+      "size": 16067,
+      "sha256": "8f47a0126e41ac4c64de348c45f474be5e18061db696ec90297829f926734fdd"
+    },
+    {
+      "path": "ap_map_overlay/alert_layout.py",
+      "size": 4983,
+      "sha256": "3746e58ce26bbfb79542dd35f573d8d1cf08a45b53ad87e0c74af1831430cd60"
+    },
+    {
+      "path": "ap_map_overlay/app_meta.py",
+      "size": 24673,
+      "sha256": "d9e9deda833275b4d361ea38b4cbf7d34f8e903eb27a25a991611d480e8884f2"
+    },
+    {
+      "path": "ap_map_overlay/app_window_size.py",
+      "size": 5450,
+      "sha256": "db206ed69d8de0cd636428e986377950c503630be5b9d108e73260d88dbaffb4"
+    },
+    {
+      "path": "ap_map_overlay/asset_readiness.py",
+      "size": 4296,
+      "sha256": "bbd9b239db5856ca732745b626c856119dfb355fd416f7f82529304daded1276"
+    },
+    {
+      "path": "ap_map_overlay/build_lineage.py",
+      "size": 10526,
+      "sha256": "be4469bfcf6f166a5e75126c0769e279bb55ffc0caea434eab8d9f856583fc88"
+    },
+    {
+      "path": "ap_map_overlay/camera_anomaly_trace.py",
+      "size": 9325,
+      "sha256": "ff7b766b89326846c368a9661ed6c8193ea82f1e24d8810730afca70c02089b4"
+    },
+    {
+      "path": "ap_map_overlay/camera_auto_diag.py",
+      "size": 9464,
+      "sha256": "3732603dbc4863d6c4f0813120f0a7716694c0433554f532b8ef942c24abc468"
+    },
+    {
+      "path": "ap_map_overlay/camera_diagnostic.py",
+      "size": 11002,
+      "sha256": "5c47d77c0d3db06fbecb9aed8b8e3c92e0689832df97a6e9b121c5eb6112f69a"
+    },
+    {
+      "path": "ap_map_overlay/camera_reference.py",
+      "size": 2450,
+      "sha256": "6d40e18d0aa1afad7a4973e8d9874be78a0788cbc0dce0eed981a208cd920c86"
+    },
+    {
+      "path": "ap_map_overlay/camera_residual_trial.py",
+      "size": 5845,
+      "sha256": "113f59dcb046b423abddcf9842f2db7131db9d2481391adc6ae9c51b53931add"
+    },
+    {
+      "path": "ap_map_overlay/camera_scalar_trace.py",
+      "size": 8946,
+      "sha256": "e2128d33616455ecc6239aa7bc52e312643e5ba209ae0f1bbc9dcd36d8bf553d"
+    },
+    {
+      "path": "ap_map_overlay/capture_restart.py",
+      "size": 5358,
+      "sha256": "6851166347763cf56894d42e0d5eaca83d3377867c9d70676b981867096c24ee"
+    },
+    {
+      "path": "ap_map_overlay/capture_visibility.py",
+      "size": 3432,
+      "sha256": "e0a87ebde710967a3f6c71651ce5c4a1f0b667f49198838893fa8b037e03531d"
+    },
+    {
+      "path": "ap_map_overlay/chest_evidence.py",
+      "size": 12417,
+      "sha256": "20617bd1c815d34042874ea636887749c2ecde6811950d239344e55dfb02788f"
+    },
+    {
+      "path": "ap_map_overlay/collectible_compass.py",
+      "size": 13943,
+      "sha256": "e0051f858df09aa7f6f376505d124c367419af8969d36ecd3167eb204c0dd63d"
+    },
+    {
+      "path": "ap_map_overlay/collectible_ring_render.py",
+      "size": 5440,
+      "sha256": "60b327f116338bae2f34b74cca83a8b646f9aba29bc7dcf720d3b095e92150ce"
+    },
+    {
+      "path": "ap_map_overlay/compact_home.py",
+      "size": 24299,
+      "sha256": "2399160ff3ed6b93c2ebda2742ebf301fe5c3b43650dde658cb975cc87984716"
+    },
+    {
+      "path": "ap_map_overlay/connection_recovery.py",
+      "size": 3268,
+      "sha256": "1ec835a463fc65f999f377309c49ba9ed9f27d8e073a507299abde27d23fca72"
+    },
+    {
+      "path": "ap_map_overlay/contextual_help.py",
+      "size": 11724,
+      "sha256": "e6ce1e730b9dd29fa61557ca95a9e1bd86645ef3f5226b6ba96600d58b9cf7dc"
+    },
+    {
+      "path": "ap_map_overlay/control_hub_window.py",
+      "size": 307384,
+      "sha256": "efee140fcdcf59339f78b563ff274e00059100afdf24ff9dcce7012bc5f76503"
+    },
+    {
+      "path": "ap_map_overlay/d3d11_compositor.py",
+      "size": 91164,
+      "sha256": "2f591e28cc9c6252f2d57e27189944569b677ee5aa2fb1ca0352a4f1a78888ef"
+    },
+    {
+      "path": "ap_map_overlay/daily_preview_dialog.py",
+      "size": 3421,
+      "sha256": "e100e2432f6595287b3f1dc06a1d895a2eff06bf0f4fc6aa2d67a8aa3d871fff"
+    },
+    {
+      "path": "ap_map_overlay/daily_route_status.py",
+      "size": 1319,
+      "sha256": "789f7cca0031f76824016f53e62583561795e560a1e8404105623f9121231fd6"
+    },
+    {
+      "path": "ap_map_overlay/database.py",
+      "size": 84804,
+      "sha256": "7d9fe4e92de655326fc616da38443c19857b26a89ed60d1d56888be2fdabe1b3"
+    },
+    {
+      "path": "ap_map_overlay/desktop_theme.py",
+      "size": 982,
+      "sha256": "99be36640fdb0d8f5697c8431c351254d9cd4dce57ca94d3a3929dad277b1a46"
+    },
+    {
+      "path": "ap_map_overlay/diagnostics.py",
+      "size": 49219,
+      "sha256": "957c4041f077617016443b428de59ca1e1de07819f8bc5df106dda1bece44911"
+    },
+    {
+      "path": "ap_map_overlay/display_atlas.py",
+      "size": 2217,
+      "sha256": "3535b742d5483ca5fea92cc05a40b28e0d3a273b364fbb6e142e9d812c08561a"
+    },
+    {
+      "path": "ap_map_overlay/display_settings_preview.py",
+      "size": 5967,
+      "sha256": "a851c1f8f38c146a7a7d5064af78aa4cb26f1e62dbd598636f870428b1a6e00c"
+    },
+    {
+      "path": "ap_map_overlay/displayed_acquisition.py",
+      "size": 5145,
+      "sha256": "5d7248eac0381bba17e079cd6bf7f79b0ebe3e56a4cf067ea5a488eb215aff63"
+    },
+    {
+      "path": "ap_map_overlay/easy_route_core.py",
+      "size": 11525,
+      "sha256": "f535af45800dd8c8d96a7ba2ef904021d04adcfe8289c14af3aab86a75a75b6d"
+    },
+    {
+      "path": "ap_map_overlay/easy_route_dialog.py",
+      "size": 91295,
+      "sha256": "d489ad3290e21b340c5a54a6fe808e7bc6605d9cfc99a7b383a120cba13a8476"
+    },
+    {
+      "path": "ap_map_overlay/exact_route_import.py",
+      "size": 10020,
+      "sha256": "fc0edd57162af3b0f836e8e47067dc717f32c562dd6fdcd1c151854bfc630121"
+    },
+    {
+      "path": "ap_map_overlay/exploration_preview.py",
+      "size": 5775,
+      "sha256": "6672f4399f8a15ed9cfef0326510560cb7274509cf46a45c144f072155096998"
+    },
+    {
+      "path": "ap_map_overlay/farm_timer.py",
+      "size": 9726,
+      "sha256": "70e2d78d1503f15543ee6d21050f392eb106315b675cafdf2e428add73c2228f"
+    },
+    {
+      "path": "ap_map_overlay/farm_timer_dialog.py",
+      "size": 8374,
+      "sha256": "918b987930a953c5e9152fd4591f1b464f88c26ba88632db9fb8690dcba4c317"
+    },
+    {
+      "path": "ap_map_overlay/feature_modules.py",
+      "size": 6141,
+      "sha256": "3530d7dda61c03b2e43810398e997ca6b3348cf0e9a8ee9b6b176153ec474767"
+    },
+    {
+      "path": "ap_map_overlay/first_use.py",
+      "size": 1250,
+      "sha256": "dcb945d1489c919c593ae2ef2b8b9510fc500ac718832c624fd93764b5319202"
+    },
+    {
+      "path": "ap_map_overlay/flight_route_support.py",
+      "size": 4593,
+      "sha256": "3d2779e8d79e4979896081d55968a1c50c650c05549bc583e222bdc02ea35f8b"
+    },
+    {
+      "path": "ap_map_overlay/floating_map.py",
+      "size": 12835,
+      "sha256": "17e98d5c665ec0662a363a577ccd85a896b4203360699de745c2052881998a7a"
+    },
+    {
+      "path": "ap_map_overlay/font_ko.py",
+      "size": 2327,
+      "sha256": "30991869bbc593da6a4656d267440fb9a85b23749082a47e99887851094f89f3"
+    },
+    {
+      "path": "ap_map_overlay/game_menu_mode.py",
+      "size": 1046,
+      "sha256": "d6bf492e7c3c19afbaf6ba1a9e768b7e6265f5cb193498963835a9d3c9397a19"
+    },
+    {
+      "path": "ap_map_overlay/gamepad_navigation.py",
+      "size": 4649,
+      "sha256": "0e15c08adbd80a44223ba3aa5e2c6e9a2a81442cb6c4a2fdbcd8587177683bc1"
+    },
+    {
+      "path": "ap_map_overlay/gamepad_runtime.py",
+      "size": 11970,
+      "sha256": "3f924ddf5578db2434b59a0f46435534596e3c2b8acaa450fa66e7dfbe2ab21e"
+    },
+    {
+      "path": "ap_map_overlay/gps_router.py",
+      "size": 97658,
+      "sha256": "0f873ada3d1c69fb03985344bb776243c377f2652a8424e707d5c9124cade3a9"
+    },
+    {
+      "path": "ap_map_overlay/gpu_overlay_controller.py",
+      "size": 222882,
+      "sha256": "23bdc60cc1cc04c35b8d9423e5bedb2b2e3640492b95332edaaaf31963391ffd"
+    },
+    {
+      "path": "ap_map_overlay/guidance_route_export.py",
+      "size": 7013,
+      "sha256": "07ee2c3f68946c1fe263de82c2b43afd344fca9a55b2b388cd6f272121779531"
+    },
+    {
+      "path": "ap_map_overlay/guidance_route_export_dialog.py",
+      "size": 7216,
+      "sha256": "5bb27cf9f8b20bdc4dd0bb3947c5de6b00992dd6097ba14d4f42305c927ea43e"
+    },
+    {
+      "path": "ap_map_overlay/guide_reference_dialog.py",
+      "size": 5024,
+      "sha256": "dc7851f0ab9879e722aa5a396e2ace2923cb65eb67714d0c8e121f65202db8b3"
+    },
+    {
+      "path": "ap_map_overlay/guide_reference_preferences.py",
+      "size": 5385,
+      "sha256": "d79c2c3065c12e0d7b20aeb8c0be2103abde1496cf339b12e25edd762bdf0d68"
+    },
+    {
+      "path": "ap_map_overlay/guide_shared_import.py",
+      "size": 11673,
+      "sha256": "154c9bb3f5bd4b4eecb9954a196d5f280edd389e332e89fa6863d39f4405fd72"
+    },
+    {
+      "path": "ap_map_overlay/guide_terrain.py",
+      "size": 8822,
+      "sha256": "238f25278bbc239331f70e173a4b1cd7f51b3d8df9856857f7157d21040bac26"
+    },
+    {
+      "path": "ap_map_overlay/hotkey_diagnostics.py",
+      "size": 6784,
+      "sha256": "e85be851ccdf03685402f945b6a9c49b463e6fa702811294c71c3e5cc16bb4f5"
+    },
+    {
+      "path": "ap_map_overlay/hotkeys.py",
+      "size": 7079,
+      "sha256": "984aec9031da31741379f5c72d7fc77bf26ed3e867aba38e337ed1ecf115744a"
+    },
+    {
+      "path": "ap_map_overlay/hub_reflow.py",
+      "size": 4362,
+      "sha256": "bf894427da34bd6da929add98992669416da76501b5b235cbe4fc2784c3b6431"
+    },
+    {
+      "path": "ap_map_overlay/kibo_chime.py",
+      "size": 4383,
+      "sha256": "a152fcc39014ec61e326a1bf7c291132a9d2fc1daac08a1372e75e2b94cd0ba3"
+    },
+    {
+      "path": "ap_map_overlay/kibo_preset_core.py",
+      "size": 11571,
+      "sha256": "ca54ec166ff08526a648fc490bfff86e052a22a70a103b24efde41ba4cf06d4a"
+    },
+    {
+      "path": "ap_map_overlay/kibo_preset_dialog.py",
+      "size": 5109,
+      "sha256": "336bc05515399a0e88988b8483821dc7b22ae66b6bfddf76508a3d23fd8069c3"
+    },
+    {
+      "path": "ap_map_overlay/kibo_render.py",
+      "size": 9464,
+      "sha256": "4667446daa38cdcb5885599657a8023731cea15a641e21612b9562904f91d0ca"
+    },
+    {
+      "path": "ap_map_overlay/lane_marker_guard.py",
+      "size": 3796,
+      "sha256": "ec31213c3a357da44b50876abafb8d66fc95555da022be89bfe5f9efc6e5679f"
+    },
+    {
+      "path": "ap_map_overlay/launcher_refresh.py",
+      "size": 189,
+      "sha256": "5981c53dd6f9262293fa1336171dd9901c225c1f418356f69a7d88a803880eba"
+    },
+    {
+      "path": "ap_map_overlay/live_route_eta.py",
+      "size": 27703,
+      "sha256": "4f7fac9df7d6fd3528c92549a9a562016889b80ada043e43cffd4127b064ead3"
+    },
+    {
+      "path": "ap_map_overlay/local_family_index.py",
+      "size": 9517,
+      "sha256": "f3ee2c3e23e93b4fb35a7e7f7ec6edae50b218a56cd381108158a144d382d20c"
+    },
+    {
+      "path": "ap_map_overlay/local_kibo_icons.py",
+      "size": 3140,
+      "sha256": "d7f4d4df113e1f85dfd2e313f08758e2e6c644becdf8387f264beb80faae3529"
+    },
+    {
+      "path": "ap_map_overlay/localization_ko.py",
+      "size": 11328,
+      "sha256": "a707b229138d6867613829ff1662e1258af814d56375f952b3daafce166bea56"
+    },
+    {
+      "path": "ap_map_overlay/ls_diagnostic.py",
+      "size": 8134,
+      "sha256": "660737028e2433b7c9ff6bdfbb11eb7485727236b9879ca4e53f56af6d8eb9a0"
+    },
+    {
+      "path": "ap_map_overlay/manual_public_update_ui.py",
+      "size": 3129,
+      "sha256": "944eb2e1d9ba3b12ec0baf14bdbe2c608bc6b0779cdede4c3fa85b92b92c490a"
+    },
+    {
+      "path": "ap_map_overlay/manual_route_queue.py",
+      "size": 9301,
+      "sha256": "661e0dd2b01ba374e8b1831c9b776963475eccf2c733822153d2a695352c8fb4"
+    },
+    {
+      "path": "ap_map_overlay/manual_route_queue_dialog.py",
+      "size": 13140,
+      "sha256": "b44f09f5c58a3438c8ce13c78dea659b464346de3901d0d260b90abe736638d2"
+    },
+    {
+      "path": "ap_map_overlay/manual_warp_preferences.py",
+      "size": 3383,
+      "sha256": "53cc65729f206bd6549844cbb663e8c210bbb18f4a9592b859bfccf7c2f90245"
+    },
+    {
+      "path": "ap_map_overlay/manual_warp_route.py",
+      "size": 13086,
+      "sha256": "97993b94607815bbc9a5fad04769ffff0149cf1a8a687968d9e110709576de0b"
+    },
+    {
+      "path": "ap_map_overlay/map_quick_tools.py",
+      "size": 66299,
+      "sha256": "5ba547415405accf5e99f6bff44205689585a46e136f05e424d61ff7163fb0b2"
+    },
+    {
+      "path": "ap_map_overlay/marker_size_dialog.py",
+      "size": 3542,
+      "sha256": "b234771c2cd2fa2e5ab70f986265be143d17d808ff2ebb7b000e4b438eed18c5"
+    },
+    {
+      "path": "ap_map_overlay/marker_sizes.py",
+      "size": 363,
+      "sha256": "585628578a869228a168598ddd384e4b43a7d1901e108da507d7209911b6d2d5"
+    },
+    {
+      "path": "ap_map_overlay/mcp_draft.py",
+      "size": 3185,
+      "sha256": "94678fd40c40a9e9be1cb8e8946dd691688019a9835f3b9a9de482f7a8d98664"
+    },
+    {
+      "path": "ap_map_overlay/mcp_static_catalog.py",
+      "size": 9307,
+      "sha256": "a80001a661e61ed6ead0e39656a4c0ec093f6d925f6ae456fe52be17f8986ffb"
+    },
+    {
+      "path": "ap_map_overlay/mcp_stdio.py",
+      "size": 6319,
+      "sha256": "ae65133043fb9ddbbc8daed02cf713f5d672e879a4fa84a8f0f529501672f336"
+    },
+    {
+      "path": "ap_map_overlay/mcp_tools.py",
+      "size": 10883,
+      "sha256": "66900af8274a0feff3f863a1df92c26b8701d10cb3d8de3e9eb12cad32a17c0f"
+    },
+    {
+      "path": "ap_map_overlay/minimap_visual_hold.py",
+      "size": 10101,
+      "sha256": "8a646c2419a16d56cbb712c09f5e36b219b3cf2bef7bb2076edb744da81964d7"
+    },
+    {
+      "path": "ap_map_overlay/modules/__init__.py",
+      "size": 281,
+      "sha256": "6512d33839dcd1f8af233271a10a803fe73f7260a204f7823b2a211202ed5b93"
+    },
+    {
+      "path": "ap_map_overlay/modules/detect_radius.py",
+      "size": 1658,
+      "sha256": "329ea06ef9e2ba62bf0c8f123692076d2e37c841a93bb0bd4dc307a0019f19b3"
+    },
+    {
+      "path": "ap_map_overlay/modules/free_follow_compass.py",
+      "size": 7088,
+      "sha256": "98c810f0ecf5695b8c1e8c10a58d1af068c5464eaceb13b563d5a139b2d7b169"
+    },
+    {
+      "path": "ap_map_overlay/modules/quiet_hud.py",
+      "size": 251,
+      "sha256": "9c31c06c55ca39efa0d0f2e8453d093a862b5f09005034c8ca25e3cf3da3545c"
+    },
+    {
+      "path": "ap_map_overlay/modules/route_editing.py",
+      "size": 5302,
+      "sha256": "88c7266da7d2623dba9d0d6161f80a4d979765e0fa2a548c230d637cbd935053"
+    },
+    {
+      "path": "ap_map_overlay/modules/route_reverse.py",
+      "size": 1427,
+      "sha256": "fbc70d36dc71a316fe2229d849ef1501c8edc5579ec79d09bc4aae09bad31284"
+    },
+    {
+      "path": "ap_map_overlay/modules/route_segments.py",
+      "size": 2865,
+      "sha256": "92f05bc9f0736641f51f470a81f730ea8599d5eb22fcc7e6da94208884f55361"
+    },
+    {
+      "path": "ap_map_overlay/modules/sweep_footprint.py",
+      "size": 13984,
+      "sha256": "c3b1c7e2b1c7009de007f957054d065bafd7d9dbe8296c5e403855e172fed77c"
+    },
+    {
+      "path": "ap_map_overlay/modules/workshop_author.py",
+      "size": 3224,
+      "sha256": "facd471e425139ffcd3dc095606f66aec7f90eb7f07d8e0be10c227ec11c319c"
+    },
+    {
+      "path": "ap_map_overlay/named_filter_sets.py",
+      "size": 10037,
+      "sha256": "dc726e053cac3074b9fb31aeb0430e31548d5ad45e84b5dde5031b71b6439e22"
+    },
+    {
+      "path": "ap_map_overlay/named_filter_sets_dialog.py",
+      "size": 8207,
+      "sha256": "189c14be7a974d97855cb85397b25311e0bff09b42146d561a46df77eb5550b4"
+    },
+    {
+      "path": "ap_map_overlay/native_desktop_tray.py",
+      "size": 2661,
+      "sha256": "36c2f98d1a94ae53e82d4f83f59cee1bf96c0cb61eec77cc9bf613bab6c3a8d9"
+    },
+    {
+      "path": "ap_map_overlay/native_filter_picker.py",
+      "size": 12719,
+      "sha256": "53700e7d5ee8c5cb347b4dd67280cf805477b8e80fdfff4e0803df3eb62a98d8"
+    },
+    {
+      "path": "ap_map_overlay/native_map_dialog.py",
+      "size": 180662,
+      "sha256": "3d4cfbb70baf4ac6657915d1ee5dd93ebf305beace201f2fa35a76e27c5287b4"
+    },
+    {
+      "path": "ap_map_overlay/native_route_editor.py",
+      "size": 11890,
+      "sha256": "75de4ad08dacfa87e59f180f293789d1e7f40f75df82336638b2898a08493e6b"
+    },
+    {
+      "path": "ap_map_overlay/navigation_hud.py",
+      "size": 19772,
+      "sha256": "a7c55b3dfbeedb4fed4771aa737fbdb5e99d8130c9c0ec1e89697c01e01245d8"
+    },
+    {
+      "path": "ap_map_overlay/nearby_hint.py",
+      "size": 15186,
+      "sha256": "58aaa81c28377d13e6851a255d575cfd41c8e4f209077a5b6d104a85e987d8e5"
+    },
+    {
+      "path": "ap_map_overlay/nearby_vector.py",
+      "size": 3968,
+      "sha256": "575121d67781795f21d35548faa1687621b24da8e55160d4b3e965288a7f3cd2"
+    },
+    {
+      "path": "ap_map_overlay/novice_panels.py",
+      "size": 12824,
+      "sha256": "001bb43e4b04968db0dfbba9e7114d2a05eb51df8ae7f8c6883fe3ecb1727541"
+    },
+    {
+      "path": "ap_map_overlay/overlay_visibility.py",
+      "size": 1509,
+      "sha256": "1602d6ab0c300b9c44e8f2af7cc43e53809a07b727dae48bbd639604c59a7e4f"
+    },
+    {
+      "path": "ap_map_overlay/portable_activation.py",
+      "size": 6187,
+      "sha256": "15292447d9709b6be57b23d78ad2e5e60cfcdec10480924aced2b1abecc297a5"
+    },
+    {
+      "path": "ap_map_overlay/portable_catalog.py",
+      "size": 803,
+      "sha256": "8700e9dce6e395fc157c30b3726eef04bbbec0434a155bfe2cc7002732ea7923"
+    },
+    {
+      "path": "ap_map_overlay/portable_cleanup.py",
+      "size": 12457,
+      "sha256": "50b954187933daf6fae6325189f2c30fd9740a05702c6102fec3a2ed3f692a11"
+    },
+    {
+      "path": "ap_map_overlay/portable_delta.py",
+      "size": 16190,
+      "sha256": "2afdf474b46ff45b842a12168f40cb23ae8616b179b7a13a477e3756225e6d0e"
+    },
+    {
+      "path": "ap_map_overlay/portable_update.py",
+      "size": 9008,
+      "sha256": "ba8f7eaa1d70a3bd8b2a38540e9fc7c58671120b2482188d8e69a7d07a79725b"
+    },
+    {
+      "path": "ap_map_overlay/portable_update_controller.py",
+      "size": 14116,
+      "sha256": "0b5dbedac5e440e99b335c3badf00e802625b5a44afb74c2bae97f0b4195f4d2"
+    },
+    {
+      "path": "ap_map_overlay/position_candidate_gate.py",
+      "size": 3516,
+      "sha256": "837778f839d98a48e8598845115248745a16f81c07c502ac56fd41d08bc1ece0"
+    },
+    {
+      "path": "ap_map_overlay/preview_channel.py",
+      "size": 3845,
+      "sha256": "22efc00b524b863e9beb49631d5f04ea735a02da3ca53d7acc8bc8ecd3ccc442"
+    },
+    {
+      "path": "ap_map_overlay/profiles.py",
+      "size": 8004,
+      "sha256": "8c29972556c2ceb463c2c6c16dd367337ac421c8762f0491f244864185bb88ae"
+    },
+    {
+      "path": "ap_map_overlay/proxy_continuity.py",
+      "size": 3385,
+      "sha256": "efb49985ab20a20f7d909a2d29a1e0c30311a750e0b6026c68562086420bf123"
+    },
+    {
+      "path": "ap_map_overlay/public_route_catalog_dialog.py",
+      "size": 140783,
+      "sha256": "fb806653f501bd4be6ad9eb03bfe412810d36af1c3a51e9dc65fbaa3d1769d95"
+    },
+    {
+      "path": "ap_map_overlay/qt_overlay.py",
+      "size": 75937,
+      "sha256": "ef7c9fad593f51697e2c9bf9808d6010e51c039a5416fa41f7e224d78ae16a32"
+    },
+    {
+      "path": "ap_map_overlay/rare_estimate_ui.py",
+      "size": 9595,
+      "sha256": "51cb6091fca72612979572a374ad23f6b0c5b24c906af9b0096a68b4d762e375"
+    },
+    {
+      "path": "ap_map_overlay/rare_estimates.py",
+      "size": 6055,
+      "sha256": "05a8746b0fb9a4c433c0d5d72caec9a95666adf274f3638bf5107746a7b8b583"
+    },
+    {
+      "path": "ap_map_overlay/rare_live_diag.py",
+      "size": 14132,
+      "sha256": "39c89521709361e33cd8e1df24a2264837888bcc3886a112e71d8c2522eae0e5"
+    },
+    {
+      "path": "ap_map_overlay/rare_rim_proposal.py",
+      "size": 2577,
+      "sha256": "39e43f5b8957b33b33b6063bf4a723f21252508b94ab0a41047989886153b5ae"
+    },
+    {
+      "path": "ap_map_overlay/raw_input_atw.py",
+      "size": 15752,
+      "sha256": "94b7df999c92d4ce4416ed2266fac546ead68d34863702a6a77abc6f5c0bdfd3"
+    },
+    {
+      "path": "ap_map_overlay/recent_route_drafts.py",
+      "size": 7773,
+      "sha256": "a08b659ee5d33e0cd60ac763b999ee7d2c08af1d07c1f2848824be1e38bf217b"
+    },
+    {
+      "path": "ap_map_overlay/region_import_dialog.py",
+      "size": 7119,
+      "sha256": "67cd2dbfb4b765bd3911db9163404895131cd0b95e518330ea1add590297a3fa"
+    },
+    {
+      "path": "ap_map_overlay/region_progress_plan.py",
+      "size": 6024,
+      "sha256": "1a2b7ffd5d41f5509ac75e4954497bfdee27c8c783584ac910921db20d8b7927"
+    },
+    {
+      "path": "ap_map_overlay/regional_import_service.py",
+      "size": 7430,
+      "sha256": "d22b5e259822b7b70069d629981625e3cd73d6e2df41a0e36e0a0695932c1b8b"
+    },
+    {
+      "path": "ap_map_overlay/release_channel.py",
+      "size": 12557,
+      "sha256": "a38f5b9777d08b7d1d368a85dd2bc4124b643f377b2c281367294130b68d4565"
+    },
+    {
+      "path": "ap_map_overlay/reset_recommendation_dialog.py",
+      "size": 7176,
+      "sha256": "90ee98505c1be9772417e6d9a4cd428aa3c0912a907edfcbba818cdec034319f"
+    },
+    {
+      "path": "ap_map_overlay/reset_run_dialog.py",
+      "size": 6242,
+      "sha256": "ddf54ac6ba5b810be29770fa928ad6f059d08bb5e51802b109b79c35ad018dee"
+    },
+    {
+      "path": "ap_map_overlay/reset_run_recommendations.py",
+      "size": 4518,
+      "sha256": "1a223d8271ef9978cde56b2796984dae8c3e5ada96788546cf7a3e6402dfe6d7"
+    },
+    {
+      "path": "ap_map_overlay/route_catalog.py",
+      "size": 8802,
+      "sha256": "8cfce7b2dc3df096a3a0c516cfb792268adb3651d0589910820933cb0dfb6508"
+    },
+    {
+      "path": "ap_map_overlay/route_catalog_bookmarks.py",
+      "size": 3244,
+      "sha256": "905e1f727399e0675a066fcb0d3a7740a4de020b5dcd8eae0d8a6970c090d559"
+    },
+    {
+      "path": "ap_map_overlay/route_catalog_metadata.py",
+      "size": 4407,
+      "sha256": "ddfadf2a06179c5eb1ba6c40174ac748a649348fed7a08c29f93ad29a3da7ff6"
+    },
+    {
+      "path": "ap_map_overlay/route_eta.py",
+      "size": 7055,
+      "sha256": "e90ac2c4706a01b122d93c44733666202639806cd63ec5ddf676eb6273baa1ba"
+    },
+    {
+      "path": "ap_map_overlay/route_labels_ko.py",
+      "size": 3173,
+      "sha256": "8700c953166786b13535bcb02bb44fdb61860e0d5d019df5edd52b7bb7565248"
+    },
+    {
+      "path": "ap_map_overlay/route_list_resize.py",
+      "size": 7033,
+      "sha256": "94c65a4323613de29f6ee3a613be5f71384a17438ebbe8954322ce7b8b8bfe5b"
+    },
+    {
+      "path": "ap_map_overlay/route_navigation.py",
+      "size": 12253,
+      "sha256": "5e0605b20eb2cf96a8106a72c97ee24478be7418158a7cd13226896e8a11363f"
+    },
+    {
+      "path": "ap_map_overlay/route_preview_coverage.py",
+      "size": 2997,
+      "sha256": "11ec2587cd45eeec5731a313c4e8232f1ce73b020e41deede45d2017e76bc1e9"
+    },
+    {
+      "path": "ap_map_overlay/route_preview_inventory.py",
+      "size": 1135,
+      "sha256": "f5b8914fcde3a9437eaff3f1c4cfe6510b2948eb08d8ac2fa73282da83ee4253"
+    },
+    {
+      "path": "ap_map_overlay/route_save_location.py",
+      "size": 2702,
+      "sha256": "ef9f453e8438ec3fdaab0949d8f3788c22bd0fe4227a008ba4b1aebf5db0afba"
+    },
+    {
+      "path": "ap_map_overlay/scene_policy.py",
+      "size": 2529,
+      "sha256": "247172d682e9ac41e8e3e9ff74468318bd79f0393459ae6253c36c3ddf60b105"
+    },
+    {
+      "path": "ap_map_overlay/semantic_alert.py",
+      "size": 4526,
+      "sha256": "e10fc56783c7865945ba9f36f668c2061cf4ff3cbdbc80286d0e0e038fd13cca"
+    },
+    {
+      "path": "ap_map_overlay/settings_scene.py",
+      "size": 2569,
+      "sha256": "09f30982e351033adaa06cbb2c5dde5feb32857489b6b19de0ab98d76a33858f"
+    },
+    {
+      "path": "ap_map_overlay/shared_route_import_dialog.py",
+      "size": 8470,
+      "sha256": "a0583373749bcb0684b0397131a9bcd8ca6df8d3e88b04790d7c6d1c41e81307"
+    },
+    {
+      "path": "ap_map_overlay/shared_route_snapshot.py",
+      "size": 13092,
+      "sha256": "7f14405af8f95d39821f44b3bdd7376d07baac55588504274e4def7b15e04546"
+    },
+    {
+      "path": "ap_map_overlay/special_visual_episode.py",
+      "size": 6056,
+      "sha256": "31b558dd5798b6df34c5a16377f6459e58a4189c036626c7666e11a6a91a50ae"
+    },
+    {
+      "path": "ap_map_overlay/star_compass.py",
+      "size": 56694,
+      "sha256": "a32bd79e576bed773b18274717af96ccaf33bb19c4a90050179d36fcdb3f6900"
+    },
+    {
+      "path": "ap_map_overlay/star_compass_render.py",
+      "size": 17899,
+      "sha256": "4684cf23071bfa1d4cb76e66ab9073fb1cc5094e2487e3a429b58aa03e5ba3fd"
+    },
+    {
+      "path": "ap_map_overlay/staratlas_route_files.py",
+      "size": 2380,
+      "sha256": "ea77c455370b0abd3b7a1c2b42ffbd145c23109b01132675d681234362aaf12b"
+    },
+    {
+      "path": "ap_map_overlay/startup_readiness.py",
+      "size": 6842,
+      "sha256": "528dc3463ae140a6f9c6afab7de3ddab227fde60a2a0450d7430b911ca9080dd"
+    },
+    {
+      "path": "ap_map_overlay/startup_recovery.py",
+      "size": 8877,
+      "sha256": "2ac3e4b68e61305bcd543264541ce39baa003963eff72b61b233ebc9e10c2aaa"
+    },
+    {
+      "path": "ap_map_overlay/static/app.js",
+      "size": 169830,
+      "sha256": "da4ac6e58d4ea5c2ad48ae8236a6f4a78156da58b0dc92453d3279e1b144fa89"
+    },
+    {
+      "path": "ap_map_overlay/static/assets/ai_check.svg",
+      "size": 192,
+      "sha256": "5b262f325bf8130d958789dac857bb6da6140720dae2d19125b954d1ae135bc1"
+    },
+    {
+      "path": "ap_map_overlay/static/assets/ai_chevron_down.svg",
+      "size": 190,
+      "sha256": "d113a32b3fbc7b54784feb149713626c83a6aa194ed4386ff5768a59038f75ea"
+    },
+    {
+      "path": "ap_map_overlay/static/assets/ai_chevron_up.svg",
+      "size": 191,
+      "sha256": "0aff0ebf147fffd2541bd1fe0a23d8fb56a4bb93d5166ea8592a3577e20eae0b"
+    },
+    {
+      "path": "ap_map_overlay/static/index.html",
+      "size": 27116,
+      "sha256": "54d9c02b0c6b1babc0b3f09b30f389145a0f4ebb8fe6c256401df8dccc564aec"
+    },
+    {
+      "path": "ap_map_overlay/static/modules/detect_radius.js",
+      "size": 3543,
+      "sha256": "3853f23a4b73cae6bd613bc58def86af3a5d4f867cf80377280b256d88c4ccca"
+    },
+    {
+      "path": "ap_map_overlay/static/modules/local_api.js",
+      "size": 635,
+      "sha256": "b91a30fef64aa8f1e6116363b92906845f06bf38493a6e4ee6c69c07ed42e7cf"
+    },
+    {
+      "path": "ap_map_overlay/static/modules/workshop_author.js",
+      "size": 11298,
+      "sha256": "e40f72a5129725eb4de2b2142801b912a517b442f0a628db46289f659617457b"
+    },
+    {
+      "path": "ap_map_overlay/static/style.css",
+      "size": 49844,
+      "sha256": "1a4d60cfb6392fdde5b748d68fbd4c6ce78ddc3e97701513af86312d0d55b9aa"
+    },
+    {
+      "path": "ap_map_overlay/target_height_cue.py",
+      "size": 8892,
+      "sha256": "52b622a53bc9e83472fedbeff6d9dc67f4af780a3a85c02a7674c1c3a5a713c1"
+    },
+    {
+      "path": "ap_map_overlay/toast_display.py",
+      "size": 7549,
+      "sha256": "b1f6b62f8b65f510105ad30b7ba79ca40dbe26d4d2ff2ef919cc9771b2c256b0"
+    },
+    {
+      "path": "ap_map_overlay/tracking_status.py",
+      "size": 4098,
+      "sha256": "539e40722c60261774803030dcabffbc8481afaf7c7756131029fda90e017c9c"
+    },
+    {
+      "path": "ap_map_overlay/ui_text_ko.py",
+      "size": 14546,
+      "sha256": "bd2759bb69badaa5ef2d70d036f12a2027e1b81c90ea33b9689afc588e3cce62"
+    },
+    {
+      "path": "ap_map_overlay/ui_text_scale.py",
+      "size": 7267,
+      "sha256": "06b6b9df16cc63996e2703ceab3e2f8c9436c544fb769b5396520a7546a2755f"
+    },
+    {
+      "path": "ap_map_overlay/update_checker.py",
+      "size": 7655,
+      "sha256": "6e6748e6eaa6f7d19766b8b55ed2abb8d8a74b688156acc3b0724bf3a925c8ab"
+    },
+    {
+      "path": "ap_map_overlay/update_error_state.py",
+      "size": 3023,
+      "sha256": "4fcc73832261b09324d1fa7dee6075f577c66d83d213f85ca0e7382786b72a05"
+    },
+    {
+      "path": "ap_map_overlay/update_hud.py",
+      "size": 5717,
+      "sha256": "fc2194b010a0b317a07da6743398b32b4330a9692ae13b2143825f8131cfc4d4"
+    },
+    {
+      "path": "ap_map_overlay/update_restart_wait.py",
+      "size": 2301,
+      "sha256": "77c64e5d7c2760a3b6f88829ff6e21944b9049c9c573b683e31abe0512fb73d7"
+    },
+    {
+      "path": "ap_map_overlay/update_strip.py",
+      "size": 28614,
+      "sha256": "ce285316d81e69a24aabe5f1616bc7af1a96f7100c6a1f8e2e87d5e21d214d9a"
+    },
+    {
+      "path": "ap_map_overlay/vibe_adapter.py",
+      "size": 6183,
+      "sha256": "7d8785cd313a175d69e2b435752899f8c97c324519bff3d01b9cea2a008eb4d9"
+    },
+    {
+      "path": "ap_map_overlay/vibe_import_dialog.py",
+      "size": 7225,
+      "sha256": "04ddf1bbb6a138f11d5552d76f017b0ca94e577f2dbbd925c3c3081c5ba7cf2f"
+    },
+    {
+      "path": "ap_map_overlay/vibe_import_service.py",
+      "size": 6923,
+      "sha256": "4d521a368a73fcb29efa1b60717d515a08103dd18c3a37fa8bedb8a9a7bef9ee"
+    },
+    {
+      "path": "ap_map_overlay/vibe_shared_routes.py",
+      "size": 6111,
+      "sha256": "df2e37f78680e42d7489b4403f61521c4889a34b04470d01205b045996c70393"
+    },
+    {
+      "path": "ap_map_overlay/vision_engine.py",
+      "size": 189640,
+      "sha256": "fb788c435786df2dbd812385b320745ab683ac4dd805b12a9df2ac4895e95556"
+    },
+    {
+      "path": "ap_map_overlay/web_security.py",
+      "size": 2818,
+      "sha256": "6b7990b0ddf4d49c203d0e4c03efa97de507edfd22ef3eeba1abc43cb13cd7b7"
+    },
+    {
+      "path": "ap_map_overlay/web_server.py",
+      "size": 29556,
+      "sha256": "f11b593be6195530af31847cd0f345d2f1c9b529cc9be8854736cd6b454a5ee1"
+    },
+    {
+      "path": "ap_map_overlay/win32_tray.py",
+      "size": 17456,
+      "sha256": "89965e5fb5b9fd0c6ffe53134e6624d1c4f229eb0c0de838fcc0777602faf266"
+    },
+    {
+      "path": "ap_map_overlay/window_recovery.py",
+      "size": 6435,
+      "sha256": "8b501bcc5016441d33b69522c00a095f4017298fd91816b72f001437b50a3ec1"
+    },
+    {
+      "path": "ap_map_overlay/workshop_access.py",
+      "size": 3244,
+      "sha256": "c863c002c346d019c665d6354c2fbbf8b870ca55080970a8f32be29b5cd14507"
+    },
+    {
+      "path": "ap_map_overlay/workshop_cache.py",
+      "size": 6829,
+      "sha256": "16d917f1f5425f4bac8056808b83abe50ccbdffadb4fc83cb2c33e94c3805158"
+    },
+    {
+      "path": "ap_map_overlay/workshop_cache_dialog.py",
+      "size": 13845,
+      "sha256": "b8e0b98b589469a2837f69c80e134d4a0281545cfb64476efc7cb7ea219dec82"
+    },
+    {
+      "path": "ap_map_overlay/workshop_client.py",
+      "size": 14612,
+      "sha256": "13a34050af09ee5f7e5d91e918ea897701143f8241c26c12b21696a898a7789b"
+    },
+    {
+      "path": "ap_map_overlay/workspace_windows.py",
+      "size": 1603,
+      "sha256": "2a33a4fea950d2a65b265fe28cd7209cde05f248e5d665a3d7fe78e3c7982325"
+    },
+    {
+      "path": "clean_manual.py",
+      "size": 25712,
+      "sha256": "ce5a7640a192ba0ac3acc2460bec9d6d681fd315ac1520dfa6449608adee8b74"
+    },
+    {
+      "path": "docs/GPL-3.0.txt",
+      "size": 35147,
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+    },
+    {
+      "path": "docs/PUBLIC_PORTABLE_UPDATE_KO.md",
+      "size": 4619,
+      "sha256": "d1fcbd0bfa26f4911df54258631e837666894ac6848e1f5f6b320cb0fdbcdbc4"
+    },
+    {
+      "path": "legacy_migration.py",
+      "size": 26437,
+      "sha256": "13f1297c7bce3d5fccd854cc566a7c7c7d7e09052f05920eac522962a8ec5e8c"
+    },
+    {
+      "path": "legacy_migration_ui.py",
+      "size": 5362,
+      "sha256": "4472f9c7177a1719cb9dfb9da84a2948d002e0d3d81e2df364b316c6f1381610"
+    },
+    {
+      "path": "manual_runtime.py",
+      "size": 2837,
+      "sha256": "128371ea33522b02fc365a7e645f3154ec01c24562c34c01e730df577c316846"
+    },
+    {
+      "path": "manual_runtime_messages.json",
+      "size": 570,
+      "sha256": "e9e88a623569c50ddfd32c2c238d3d5bf58490d97f639055f4562042367c1d7f"
+    },
+    {
+      "path": "manual_update_admission.py",
+      "size": 9643,
+      "sha256": "b3ccc85092429e3be566f0d615e0bb3a91c06a80c3f0ed7362a6d03f72c82951"
+    },
+    {
+      "path": "manual_update_bootstrap.py",
+      "size": 3506,
+      "sha256": "987d895fd17fca8c6cead01f98be452adb1ee74cdd7d34a3f14213a7e41eb4b7"
+    },
+    {
+      "path": "manual_update_coordinator.py",
+      "size": 16770,
+      "sha256": "103f60ea1262968ddc30ac2485bb85088d088706a5ef12fd5d17e309ea9d73c4"
+    },
+    {
+      "path": "manual_update_data.py",
+      "size": 1363,
+      "sha256": "a250602ecf915cd067be4a0a02d46924eae9caca9a2d42c166f29a3133892584"
+    },
+    {
+      "path": "manual_update_entry.py",
+      "size": 3988,
+      "sha256": "eaa12552a03fca98e14205e668bcfce6fa877342ac9d918bf9e6a5c1fc9a595c"
+    },
+    {
+      "path": "manual_update_gate.py",
+      "size": 6067,
+      "sha256": "9663b1957f7f1f68b91bdff4fb7439659867a5f88ea1de7cb0663b5f0979b770"
+    },
+    {
+      "path": "manual_update_lifecycle.py",
+      "size": 5524,
+      "sha256": "8aa3d07b0839ba10c06779045303a0ce4a40a3723041c4d657d779aa1bcf922d"
+    },
+    {
+      "path": "manual_update_prepare.py",
+      "size": 14288,
+      "sha256": "3aaea92db910104cc1aec2fde4d74b7ab36b2ff2fa333e869e29fd4310e57d2f"
+    },
+    {
+      "path": "manual_update_public.py",
+      "size": 24207,
+      "sha256": "f9c8e96c7c8fc31c74bbbe70e1c002c231072703e67781bb91fc04e2a6da0e1e"
+    },
+    {
+      "path": "manual_update_recovery.py",
+      "size": 9546,
+      "sha256": "d07f736ba345164dd8e5c197c09519c463c4d62461821f2f0836cffe974041b5"
+    },
+    {
+      "path": "manual_update_recovery_ui.py",
+      "size": 11441,
+      "sha256": "eb32a4cd20a579a00fffd572a18c8d898018ceedbc38321ee709842eab8af4be"
+    },
+    {
+      "path": "original_archive.py",
+      "size": 10173,
+      "sha256": "02458e51c54b3e34a90766ffd151db1a2f045828b5c203dc7b32af58f2f9a162"
+    },
+    {
+      "path": "portable_runtime_finalize.py",
+      "size": 4515,
+      "sha256": "19259382805e196b5d66ac5acaa5272459486e9b1d5048a1ed7f471ef5ace505"
+    },
+    {
+      "path": "requirements-windows-py312.lock.txt",
+      "size": 2257,
+      "sha256": "1b2a0c9404e071b96351cf80f3326642e5f23c3c5708eec69b66978b740bc530"
+    },
+    {
+      "path": "requirements.txt",
+      "size": 109,
+      "sha256": "ee1eaaa9a5ba8d04beb2b2b0e0597b9f0f1fec1a79b30bc38d62a8cc7a35619a"
+    },
+    {
+      "path": "run_overlay.py",
+      "size": 51938,
+      "sha256": "86ccd4f00dae40c32ea0c7879cf2ee0570bd9282d393f0a67719359d389faa80"
+    },
+    {
+      "path": "scripts/local_asset_import.py",
+      "size": 8427,
+      "sha256": "20d8319c286439f7f8246850771487f6764c429e4b3fea4bba9fc567c97d5df9"
+    },
+    {
+      "path": "scripts/manual_resource_pins.json",
+      "size": 72347,
+      "sha256": "c8a42739064ef7f10e9571f85b0f9e65f990d433988ce7f630f07a1bcae2ed0c"
+    }
+  ],
+  "reference_source_zip_sha256": "cc1319e60ebe99939b1ad9ab450648dce73f4bb3e19d27a79de9e5a682deb5a1",
+  "parent_portable_zip_sha256": "a0a478e68203001a9fd0c98c635becad81d9dddb24eeeecf81ca5da4e3ac5bf5",
+  "integrated_group_commit": "3276995e6ae1a0da4fcbb81447d7420160a6722b",
+  "integrated_group_patch_sha256": "3539edf8b3a3a9a255fadf79803005f73daa24fd7a7debd9d6ff845a92139c38"
+}
